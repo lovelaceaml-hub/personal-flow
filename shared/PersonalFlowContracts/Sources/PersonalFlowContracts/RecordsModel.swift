@@ -44,6 +44,16 @@ public enum PendingDelete: Equatable, Sendable {
     var recordID: FlowRecord.ID? { if case .record(let record) = self { record.id } else { nil } }
 }
 
+/// What a search found. A meeting opens at the passage with the words.
+public struct RecordMatches: Equatable, Sendable {
+    public var rows: [FlowRecord] = []
+    var passages: [UUID: UUID] = [:]
+    public init() {}
+    init(rows: [FlowRecord], passages: [UUID: UUID]) { (self.rows, self.passages) = (rows, passages) }
+
+    public func passage(of meeting: UUID) -> UUID? { passages[meeting] }
+}
+
 /// A Quick Note while it is being edited.
 public struct NoteDraft: Equatable, Sendable {
     public let original: QuickNote
@@ -52,7 +62,7 @@ public struct NoteDraft: Equatable, Sendable {
     public var isNew = false
 
     var isChanged: Bool { isNew || edited != original }
-    var isBlank: Bool { (edited.title + edited.body).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    public var isBlank: Bool { (edited.title + edited.body).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     /// A new note is saved once it has words. One that exists can be emptied.
     var isWaitingForWords: Bool { isNew && isBlank }
 }
@@ -103,6 +113,8 @@ public final class RecordsModel {
     public var selection: FlowRecord.ID? {
         didSet {
             guard selection != oldValue else { return }
+            // Going to another place closes nothing.
+            guard !isEntering else { return refreshOpened() }
             asking = false
             if let oldValue { leave(oldValue) }
             refreshOpened()
@@ -113,9 +125,8 @@ public final class RecordsModel {
     public private(set) var openedRecording: HistoryItem?
     /// Records whose original words are on screen instead of the polished ones.
     public var showingOriginal: Set<FlowRecord.ID> = []
-    /// Ask about meetings is on screen in place of an item.
+    /// Ask AI is on screen in place of an item.
     public private(set) var asking = false
-    public var question = MeetingQuestion()
 
     /// What the page beside or over the list shows.
     public enum Page: Equatable, Sendable { case ask, record(FlowRecord) }
@@ -202,15 +213,8 @@ public final class RecordsModel {
         var canSave: Bool { ![heard, correct].contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
     }
 
-    public struct MeetingQuestion: Equatable, Sendable {
-        public var text = ""
-        public fileprivate(set) var answer: MeetingAnswer?
-        /// The meetings the answer was made from.
-        fileprivate var sources: Set<UUID> = []
-        public fileprivate(set) var isAsking = false
-        public fileprivate(set) var problem: String?
-        public init() {}
-    }
+    /// Ask AI, over the same records.
+    @ObservationIgnored public private(set) lazy var assistant = AskModel(records: self)
 
     // MARK: Collaborators
 
@@ -234,6 +238,26 @@ public final class RecordsModel {
     private var searching: Task<Void, Never>?
     private var draftSaves: [String: Task<Void, Never>] = [:]
     private var deletion: Task<Void, Never>?
+
+    /// What waits in a place while the person is in another one.
+    private struct Place {
+        var selection: FlowRecord.ID?
+        var asking = false
+        var query = ""
+        var found: Found?
+        var showsAttention = false
+        var teaching: Teaching?
+        var instruction = ""
+        var outcome: Outcome?
+        #if os(iOS)
+        var typing: Typing?
+        #endif
+
+        var isOpen: Bool { selection != nil || asking }
+    }
+
+    private var places: [RecordFilter: Place] = [:]
+    private var isEntering = false
 
     private struct Found {
         var query: String
@@ -269,6 +293,7 @@ public final class RecordsModel {
         historyRevision += 1
         refreshRows()
         refreshOpened()
+        forgetAnswers()
     }
 
     /// A recording that failed on another device has its audio there, so only that device can retry it.
@@ -300,6 +325,16 @@ public final class RecordsModel {
         meetingsLoaded = true
         refreshRows()
         refreshOpened()
+        forgetAnswers()
+    }
+
+    /// An answer of Ask AI does not outlive a record it came from, on either device and with its page closed.
+    private func forgetAnswers() {
+        Task { [weak self] in
+            guard let self else { return }
+            await assistant.forgetMissing()
+            withExtendedLifetime(self) {} // The assistant does not keep it alive.
+        }
     }
 
     /// Goes by the words typed and not by the last result, so a search still running starts over with the new items.
@@ -332,13 +367,26 @@ public final class RecordsModel {
         }
     }
 
+    /// Everything with these words, newest first, without touching the list. Nothing leaves the device.
+    public func find(_ text: String) async -> RecordMatches {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return RecordMatches() }
+        let database = database, records = meetingRecords, notes = notes, meetings = meetings, hidden = pendingDelete?.recordID
+        return await Task.detached {
+            let hits = Self.hits(text, in: records)
+            let rows = RecordList.results(filter: .all, query: text, notes: notes, dictations: database.searchHistory(text),
+                                          meetings: meetings.filter { hits[$0.id] != nil })
+            return RecordMatches(rows: rows.filter { $0.id != hidden }, passages: hits)
+        }.value
+    }
+
     /// Meetings with every word of the query, and the first passage that has one of them.
     nonisolated static func hits(_ query: String, in records: [MeetingRecord]) -> [UUID: UUID] {
         let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
         return records.reduce(into: [:]) { hits, record in
             let texts = record.segments.map { [$0.speaker, $0.text].compactMap(\.self).joined(separator: " ") }
             guard words.allSatisfy({ word in
-                record.title.localizedStandardContains(word) || texts.contains { $0.localizedStandardContains(word) }
+                record.title.localizedStandardContains(word) || record.thoughts?.localizedStandardContains(word) == true || texts.contains { $0.localizedStandardContains(word) }
             }) else { return }
             let first = texts.firstIndex { text in words.contains { text.localizedStandardContains($0) } }
             // A match in the title alone opens at the top.
@@ -354,17 +402,22 @@ public final class RecordsModel {
                 if case .dictation(let item) = record, waiting.contains(item.id) { return false }
                 return record.id != hidden
             }.prefix(5))
-        let next: [FlowRecord]
+        let next = visibleRows(filter: filter, found: found, showsAttention: showsAttention)
+        if next != rows { rows = next }
+    }
+
+    private func visibleRows(filter: RecordFilter, found: Found?, showsAttention: Bool) -> [FlowRecord] {
+        let all: [FlowRecord]
         if showsAttention {
-            next = attention.map(FlowRecord.dictation)
+            all = attention.map(FlowRecord.dictation)
         } else if let found {
-            next = RecordList.results(filter: filter, query: found.query, notes: notes, dictations: found.history,
-                                      meetings: meetings.filter { found.hits[$0.id] != nil })
+            all = RecordList.results(filter: filter, query: found.query, notes: notes, dictations: found.history,
+                                     meetings: meetings.filter { found.hits[$0.id] != nil })
         } else {
-            next = RecordList.rows(filter: filter, notes: notes, dictations: history, meetings: meetings, complete: !hasMore)
+            all = RecordList.rows(filter: filter, notes: notes, dictations: history, meetings: meetings, complete: !hasMore)
         }
-        let visible = hidden == nil ? next : next.filter { $0.id != hidden }
-        if visible != rows { rows = visible }
+        guard let hidden = pendingDelete?.recordID else { return all }
+        return all.filter { $0.id != hidden }
     }
 
     // MARK: - Opening
@@ -378,6 +431,21 @@ public final class RecordsModel {
     public func open(meeting: UUID, at segment: UUID) {
         selection = .meeting(meeting)
         meetingHits = [meeting: segment]
+    }
+
+    /// The record an answer came from, if it is still there.
+    public func record(_ source: AskSource) -> FlowRecord? {
+        switch source.recordID {
+        case nil: nil
+        case .note(let id): notes.first { $0.id == id }.map(FlowRecord.note)
+        case .dictation(let id): (history.first { $0.id == id } ?? database.historyItem(id: id)).flatMap { $0.deletedAt == nil ? .dictation($0) : nil }
+        case .meeting(let id): meetings.first { $0.id == id }.map(FlowRecord.meeting)
+        }
+    }
+
+    func open(_ source: AskSource) {
+        guard let record = record(source) else { return problem = "This record is gone." }
+        if case .meeting(let meeting) = record, let passage = source.passage { open(meeting: meeting.id, at: passage) } else { open(record.id) }
     }
 
     func startPassage(of meeting: UUID) -> UUID? { meetingHits[meeting] }
@@ -402,8 +470,8 @@ public final class RecordsModel {
     }
 
     /// Lists the recordings that wait, or opens the only one.
-    public func showAttention() {
-        show(.all)
+    public func showAttention(in place: RecordFilter = .all) {
+        show(place)
         guard !attention.isEmpty else { return }
         if attention.count == 1 { return open(.dictation(attention[0].id)) }
         showsAttention = true
@@ -437,12 +505,17 @@ public final class RecordsModel {
     private func leave(_ id: FlowRecord.ID) {
         if outcome?.recordID == id { outcome = nil }
         wandEdits[id] = nil
-        proposal = nil
+        if proposal?.recordID == id { proposal = nil }
         teaching = nil
         instruction = ""
         #if os(iOS)
         typing = nil
         #endif
+        settle(id)
+    }
+
+    /// Saves what was typed in a note whose page is closed.
+    private func settle(_ id: FlowRecord.ID) {
         guard case .note(let note) = id, let draft = noteDrafts[note] else { return }
         if draft.isNew && draft.isBlank {
             noteDrafts[note] = nil
@@ -451,6 +524,60 @@ public final class RecordsModel {
             saveAsCopy(note)
         }
     }
+
+    // MARK: - Places
+
+    /// Where each kind of record has a place of its own, as on iPhone: goes there and brings back what was
+    /// open, searched and half typed. A record of that kind that is open already stays open.
+    public func enter(_ place: RecordFilter) {
+        guard place != filter else { return }
+        let arrived = selection.flatMap { $0.kind == place ? $0 : nil }
+        var left = Place(selection: arrived == nil ? selection : nil, asking: asking, query: query, found: found, showsAttention: showsAttention)
+        var next = places.removeValue(forKey: place) ?? Place()
+        let here = Place(teaching: teaching, instruction: instruction, outcome: outcome)
+        let replaced = arrived == nil ? nil : next.selection
+        if arrived == nil {
+            (left.teaching, left.instruction, left.outcome) = (here.teaching, here.instruction, here.outcome)
+        } else {
+            next.selection = arrived
+            next.asking = false
+            (next.teaching, next.instruction, next.outcome) = (here.teaching, here.instruction, here.outcome)
+        }
+        #if os(iOS)
+        if arrived == nil { left.typing = typing } else { next.typing = typing }
+        typing = next.typing
+        #endif
+        places[filter] = left
+
+        isEntering = true
+        filter = place
+        found = next.found
+        query = next.query
+        showsAttention = next.showsAttention && !attention.isEmpty
+        selection = next.selection
+        asking = next.asking
+        (teaching, instruction, outcome) = (next.teaching, next.instruction, next.outcome)
+        isEntering = false
+        refreshRows()
+        if let replaced, replaced != arrived { settle(replaced) }
+    }
+
+    /// Says how an action went, with its record, also when that waits in a place the person has left.
+    private func report(_ news: Outcome) {
+        let place = news.recordID.kind
+        if selection != news.recordID, places[place]?.selection == news.recordID { places[place]?.outcome = news } else { outcome = news }
+    }
+
+    /// The list of a place, also while the person is in another one, so it keeps its scroll position.
+    public func rows(in place: RecordFilter) -> [FlowRecord] {
+        guard place != filter else { return rows }
+        let waiting = places[place]
+        return visibleRows(filter: place, found: waiting?.found, showsAttention: waiting?.showsAttention == true && !attention.isEmpty)
+    }
+
+    public func query(in place: RecordFilter) -> String { place == filter ? query : places[place]?.query ?? "" }
+    public func isOpen(in place: RecordFilter) -> Bool { place == filter ? page != nil : places[place]?.isOpen == true }
+    public func page(in place: RecordFilter) -> Page? { place == filter ? page : nil }
 
     // MARK: - Notes
 
@@ -479,6 +606,22 @@ public final class RecordsModel {
             guard let self, conflictedNoteID != id else { return }
             saveDraft(id)
         }
+    }
+
+    public enum Appended { case added, newNote, failed }
+
+    /// Adds dictated words below what a note says, also while it is being edited. When the note is gone, or
+    /// was left before it said anything, the words become a note of their own.
+    public func append(_ words: String, toNote id: String) -> Appended {
+        guard pendingDelete?.recordID != .note(id), var draft = noteDrafts[id] ?? notes.first(where: { $0.id == id }).map(draft(of:)) else {
+            return save(QuickNote(title: "", body: words)) ? .newNote : .failed
+        }
+        let body = draft.edited.body
+        draft.edited.body = body.isEmpty || body.hasSuffix("\n") ? body + words : body + "\n" + words
+        editNote(draft)
+        // Its page asks about a conflict. Without the page nobody would.
+        if selection == .note(id) { saveDraft(id) } else { settle(.note(id)) }
+        return .added
     }
 
     @discardableResult
@@ -539,6 +682,7 @@ public final class RecordsModel {
         noteDrafts[id] = nil
         conflictedNoteID = nil
         if selection == .note(id) { selection = .note(copy.id) }
+        if places[.notes]?.selection == .note(id) { places[.notes]?.selection = .note(copy.id) }
     }
 
     func discardDraft(_ id: String) {
@@ -604,7 +748,7 @@ public final class RecordsModel {
         textDrafts[item.id] = nil
         styledTexts[item.id] = nil
         selection = .note(note.id)
-        outcome = Outcome(recordID: .note(note.id), text: "Saved as a note.", isProblem: false)
+        report(Outcome(recordID: .note(note.id), text: "Saved as a note.", isProblem: false))
     }
 
     /// The words on the page are still what was heard or what a style made of it, so a style can start from
@@ -759,7 +903,7 @@ public final class RecordsModel {
         let source = words(of: record), id = record.id
         guard rewritingID == nil, !source.isEmpty, pendingDelete?.recordID != id else { return }
         rewritingID = id
-        proposal = nil
+        if proposal?.recordID == id { proposal = nil }
         outcome = nil
         defer { rewritingID = nil }
         let spoken = spoken(record)
@@ -788,7 +932,7 @@ public final class RecordsModel {
         guard rewritingID == nil, !source.isEmpty, pendingDelete?.recordID != id else { return }
         rewritingID = id
         outcome = nil
-        proposal = nil
+        if proposal?.recordID == id { proposal = nil }
         defer { rewritingID = nil }
         do {
             let written: String
@@ -798,7 +942,7 @@ public final class RecordsModel {
                 let result = try await coordinator.restyle(itemID: item.id, styleID: style.id)
                 aside = result.styleNotice
                 if let notice = aside, result.refusal != nil {
-                    outcome = Outcome(recordID: id, text: notice, isProblem: true)
+                    report(Outcome(recordID: id, text: notice, isProblem: true))
                     return
                 }
                 written = result.text
@@ -810,18 +954,19 @@ public final class RecordsModel {
                     instruction: instruction, style: style, source: place(of: record)
                 )
                 guard result.verdict.ok else {
-                    outcome = Outcome(recordID: id, text: result.verdict.message ?? "Nothing changed.", isProblem: true)
+                    report(Outcome(recordID: id, text: result.verdict.message ?? "Nothing changed.", isProblem: true))
                     return reload()
                 }
                 written = result.rewrittenText
             }
-            guard selection == id else { return }
+            // The page may wait in a place the person has left. The result waits there too.
+            guard selection == id || places[id.kind]?.selection == id else { return }
             guard words(of: record) == source else {
-                outcome = Outcome(recordID: id, text: Self.changedMeanwhile, isProblem: true)
+                report(Outcome(recordID: id, text: Self.changedMeanwhile, isProblem: true))
                 return
             }
             if written == source {
-                outcome = Outcome(recordID: id, text: "Nothing needed changing.", isProblem: false)
+                report(Outcome(recordID: id, text: "Nothing needed changing.", isProblem: false))
             } else {
                 showingOriginal.remove(id)
                 let notes = [aside, style?.mayAddWords == true ? "May add words." : nil].compactMap(\.self)
@@ -829,7 +974,7 @@ public final class RecordsModel {
                                     notice: (["By your writing service."] + notes).joined(separator: " "), spoken: spoken)
             }
         } catch {
-            outcome = Outcome(recordID: id, text: error.localizedDescription, isProblem: true)
+            report(Outcome(recordID: id, text: error.localizedDescription, isProblem: true))
         }
         reload()
     }
@@ -877,8 +1022,10 @@ public final class RecordsModel {
         case .done(let notice): notice
         case .failed(let reason): reason
         }
+        // The recording has other words now, so Undo changes only the note.
+        if case .done = result { wandEdits[.note(item.id)]?.recording = nil }
         if let said, !isGone {
-            outcome = Outcome(recordID: .dictation(item.id), text: said, isProblem: true)
+            report(Outcome(recordID: .dictation(item.id), text: said, isProblem: true))
             if selection != .dictation(item.id) { problem = said }
         }
         reload()
@@ -897,7 +1044,7 @@ public final class RecordsModel {
         do {
             try database.saveLibraryWord(teaching.correct, replacing: teaching.heard)
             self.teaching = nil
-            outcome = Outcome(recordID: .dictation(teaching.itemID), text: "Saved to your words.", isProblem: false)
+            report(Outcome(recordID: .dictation(teaching.itemID), text: "Saved to your words.", isProblem: false))
             onChange()
         } catch { problem = Self.storageProblem }
     }
@@ -1074,39 +1221,9 @@ public final class RecordsModel {
         let known = Set(meetingRecords.map(\.id))
         summaries = summaries.filter { known.contains($0.key) }
         summaryProblems = summaryProblems.filter { known.contains($0.key) }
-        if !question.sources.isSubset(of: known) { (question.answer, question.sources) = (nil, []) }
     }
 
     // MARK: - Meetings and AI
-
-    /// Answers on this device, from the passages that match.
-    func answerHere() {
-        let text = question.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        let answer = MeetingIntelligence.answer(text, in: meetingRecords)
-        (question.answer, question.sources, question.problem) = (answer, Set(answer.evidence.map(\.meetingID)), nil)
-    }
-
-    /// Sends the passages that match. The answer is dropped when the question changed, or when a meeting that
-    /// was sent is gone.
-    public func ask(_ provider: @Sendable (String, [MeetingRecord]) async throws -> MeetingAnswer) async {
-        let asked = question.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let sent = meetingRecords
-        guard !asked.isEmpty, !question.isAsking else { return }
-        question.isAsking = true
-        question.problem = nil
-        defer { question.isAsking = false }
-        do {
-            let answer = try await provider(asked, sent)
-            // The provider gets the passages of the local answer and nothing else.
-            let sources = Set(MeetingIntelligence.answer(asked, in: sent).evidence.map(\.meetingID))
-            guard question.text.trimmingCharacters(in: .whitespacesAndNewlines) == asked else { return }
-            guard sources.isSubset(of: Set(meetingRecords.map(\.id))) else {
-                return question.problem = "A meeting this answer came from was deleted, so it is not shown."
-            }
-            (question.answer, question.sources) = (answer, sources)
-        } catch { question.problem = error.localizedDescription }
-    }
 
     func summarize(_ record: MeetingRecord, _ provider: @Sendable (MeetingRecord) async throws -> MeetingSummary) async {
         guard summarizing.insert(record.id).inserted else { return }

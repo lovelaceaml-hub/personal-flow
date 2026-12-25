@@ -6,7 +6,7 @@ Instructions for every assistant that works on Personal Flow, in every checkout.
 
 1. The shared defaults, `~/.claude/INSTRUCTIONS.md` on the Mac. Without that file, read the two texts it points to: [Cloud-first operations](https://github.com/lovelaceaml-hub/projects-index/blob/main/docs/CLOUD-FIRST-OPERATIONS.md) and [Personal intelligence](https://github.com/lovelaceaml-hub/projects-index/blob/main/docs/PERSONAL-INTELLIGENCE.md). If you cannot open them, say so.
 2. The [status page](docs/intelligence/README.md) and the [project map](docs/intelligence/world-model.md).
-3. Before planning or reviewing, Anthony's [directive](docs/intelligence/DIRECTIVE.md). For jobs, measurements and reviews, [GOVERNANCE.md](docs/intelligence/GOVERNANCE.md).
+3. Before planning or reviewing, Anthony's [directive](docs/intelligence/DIRECTIVE.md) and the [record](docs/intelligence/RECORD.md): what is made but not yet verified, lessons and ideas. For jobs, measurements and reviews, [GOVERNANCE.md](docs/intelligence/GOVERNANCE.md).
 
 ## What needs Anthony
 
@@ -62,7 +62,7 @@ Instructions for every assistant that works on Personal Flow, in every checkout.
 | `ios` | `PersonalFlow.xcodeproj` with the app (`AppCore`), the keyboard (`KeyboardCore`) and the widgets |
 | `family/worker` | Cloudflare relay for the separate family phone. `test-worker.mjs` needs `miniflare` on `NODE_PATH` |
 | `scripts` | Building, signing, checks and generated resources. Each script says at the top what it does |
-| `docs/intelligence` | Status page, register, findings, project map, governance and research |
+| `docs/intelligence` | Status page, record, register, findings, project map, governance and research |
 | `docs/project-app` | Source of Personal Flow Desk. Code and docs only: its data lives in its own private database. Read its [README](docs/project-app/README.md) before changing it |
 
 ## Code rules

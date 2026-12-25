@@ -6,6 +6,11 @@
   runs       read "status conclusion" of this commit's Mac checks. False only when one passed
 
 Anything unclear means true, so a mistake costs minutes and never skips a test.
+
+One more mode prints a sentence, or nothing, and never fails a check:
+
+  reminder   read "git diff --name-status" lines. A note when files were removed or the checks changed
+             and nothing under docs did
 """
 import sys
 
@@ -43,8 +48,34 @@ def needs_mac_for_runs(lines):
     return "completed success" not in seen
 
 
+CHECK_FILES = {"scripts/verify.sh", "scripts/ci_scope.py"}
+
+
+def records_reminder(lines):
+    """Three merges on December 24, 2026 removed features and left the documents and the register as they were."""
+    # A renamed file comes as "R100", the old path and the new one. It is moved, not removed.
+    changes = [(fields[0], [path.lstrip('"') for path in fields[1:]])
+               for fields in (line.split("\t") for line in lines) if len(fields) > 1]
+    paths = [path for _, group in changes for path in group]
+    if any(path.startswith("docs/") for path in paths):
+        return ""
+    removed = [group[0] for status, group in changes if status.startswith("D")]
+    checks = [path for path in paths if path.startswith(".github/") or path in CHECK_FILES]
+    if not removed and not checks:
+        return ""
+    what = " and ".join(part for part in (f"removes {len(removed)} file{'s' * (len(removed) != 1)}" if removed else "",
+                                          "changes the checks" if checks else "") if part)
+    return (f"Reminder, not a failure: this change {what}, and nothing under docs changed. AGENTS.md asks for the "
+            "register entry in the same pull request, and for a search of the documents when something is removed.")
+
+
 if __name__ == "__main__":
     modes = {"files": needs_mac_for_files, "simulator": needs_simulator_for_files, "runs": needs_mac_for_runs}
+    if len(sys.argv) == 2 and sys.argv[1] == "reminder":
+        note = records_reminder(sys.stdin.read().splitlines())
+        if note:
+            print(note)
+        sys.exit(0)
     if len(sys.argv) != 2 or sys.argv[1] not in modes:
         sys.exit(__doc__)
     answer = modes[sys.argv[1]](sys.stdin.read().splitlines())

@@ -5,14 +5,18 @@ import PersonalFlowContracts
 enum RecordingBarState: Equatable {
     case hidden
     case recording(seconds: Double)
+    /// A keyboard still records, and no keyboard is on screen to stop it.
+    case keyboard(seconds: Double)
     case transcribing
     case problem(String)
     case notice(String)
     /// Something was deleted and can still come back.
     case deleted(String)
 
-    init(isRecording: Bool, isTranscribing: Bool, seconds: Double, problem: String?, notice: String?, deleted: String? = nil) {
+    init(isRecording: Bool, isTranscribing: Bool, seconds: Double, problem: String?, notice: String?, deleted: String? = nil,
+         keyboardSeconds: Double? = nil) {
         if isRecording { self = .recording(seconds: seconds) }
+        else if let keyboardSeconds { self = .keyboard(seconds: keyboardSeconds) }
         else if isTranscribing { self = .transcribing }
         // Undo goes away by itself and a problem waits, so Undo comes first.
         else if let deleted { self = .deleted(deleted) }
@@ -34,7 +38,7 @@ struct RecordingMessages: Equatable {
         var recordingID: String?
     }
 
-    static let cancelled = "Cancelled. Kept in Records."
+    static let cancelled = "Cancelled. Kept in Today."
 
     private(set) var problem: Message?
     private(set) var notice: Message?
@@ -86,14 +90,18 @@ private struct RecordingBarInset: ViewModifier {
         #if DEBUG
         if let sample = RecordingBarPreview.state { return sample }
         #endif
-        return RecordingBarState(isRecording: host.activity == .recording, isTranscribing: host.activity == .processing,
+        return RecordingBarState(isRecording: host.activity == .recording && !host.isDictating, isTranscribing: host.activity == .processing,
                                  seconds: host.recordedSeconds, problem: host.messages.problem?.text, notice: host.messages.notice?.text,
-                                 deleted: host.records.pendingDelete?.message)
+                                 deleted: host.records.pendingDelete?.message, keyboardSeconds: host.keyboardSeconds)
     }
 
     func body(content: Content) -> some View {
         let state = state
         content
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                // A meeting and a dictation never record at once, but one can still be saved while the other runs.
+                if isShown { MeetingBar(notetaker: host.notetaker) }
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if state != .hidden {
                     RecordingBar(host: host, state: state)
@@ -155,14 +163,14 @@ private struct RecordingBar: View {
         .onChange(of: Shown(state: state, deleted: host.records.pendingDelete?.id), initial: true) { _, next in
             switch next.state {
             case .problem(let text), .notice(let text), .deleted(let text): AccessibilityNotification.Announcement(text).post()
-            case .hidden, .recording, .transcribing: break
+            case .hidden, .recording, .keyboard, .transcribing: break
             }
         }
     }
 
     private var hasMainAction: Bool {
         switch state {
-        case .recording, .deleted: true
+        case .recording, .keyboard, .deleted: true
         case .problem(let text): text == SessionHost.microphoneOff || retryID != nil
         case .hidden, .transcribing, .notice: false
         }
@@ -175,12 +183,9 @@ private struct RecordingBar: View {
         case .hidden:
             EmptyView()
         case .recording(let seconds):
-            HStack(spacing: 8) {
-                Circle().fill(.red).frame(width: 8, height: 8).accessibilityHidden(true)
-                Text("Recording note").font(.subheadline.weight(.semibold))
-                Text(RecordingBarState.timer(seconds)).font(.subheadline.monospacedDigit())
-            }
-            .accessibilityElement(children: .combine)
+            listening("Recording note", seconds)
+        case .keyboard(let seconds):
+            listening("Keyboard is listening", seconds)
         case .transcribing:
             HStack(spacing: 8) {
                 ProgressView()
@@ -196,6 +201,15 @@ private struct RecordingBar: View {
         }
     }
 
+    private func listening(_ text: String, _ seconds: Double) -> some View {
+        HStack(spacing: 8) {
+            Circle().fill(.red).frame(width: 8, height: 8).accessibilityHidden(true)
+            Text(text).font(.subheadline.weight(.semibold))
+            Text(RecordingBarState.timer(seconds)).font(.subheadline.monospacedDigit())
+        }
+        .accessibilityElement(children: .combine)
+    }
+
     private func message(_ text: String, symbol: String, style: some ShapeStyle) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: symbol).foregroundStyle(style).accessibilityHidden(true)
@@ -209,8 +223,14 @@ private struct RecordingBar: View {
             EmptyView()
         case .recording:
             closeButton("Cancel recording") { host.cancelQuickNote() }
+            NoteStyleMenu(host: host)
             Button { host.finishQuickNote() } label: {
                 Text("Done").fontWeight(.semibold).frame(minWidth: 44, minHeight: 30)
+            }
+            .flowProminent()
+        case .keyboard:
+            Button { host.stopContinuousDictation() } label: {
+                Text("Stop").fontWeight(.semibold).frame(minWidth: 44, minHeight: 30)
             }
             .flowProminent()
         case .problem(let text):

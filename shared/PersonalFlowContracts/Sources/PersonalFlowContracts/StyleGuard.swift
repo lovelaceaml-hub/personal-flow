@@ -56,19 +56,22 @@ enum StyleGuard {
         let (links, said) = TextPipeline.separatingAddresses(source), (writtenLinks, written) = TextPipeline.separatingAddresses(candidate)
         // One may end up in brackets.
         func bare(_ links: Set<String>) -> Set<String> { Set(links.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ")]>.,")) }) }
-        guard bare(links) == bare(writtenLinks) else { return .link }
+        // An address that was taken back may go: "to ann@example.com, no wait, joan@example.com".
+        guard bare(writtenLinks) == bare(links) || bare(writtenLinks).isSubset(of: bare(links)) &&
+              bare(TextPipeline.separatingAddresses(withoutTakenBack(source)).addresses).isSubset(of: bare(writtenLinks)) else { return .link }
 
-        let before = words(said), after = words(written), corrects = said.replacing(#/can(?:no|')t wait/#.ignoresCase(), with: "").contains(correction)
-        let spoken = numbers(in: said, beside: written), kept = numbers(in: written, beside: said)
+        let before = words(said), after = words(written), kept = withoutTakenBack(said)
+        let spoken = numbers(in: said, beside: written), shownNumbers = numbers(in: written, beside: said)
         /// "One" is mostly a word, and the end of "4:00" and "$84.00" says nothing.
         /// Digits may be grouped another way: "nineteen ninety" and "1990", "555 0142" and "5550142".
         func holds(_ number: String, _ numbers: [String], _ words: [String]) -> Bool {
             ["0", "00", "1"].contains(number) || numbers.contains(number) || number.count > 1 && numbers.joined().contains(number) || words.contains { sameAs[$0]?.contains(number) == true }
         }
-        guard kept.allSatisfy({ holds($0, spoken, before) }) else { return .number }
+        guard shownNumbers.allSatisfy({ holds($0, spoken, before) }) else { return .number }
         // What the speaker took back may go, as in "at 3, sorry, at 4", and so may "three things", which only announces them.
-        let needed = numbers(in: said.replacing(#/\b\w+ (?=(?:things|points|reasons)\b)/#.ignoresCase(), with: ""), beside: written)
-        guard corrects || needed.joined() == kept.joined() || needed.allSatisfy({ holds($0, kept, after) }) else { return .number }
+        let counted = kept.replacing(#/\b\w+ (?=(?:things|points|reasons)\b)/#.ignoresCase(), with: "")
+        let needed = counted == said ? spoken : numbers(in: counted, beside: written)
+        guard needed.joined() == shownNumbers.joined() || needed.allSatisfy({ holds($0, shownNumbers, after) }) else { return .number }
 
         // A misheard "wensday" or a short "thurs" is the day that begins the same way.
         let begun = Set(before.map { $0.hasPrefix("wen") ? "wed" : $0.hasPrefix("tmr") ? "tom" : $0.prefix(3) })
@@ -80,7 +83,7 @@ enum StyleGuard {
             // The library may spell a name better than the recognizer did.
             heard.contains(name) || vocabulary.contains { $0.correct.lowercased().contains(name) && TextPipeline.rawHasSoundAlike(of: $0, in: said) }
         }) else { return .name }
-        guard corrects || names(in: said).allSatisfy(shown.contains) else { return .name }
+        guard names(in: kept).allSatisfy(shown.contains) else { return .name }
 
         if after.count > before.count * 3 / 2 + 15 { return .tooLong }
         // The briefest good one of this length that was judged kept 4 in 10.
@@ -93,7 +96,28 @@ enum StyleGuard {
 
     /// Around a pause, the two numbers have to be of one kind: "the 12th, uh, the 13th" or "at 3, um, at 4", and not "at 4, um, for 30 people".
     private static var correction: some RegexComponent {
-        (try! Regex(#"[,.] no,|\b(?:"# + SpokenCorrection.phrases + #")\b|\d\W+(?:uh|um|er|no)\W+\d|\d(?:st|nd|rd|th)\W+(?:uh|um|er|no)\W+(?:(?:the|on|by|for|until)\W+){0,2}\d+(?:st|nd|rd|th)\b|\b(the|a|at|on|to|by|for|from|about|until)\W+\d[\d:]*\W+(?:uh|um|er|no)\W+\1\W+\d"#)).ignoresCase().wordBoundaryKind(.simple)
+        (try! Regex(#"[,.!?] no,|[.!?] no\.|\b(?:"# + SpokenCorrection.phrases + #")\b|\d\W+(?:uh|um|er|no)\W+\d|\d(?:st|nd|rd|th)\W+(?:uh|um|er|no)\W+(?:(?:the|on|by|for|until)\W+){0,2}\d+(?:st|nd|rd|th)\b|\b(the|a|at|on|to|by|for|from|about|until)\W+\d[\d:]*\W+(?:uh|um|er|no)\W+\1\W+\d"#)).ignoresCase().wordBoundaryKind(.simple)
+    }
+
+    /// What was said without what the speaker took back: the words before "sorry" or "actually", back to the start of the sentence
+    /// and at most fifteen of them. "We actually need 12 chairs" takes back nothing but "we".
+    private static func withoutTakenBack(_ said: String) -> String {
+        var text = said
+        for match in said.matches(of: correction).reversed() {
+            // Only the words nearby, however long the text is.
+            let cue = match.range.lowerBound, before = said[..<cue].suffix(400)
+            // "I can't wait" and "Wait for Omar" correct nothing.
+            if before.range(of: #"(?i)\bcan(?:no|')t\s*$"#, options: .regularExpression) != nil
+                || said[cue...].prefix(40).range(of: #"^(?i)wait\s+(?:for|until|till|here)\b"#, options: .regularExpression) != nil { continue }
+            // In "45, uh, 55" the second number stays.
+            let end = said[match.range].range(of: #"(?<=\D)\d[\d:]*(?:st|nd|rd|th)?$"#, options: .regularExpression)?.lowerBound ?? match.range.upperBound
+            let words = before.matches(of: /\S+/)
+            var start = words.suffix(15).first?.range.lowerBound ?? said.startIndex
+            // The end right before "Sorry." closes the sentence that it takes back.
+            if let close = words.dropLast().suffix(14).last(where: { $0.output.last.map { ".!?".contains($0) } == true })?.range.upperBound { start = max(start, close) }
+            text.removeSubrange(min(start, text.endIndex)..<min(end, text.endIndex))
+        }
+        return text
     }
 
     private static func plain(_ text: String) -> String {
@@ -112,6 +136,7 @@ enum StyleGuard {
         func change(_ pattern: String, _ template: String) { text = text.replacingOccurrences(of: "(?i)" + pattern, with: template, options: .regularExpression) }
         change(#"\ban? (?=hundred|thousand|million)"#, "one ")
         change(#"(?<=\p{L}) k\b"#, " thousand")
+        change("\\btwenty[ -]four[ -]seven\\b", "24/7")
         change("\\b(\(ones.joined(separator: "|"))|\\d+) grand\\b", "$1 thousand")
         text = text.replacing(/(\d)M\b/) { "\($0.1) million" }
         for (words, number) in ordinals { change("\\b\(words)\\b", number) }
@@ -176,8 +201,10 @@ enum StyleGuard {
     static func isDay(_ word: String) -> Bool { days.contains(word) || word.hasSuffix("s") && days.contains(String(word.dropLast())) }
 
     /// Words with a capital inside a sentence, also a "[Name]". One at the start may be any word.
-    private static func names(in text: String) -> [String] {
+    static func names(in text: String) -> [String] {
+        // "Hi Dana, Could you" begins a sentence after the comma.
         let text = text.replacing(#/\b(?:Mr|Mrs|Ms|Dr)\.? /#, with: "")
+            .replacingOccurrences(of: #"(?im)^((?:hi|hello|hey|dear|good (?:morning|afternoon|evening))\b[^,\n]{0,40}),"#, with: "$1.", options: .regularExpression)
         return text.matches(of: #/ [\[("]?(\p{Lu}\p{Ll}\p{L}*)/#)
             .filter { match in text[..<match.range.lowerBound].last.map { $0.isLetter || $0.isNumber || ",;)".contains($0) } == true }
             .map { String($0.output.1).lowercased() }

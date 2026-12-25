@@ -48,17 +48,13 @@ struct LiveTranscriptionServiceTests {
           arguments: ["gpt-4o-transcribe", "gpt-4o-transcribe-2025-03-20", "gpt-live-transcribe"])
     func savedModelNamesStillWork(saved: String) throws {
         let config = try JSONDecoder().decode(CloudConfig.self, from: Data(#"{"openAIKey":"test-key","openAIASRModel":"\#(saved)"}"#.utf8))
-        #expect(config.openAIASRModel == saved)
-        #expect(config.openAIFileASRModel == "gpt-transcribe")
+        #expect(config.openAIASRModel == "gpt-transcribe")
     }
 
-    @Test("A config saved before the model was stored, or with a name chosen by hand, still decodes")
+    @Test("A config saved before the model was stored still decodes")
     func olderAndCustomConfigsDecode() throws {
         let old = try JSONDecoder().decode(CloudConfig.self, from: Data(#"{"openAIKey":"test-key","realtimeStreamingEnabled":true}"#.utf8))
-        #expect(old.openAIASRModel == "gpt-4o-transcribe")
-        #expect(old.openAIFileASRModel == "gpt-transcribe")
+        #expect(old.openAIASRModel == "gpt-transcribe")
         #expect(old.realtimeStreamingEnabled)
-        let custom = try JSONDecoder().decode(CloudConfig.self, from: Data(#"{"openAIKey":"test-key","openAIASRModel":"another-model"}"#.utf8))
-        #expect(custom.openAIFileASRModel == "another-model")
     }
 }

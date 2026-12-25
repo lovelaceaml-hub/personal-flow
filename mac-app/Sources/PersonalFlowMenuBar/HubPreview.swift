@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import PersonalFlowContracts
+import PersonalFlowCore
 import SwiftUI
 
 /// Draws the window's pages into pictures, from made-up records in a folder of its own.
@@ -117,7 +118,10 @@ enum HubPreview {
             ("Library-Snippets", { model.libraryPage = .snippets }),
             ("Library-Writing", { model.libraryPage = .writing }),
             ("Settings-Dictation", { model.showSettings(.dictation) }),
-            ("Settings-Dictation-click", { model.bindings.clickToDictate = .middleButton }),
+            ("Settings-Dictation-click", {
+                model.bindings.clickToDictate = .middleButton
+                model.bindings.controlMac = .keys(KeyChord(keyCode: 105))
+            }),
             ("Settings-Providers", { model.showSettings(.providers) }),
             ("Settings-Devices", { model.showSettings(.devices) }),
             ("Settings-Privacy", { model.showSettings(.privacy) })
@@ -155,6 +159,32 @@ enum HubPreview {
                 window.close()
             }
         }
+        try drawPill(to: output)
+    }
+
+    /// The pill for a dictation and for a command, one under the other, because they must not be mistaken.
+    private static func drawPill(to output: URL) throws {
+        let modes: [FlowPillModel.Mode] = [
+            .recording(isHandsFree: true, appLabel: "Example Editor", toneName: "Verbatim", micName: "Microphone", elapsedSeconds: 4, maxSeconds: 1200),
+            .control(appLabel: "Example Editor", question: nil),
+            .control(appLabel: "Example Mail", question: "Click “Send” in Example Mail?"),
+            .control(appLabel: "Terminal", question: "Type “a longer sentence that was said for the terminal and goes on until it reaches the limit of a hundred…” in Terminal?")
+        ]
+        let models = modes.map { mode in
+            let model = FlowPillModel()
+            model.mode = mode
+            return model
+        }
+        let pills = VStack(spacing: 16) {
+            ForEach(models.indices, id: \.self) { FlowPillView(model: models[$0]) }
+        }
+        let view = NSHostingView(rootView: pills.padding(24).background(Color(white: 0.75)))
+        view.frame = NSRect(origin: .zero, size: view.fittingSize)
+        view.layoutSubtreeIfNeeded()
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw Failure.bitmap }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        guard let png = rep.representation(using: .png, properties: [:]) else { throw Failure.bitmap }
+        try png.write(to: output.appendingPathComponent("Pill.png"), options: .withoutOverwriting)
     }
 }
 #endif

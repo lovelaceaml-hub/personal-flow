@@ -28,6 +28,10 @@ struct MeetingRecordView: View {
                         if let problem = error ?? model.summaryProblems[id] {
                             Text(problem).font(.callout).foregroundStyle(FlowTheme.failure)
                         }
+                        if let thoughts = record.thoughts {
+                            heading("My thoughts")
+                            Text(thoughts).textSelection(.enabled)
+                        }
                         summary(record, proxy)
                         insights("Decisions", .decision, record, proxy)
                         insights("Action items", .action, record, proxy)
@@ -121,65 +125,5 @@ struct MeetingRecordView: View {
             .font(.footnote)
             .buttonStyle(.borderless)
             .frame(minHeight: 32)
-    }
-}
-
-/// One question about every meeting, answered on this device first.
-struct MeetingQuestionView: View {
-    @Bindable var model: RecordsModel
-    let config: CloudConfig
-    @State private var confirming = false
-
-    private var question: String { model.question.text.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Ask about meetings").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                TextField("What did we decide about the workshop?", text: $model.question.text, axis: .vertical)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit(model.answerHere)
-                WrapLayout {
-                    Button("Find answer", action: model.answerHere)
-                        .flowProminent()
-                        .controlSize(.large)
-                        .disabled(question.isEmpty)
-                    if config.hasAnthropicKey || config.hasASRKey {
-                        Button("Ask AI") { confirming = true }
-                            .buttonStyle(.bordered)
-                            .controlSize(.large)
-                            .disabled(question.isEmpty || model.question.isAsking)
-                    }
-                }
-                if model.question.isAsking { ProgressView("Checking your meetings") }
-                if let problem = model.question.problem { Text(problem).font(.callout).foregroundStyle(FlowTheme.failure) }
-                if let answer = model.question.answer {
-                    Text(answer.text).textSelection(.enabled)
-                    if answer.usedProvider {
-                        Text("AI answer. Check it against the passages.").font(.footnote).foregroundStyle(.secondary)
-                    }
-                    ForEach(answer.evidence, id: \.segment.id) { evidence in
-                        Button("\(evidence.title) · \(meetingTime(evidence.segment.start))") {
-                            model.open(meeting: evidence.meetingID, at: evidence.segment.id)
-                        }
-                        .buttonStyle(.borderless)
-                        .frame(minHeight: 44)
-                    }
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .frame(maxWidth: 760, alignment: .leading)
-            .frame(maxWidth: .infinity)
-        }
-        .confirmationDialog("Send your meetings to AI?", isPresented: $confirming, titleVisibility: .visible) {
-            Button("Send and ask") {
-                let config = config
-                Task { await model.ask { try await MeetingIntelligence.answerWithProvider($0, in: $1, config: config) } }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Your question and the transcripts of all your meetings will be sent to your AI provider. Provider charges may apply.")
-        }
     }
 }

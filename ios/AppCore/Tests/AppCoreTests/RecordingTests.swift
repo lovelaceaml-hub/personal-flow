@@ -184,6 +184,101 @@ struct RecordingTests {
         }
     }
 
+    @Test("A continuous dictation is saved before a keyboard hears that it ended")
+    func continuousDictationEndings() throws {
+        try withFolder { folder in
+            let database = try FlowDatabase(rootDirectory: folder)
+            let coordinator = DictationCoordinator(database: database, vault: KeychainVault(backend: EmptyKeychain(), accessGroup: nil))
+            let store = ContinuousDictationStore(database: database)
+
+            func end(_ reason: RecordingPolicy.EndReason, asked: Bool, tenths: Int = 40, gain: Float = 1) throws -> (String, Bool) {
+                let request = try #require(try store.request())
+                try store.begin(try #require(store.takeRequest()))
+                let writer = try RecordingWriter(url: coordinator.continuousRecording(request.id))
+                for _ in 0..<tenths {
+                    let audio = try buffer(rate: 48_000, frames: 4_800)
+                    for frame in 0..<4_800 { audio.floatChannelData![0][frame] *= gain }
+                    writer.append(audio)
+                }
+                if asked { #expect(store.finish(request.id)) }
+                let saved = RecordingPolicy.close(writer.close(), dictation: request.id, styleID: nil, reason: reason,
+                                                  askedByKeyboard: asked, coordinator: coordinator, store: store)
+                return (request.id, saved)
+            }
+
+            let (finished, saved) = try end(.asked, asked: true)
+            #expect(saved && database.historyItem(id: finished)?.source == .iPhoneKeyboard)
+            #expect(store.claim(finished)?.isComplete == true)
+
+            for reason in [RecordingPolicy.EndReason.asked, .interrupted, .audioReset, .inputLost, .limit, .appClosed] {
+                let (id, saved) = try end(reason, asked: false)
+                #expect(saved && database.historyItem(id: id)?.canRetry == true)
+                #expect(store.claim(id) == nil)
+                let news = try #require(store.takeNews())
+                #expect(news.id == id && news.isSaved)
+            }
+
+            // Silence and a stray tap are never typed, also when a keyboard asked.
+            let (quiet, quietSaved) = try end(.asked, asked: true, gain: 0.005)
+            #expect(quietSaved && store.claim(quiet) == nil && store.takeNews()?.ending == .tooQuiet)
+            let (short, shortSaved) = try end(.asked, asked: true, tenths: 1)
+            #expect(!shortSaved && store.claim(short) == nil && store.takeNews()?.ending == .noSpeech)
+            #expect(!FileManager.default.fileExists(atPath: coordinator.continuousRecording(short).path))
+            // One that could not be saved says so instead of only "stopped".
+            let request = try #require(try store.request())
+            try store.begin(try #require(store.takeRequest()))
+            let lost = CapturedAudio(url: folder.appendingPathComponent("missing/none.wav"), seconds: 4, peak: 0.5, complete: true)
+            #expect(!RecordingPolicy.close(lost, dictation: request.id, styleID: nil, reason: .asked, askedByKeyboard: false,
+                                           coordinator: coordinator, store: store))
+            #expect(store.takeNews()?.ending == .notSaved)
+        }
+    }
+
+    @Test("A continuous dictation warns once, ends by itself, and does what a keyboard asks")
+    func dictationWatch() {
+        typealias Step = DictationWatch.Step
+        /// Half a second at a time until something ends it. Audio stops growing at `audioEnds`.
+        func run(until audioEnds: Double = .infinity, asked: @escaping (Double) throws -> ContinuousDictation.Phase? = { _ in .recording })
+            -> (steps: [(Double, Step)], end: Double) {
+            var watch = DictationWatch(now: 100)
+            var steps: [(Double, Step)] = []
+            for turn in 1...700 {
+                let time = Double(turn) / 2
+                let step = watch.step(seconds: min(time, audioEnds), now: 100 + time) { try asked(time) }
+                if step != .goOn { steps.append((time, step)) }
+                if case .finish = step { return (steps, time) }
+                if step == .cancel { return (steps, time) }
+            }
+            return (steps, .infinity)
+        }
+
+        let full = run()
+        #expect(full.end == 300 && full.steps.last?.1 == .finish(.limit, askedByKeyboard: false))
+        #expect(full.steps.filter { $0.1 == .showSign(endsSoon: true, warns: true) }.map(\.0) == [270])
+        #expect(full.steps.first?.1 == .showSign(endsSoon: false, warns: false))
+        // The sign goes stale after 45 seconds.
+        #expect(zip([0] + full.steps.map(\.0), full.steps.map(\.0)).allSatisfy { $1 - $0 <= 20 })
+
+        #expect(run(until: 30).steps.last?.1 == .finish(.inputLost, askedByKeyboard: false))
+        #expect(run(until: 30).end == 35)
+        #expect(run { $0 < 10 ? .recording : .finishing }.steps.last?.1 == .finish(.asked, askedByKeyboard: true))
+        #expect(run { $0 < 10 ? .recording : .cancelling }.steps.last?.1 == .cancel)
+        #expect(run { $0 < 10 ? .recording : nil }.steps.last?.1 == .finish(.interrupted, askedByKeyboard: false))
+        // A busy file ends nothing by itself, and the limit still holds.
+        #expect(run { _ in throw ContinuousDictationStore.StoreError.locked }.end == 300)
+    }
+
+    @Test("A continuous dictation holds the microphone like a note, and is not one")
+    func dictationHoldsTheMicrophone() {
+        var activity = NoteActivity()
+        activity.startRecording("d", isDictation: true)
+        #expect(activity.state == .recording && !activity.canRecord && activity.isDictation)
+        activity.stopRecording(transcribing: false)
+        #expect(activity.state == .idle && !activity.isDictation)
+        activity.startRecording("note")
+        #expect(!activity.isDictation)
+    }
+
     @Test("Changing files mid-recording does not miss a sample")
     func rotation() throws {
         try withFolder { folder in

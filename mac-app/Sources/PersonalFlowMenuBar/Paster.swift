@@ -42,10 +42,22 @@ final class Paster {
             FlowLog.event("paste.blocked_app_changed", requestID: requestID)
         }
         let text = decision.shouldPaste && mayReadField ? placedAtCursor(text) : text
-        if let reason = put(text: text, requestID: requestID, paste: decision.shouldPaste), decision.shouldPaste {
+        let sent = put(text: text, requestID: requestID, paste: decision.shouldPaste, watchesFocus: true)
+        if let reason = sent.copyOnlyReason, decision.shouldPaste {
             return PasteDecision(action: .copyOnly(reason), frontmostAppChanged: decision.frontmostAppChanged)
         }
-        return decision
+        return PasteDecision(action: decision.action, frontmostAppChanged: decision.frontmostAppChanged,
+                             noTextField: sent == .pasted(noTextField: true))
+    }
+
+    private enum Sent: Equatable {
+        /// ⌘V went out. With `noTextField` the earlier clipboard is not put back.
+        case pasted(noTextField: Bool)
+        case copied(CopyOnlyReason)
+
+        var copyOnlyReason: CopyOnlyReason? {
+            if case .copied(let reason) = self { reason } else { nil }
+        }
     }
 
     /// A list starts on its own line. The field is read only for text that a line break could change,
@@ -98,7 +110,7 @@ final class Paster {
                 FlowLog.event("command.replace_blocked_no_frontmost", requestID: requestID)
             }
         }
-        if let reason = put(text: text, requestID: requestID, paste: action == .replace), action == .replace {
+        if let reason = put(text: text, requestID: requestID, paste: action == .replace).copyOnlyReason, action == .replace {
             return .copyOnly(reason == .secureInputActive ? .secureInputActive : .shortcutUnavailable)
         }
         return action
@@ -107,9 +119,12 @@ final class Paster {
     /// Write our text to the pasteboard and, when allowed, synthesise ⌘V — then hand the
     /// old clipboard back. The single implementation both paths go through, so the
     /// snapshot-carrying and change-count rules cannot diverge between them.
+    ///
+    /// `watchesFocus` is for a dictation: when the focus clearly takes no text, ⌘V is still sent, because some
+    /// apps pass a paste on to their text box, but the words then stay on the clipboard.
     @discardableResult
-    private func put(text: String, requestID: UUID, paste: Bool,
-                     validate: () -> Bool = { true }) -> CopyOnlyReason? {
+    private func put(text: String, requestID: UUID, paste: Bool, watchesFocus: Bool = false,
+                     validate: () -> Bool = { true }) -> Sent {
         let pasteboard = NSPasteboard.general
 
         // A restore may still be pending from the delivery before this one — the "two
@@ -134,6 +149,14 @@ final class Paster {
         let changeCountAfterOurWrite = pasteboard.changeCount
 
         if saved != nil { recordPasteTarget(text: text, requestID: requestID) }
+        // Read before ⌘V, from the element the line above already asked for. An app that did not answer
+        // there is not asked again, so this never adds a wait for a slow app: no answer pastes as before.
+        let role = watchesFocus && saved != nil ? focusRole() : nil
+        // If he copied something while the app was asked, the clipboard is his and nothing is said about it.
+        let noTextField = PasteTarget.isClearlyNotText(role: role) && pasteboard.changeCount == changeCountAfterOurWrite
+        // The words will stay, so they are written again without the mark that says "gone in a moment".
+        // Before ⌘V, so the app that pastes never meets an empty clipboard.
+        if noTextField, saved?.isEmpty == false { PasteboardIO.writeDictated(text, briefly: false, to: pasteboard) }
         // Clipboard providers and Accessibility may take time. Recheck after both operations,
         // including the deferred second half of Backtrack.
         let valid = saved != nil && validate()
@@ -162,7 +185,20 @@ final class Paster {
             pendingChangeCount = nil
             lastPaste = nil
             lastPasteElement = nil
-            return secure ? .secureInputActive : .shortcutUnavailable
+            return .copied(secure ? .secureInputActive : .shortcutUnavailable)
+        }
+
+        if noTextField {
+            FlowLog.role("paste.no_text_field", requestID: requestID, role: role)
+        } else {
+            FlowLog.role("paste.focus_counted", requestID: requestID, role: role)
+        }
+        if noTextField {
+            // The words may have gone nowhere. Nothing is put back, so the clipboard still holds them, and the
+            // caller says so. If he copies something else now, that is his and is left alone.
+            pendingSaved = nil
+            pendingChangeCount = nil
+            return .pasted(noTextField: true)
         }
 
         pendingSaved = saved
@@ -175,7 +211,15 @@ final class Paster {
             guard let self, self.restoreGeneration == generation else { return }  // superseded
             self.restore(saved, changeCountAfterOurWrite: changeCountAfterOurWrite, requestID: requestID)
         }
-        return nil
+        return .pasted(noTextField: false)
+    }
+
+    /// The role of what had the keyboard when the paste target was recorded. Nil when it cannot be known.
+    private func focusRole() -> String? {
+        guard AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
+              !AXContextReader.isPrivate(NSWorkspace.shared.frontmostApplication?.bundleIdentifier),
+              let element = lastPasteElement else { return nil }
+        return AXFocus.string(element, kAXRoleAttribute)
     }
 
     /// Settle any restore that is still pending, right now, instead of at its deadline.
@@ -244,7 +288,7 @@ final class Paster {
         guard confirmation == .undoAndPasteRaw else { return fallback(confirmation) }
         if let reason = put(text: rawText, requestID: requestID, paste: true, validate: {
             verify() == .undoAndPasteRaw
-        }) {
+        }).copyOnlyReason {
             return .copyRawOnly(reason == .secureInputActive ? .secureInputActive : .unverifiable)
         }
         return .undoAndPasteRaw

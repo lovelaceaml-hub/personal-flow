@@ -40,6 +40,8 @@ esac
 FAIL=0
 ok()  { echo "  OK   $1"; }
 bad() { echo "  FAIL $1"; FAIL=1; }
+# A step that was left out because the run is red already. It never turns the result green.
+skipped() { echo "  SKIP $1"; }
 
 echo "== Personal Flow verification =="
 
@@ -79,7 +81,7 @@ fi
 
 if [ -n "$PORTABLE" ]; then
   # The other script tests drive Apple tools and run in the full check.
-  if (cd scripts/tests && python3 -B -m unittest test_project_intelligence test_ci_scope test_housekeeping); then
+  if (cd scripts/tests && python3 -B -m unittest test_project_intelligence test_ci_scope test_housekeeping test_verify_stops_early); then
     ok "script tests that need no Apple tools"
   else
     bad "script tests that need no Apple tools"
@@ -98,6 +100,10 @@ fi
 # 2. Swift unit test suites. Each package has its own scratch folder, so they run side by side.
 # All of them compile first, because compiling takes the processor time that timed tests need.
 packages=(shared/PersonalFlowContracts mac-app ios/KeyboardCore ios/AppCore)
+# Once a suite has failed the result is red. Every suite still runs, so one run shows all failing tests, but the
+# iPhone build and the simulator self-test are left out: on GitHub they held a Mac for 20 more minutes
+# (pull request 95, December 24, 2026) while other pull requests waited for it.
+SWIFT_FAILED=
 builds=()
 for pkg in "${packages[@]}"; do
   name="$(basename "$pkg")"
@@ -129,6 +135,7 @@ for index in "${!packages[@]}"; do
     ok "swift test: $pkg ($(( ${count:-0} + ${xctest_count:-0} )) passed)"
   else
     bad "swift test: $pkg"
+    SWIFT_FAILED=yes
     # The final build lines can contain only warnings. Preserve the first
     # compiler diagnostic and test names as well as the test runner summary.
     grep -E 'error:|recorded an issue|Expectation failed|failed after' "$LOG_DIR/$name.log" | head -35 || true
@@ -158,7 +165,9 @@ if xcrun --sdk iphoneos --show-sdk-path >/dev/null 2>&1; then
   device_configuration="${PF_IOS_CONFIGURATION:-Debug}"
   device_build="$(pf_scratch ios-device)"
   device_app="$device_build/Build/Products/$device_configuration-iphoneos/Personal Flow.app"
-  if build_iphone iphoneos 'generic/platform=iOS' "$device_build" "$device_configuration" >"$LOG_DIR/ios-build.log" 2>&1 &&
+  if [ -n "$SWIFT_FAILED" ]; then
+    skipped "iOS app build: a Swift suite failed"
+  elif build_iphone iphoneos 'generic/platform=iOS' "$device_build" "$device_configuration" >"$LOG_DIR/ios-build.log" 2>&1 &&
      [ -d "$device_app/PlugIns/PersonalFlowKeyboard.appex" ] &&
      [ -d "$device_app/PlugIns/PersonalFlowWidgets.appex" ]; then
     ok "iOS app and both embedded extensions linked ($device_configuration)"
@@ -226,7 +235,8 @@ verify_simulator() {
   data="$(perl -e 'alarm 15; exec @ARGV' xcrun simctl get_app_container "$SIMULATOR" com.anthony.personalflow data)" || return
   report="$data/Documents/webmic-selftest.json"
 
-  local deadline=$((SECONDS + 100))
+  # About 110 seconds of checks, and up to 60 for the first page on a simulator that has just started.
+  local deadline=$((SECONDS + 240))
   while [ ! "$report" -nt "$LOG_DIR/sim-start" ] && [ "$SECONDS" -lt "$deadline" ]; do sleep 1; done
   [ "$report" -nt "$LOG_DIR/sim-start" ] || return 1
   if [ -n "${PF_KEYBOARD_PREVIEW_DIR:-}" ]; then
@@ -266,7 +276,11 @@ flags = ("routeSettings", "routeSetup", "routeHome", "keyboardAppScheme", "appLa
          "hundredSwipes", "warmSwipeUnder100ms", "detachedProxy", "detachedField",
          "continuousSwipes", "swipeCorrection", "manualSwipe", "staleSwipeRejected",
          "delayedSwipeContext", "refreshedSwipe", "emojiSwipeSpace", "settingsSwipeSpace",
-         "swipe", "autoInsert", "undo", "reviewAfterMove", "manualInsert", "accessRevoked", "twoResults", "quickNoteAudio")
+         "swipe", "autoInsert", "undo", "reviewAfterMove", "manualInsert", "accessRevoked", "twoResults", "quickNoteAudio",
+         "continuousOffByDefault", "continuousStarts", "continuousSurvivesAppChange", "continuousTypedOnce",
+         "continuousWaitsAfterMove", "continuousCallIsSaved", "continuousCancel",
+         "inPlaceStarts", "inPlaceOutlivesKeyboard", "inPlaceNextKeyboard", "inPlaceNumbers", "inPlaceFinishes",
+         "inPlaceCancel", "inPlaceCancelKeeps", "inPlaceControl", "inPlaceSwitchOff", "inPlaceNoSound")
 passed = (
     all(report.get(flag) is True for flag in flags)
     and all(report.get(key) is True for key in ("emojiOpens", "emojiSearchLocal", "emojiInsert", "emojiDelete", "emojiReturn"))
@@ -280,7 +294,9 @@ PYTHON
 }
 
 if [ -n "$SIMULATOR" ]; then
-  if verify_simulator; then
+  if [ -n "$SWIFT_FAILED" ]; then
+    skipped "iOS Simulator self-test: a Swift suite failed"
+  elif verify_simulator; then
     ok "iOS Simulator capture, WAV, cancel/restart, swipe, emoji, insertion, review and undo"
   else
     bad "iOS Simulator recorder smoke"
@@ -288,6 +304,11 @@ if [ -n "$SIMULATOR" ]; then
       grep -m 8 'error:' "$LOG_DIR/sim-build.log" | cut -c1-350
       tail -12 "$LOG_DIR/sim-build.log" | cut -c1-300
     fi
+  fi
+  # For looking at, so only in a release run: pull requests wait for the same Macs. A missing picture says
+  # nothing about the code, so it never fails the check. Without the simulator check no app is installed.
+  if [ -z "$SWIFT_FAILED" ] && [ "${PF_IOS_CONFIGURATION:-}" = Release ] && [ -n "${PF_KEYBOARD_PREVIEW_DIR:-}" ]; then
+    python3 scripts/app-pictures.py "$SIMULATOR" "$PF_KEYBOARD_PREVIEW_DIR" 2>&1 | tail -20 | cut -c1-300 || true
   fi
 fi
 

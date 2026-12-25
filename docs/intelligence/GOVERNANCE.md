@@ -92,7 +92,7 @@ Each review is written so that a new cloud session with no memory can run it. Wo
 
 ### Rules for every review
 
-- **Read first:** `AGENTS.md`, this page, [README.md](README.md), [FINDINGS.md](FINDINGS.md) and the two rule texts at the top.
+- **Read first:** `AGENTS.md`, this page, the status page [README.md](README.md), the record [RECORD.md](RECORD.md), [FINDINGS.md](FINDINGS.md) and the two rule texts at the top.
 - **May do alone:** correct a wrong fact in a document, update a register entry, add a finding, update the job table and measurements, and open **one** pull request that touches only documents and the register. That uses no Mac minutes.
 - **Must leave for Anthony:** money, GitHub or provider settings, repository visibility, deleting anything (branches other than a merged pull request's own, releases, files, backups, recordings, history), switching a job on or off, keys, installing or removing apps, messages to anyone, app code, and merging. Write these as **Awaiting authorization** with the choice, the cost and a recommendation.
 - **Never:** start a Verify run by hand, read or copy dictated text, print a key or a personal detail, trigger a keychain prompt, or force push.

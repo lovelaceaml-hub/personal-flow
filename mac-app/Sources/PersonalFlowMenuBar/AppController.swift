@@ -27,6 +27,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var transformFocus: TransformFocus?
     private var transformOriginal: String?
     private var transformResult: String?
+    private lazy var voice = VoiceControl(recorder: recorder, coordinator: coordinator, pill: pill, soundCues: soundCues,
+                                          directory: Self.commandDirectory)
     private var transformStyle: ToneProfile?
     /// False when the text cannot be edited or its place is no longer known. The result can then be copied.
     private var transformCanReplace = false
@@ -70,6 +72,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var captureStyle = ToneProfile.builtInDefaults[0]
     private var cachedMicRouteName = "Default Microphone"
     private var commandBundleID: String?
+    /// What to look at in the last voice edit, once it is in place.
+    private var commandNotice: String?
     private var commandStartTime: Date?
     private var capturedCommandSelection: String?
 
@@ -116,7 +120,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hubModel.meetingCapture = meetingCapture
         meetingCapture.canStart = { [weak self] in
             guard let self else { return false }
-            return !self.hubModel.checkingMicrophone && !self.machine.isBusy && !self.commandMachine.isBusy
+            return !self.hubModel.checkingMicrophone && !self.machine.isBusy && !self.commandMachine.isBusy && !self.voice.isBusy
                 && !self.recorder.isRecording && self.transformSession == nil
         }
         meetingCapture.refreshRecovery()
@@ -141,7 +145,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             self.send(.escPressed(at: self.now()))
             self.sendCommand(.escPressed(at: self.now()))
+            self.voice.cancel()
         }
+        hotkeys.onOtherInput = { [weak self] isPointer in
+            guard let self, !(isPointer && self.pill.contains(NSEvent.mouseLocation)) else { return }
+            self.voice.distracted()
+        }
+        pill.onApprove = { [weak self] in self?.voice.approve() }
+        voice.onChange = { [weak self] in self?.refreshStatusIcon() }
         pill.onWand = { [weak self] in
             guard let self, case .recording = self.commandMachine.state else { return }
             // The choice is made by hand now, so what was being said is dropped. The text it was about is not.
@@ -174,13 +185,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hubModel.onChoosingTrigger = { [weak self] choosing in self?.hotkeys.isChoosing = choosing }
         hubModel.isShortcutFree = { [weak self] chord in self?.hotkeys.isFree(chord) ?? true }
         hubModel.onTestingTriggers = { [weak self] report in self?.hotkeys.onTest = report }
-        hotkeys.onShortcutTrouble = { [weak self] trouble in self?.hubModel.clickShortcutTaken = trouble }
+        hotkeys.onShortcutTrouble = { [weak self] trouble in self?.hubModel.takenShortcuts = trouble }
         hubModel.onTogglePause = { [weak self] paused in
             self?.setHotkeysPaused(paused)
         }
         hubModel.canCheckMicrophone = { [weak self] in
             guard let self else { return false }
-            return !self.machine.isBusy && !self.commandMachine.isBusy
+            return !self.machine.isBusy && !self.commandMachine.isBusy && !self.voice.isBusy
                 && !self.recorder.isRecording && !self.meetingCapture.holdsMicrophone
         }
         hubModel.onRecordQuickNote = { [weak self] in
@@ -191,7 +202,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hotkeys.onPointerDown = { [weak self] in self?.quickText.cancelPending() }
         hotkeys.onTypingBoundary = { [weak self] boundary in
             guard let self else { return }
-            guard !self.machine.isBusy, !self.commandMachine.isBusy, self.transformSession == nil,
+            guard !self.machine.isBusy, !self.commandMachine.isBusy, !self.voice.isBusy, self.transformSession == nil,
                   !self.meetingCapture.holdsMicrophone else { self.quickText.stop(); return }
             self.quickText.keyDown(isBoundary: boundary, database: self.database)
         }
@@ -264,6 +275,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func systemWillPause() {
         send(.stopRequested(at: now()))
         if case .recording = commandMachine.state { sendCommand(.escPressed(at: now())) }
+        voice.cancel()
         coordinator.sendWaitingSync()
     }
 
@@ -284,6 +296,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         keepUnfinishedDictation()
+        voice.cancel()
         hubModel.records.saveEverything()
         quickText.stop()
         hotkeys.stop()
@@ -331,13 +344,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func handle(_ action: HotkeyManager.Action, at timestamp: Timestamp) {
         if case .commandDown = action { pressClosedTransform = transformSession != nil }
-        switch action {
-        // The wand on the pill is clicked while the key is still held. Letting go of it closes nothing.
-        case .dictateUp, .clickUp, .clickReleaseMissed, .commandUp, .commandChord, .commandTapped: break
-        default: cancelTransform()
-        }
+        if action.closesWand { cancelTransform() }
         switch action {
         case .dictateDown, .clickDown:
+            // The click that ends a command, or belongs to the double click before it, is no new dictation.
+            if action == .clickDown, voice.press(at: timestamp) { return }
             soundCues.isEnabled = database.getSettingBool("sound_cues_enabled", default: true)
             if let missing = machine.permissions.missing {
                 showMissingPermission(missing)
@@ -345,7 +356,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             if let refusal = FlowGate.dictationRefusal(
                 meeting: meetingCapture.holdsMicrophone, microphoneCheck: hubModel.checkingMicrophone,
-                commandBusy: commandMachine.isBusy
+                commandBusy: commandMachine.isBusy || !voice.makeWay()
             ) {
                 FlowLog.event("dictation.refused_busy")
                 pill.showNotice(refusal)
@@ -356,9 +367,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .dictateUp:
             send(.hotkeyUp(at: timestamp))
         case .clickUp:
+            voice.released()
             send(.clickUp(at: timestamp))
         case .clickReleaseMissed:
+            voice.released()
             send(.clickReleaseMissed(at: timestamp))
+        case .controlDown:
+            if !voice.press(at: timestamp) { startControl(at: timestamp) }
+        case .controlUp:
+            voice.released()
         case .dictateChord:
             let wasBusy = machine.isBusy
             send(.triggerUsedInShortcut(at: timestamp))
@@ -367,7 +384,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if machine.isBusy { FlowLog.event("dictation.cancelled_esc", requestID: machine.currentRequestID) }
             send(.escPressed(at: timestamp))
             sendCommand(.escPressed(at: timestamp))
+            voice.cancel()
         case .pasteLast:
+            // It would take the pill away while the microphone is on or a question waits.
+            if voice.isBusy { return }
             send(.pasteLastRequested(at: timestamp))
             sendCommand(.pasteLastFired(at: timestamp))
         case .commandDown:
@@ -379,6 +399,21 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .commandTapped:
             if !pressClosedTransform { beginTransform(byTap: true) }
         }
+    }
+
+    /// Listens for one command for the Mac, after a double click or its own trigger.
+    private func startControl(at timestamp: Timestamp) {
+        soundCues.isEnabled = database.getSettingBool("sound_cues_enabled", default: true)
+        if let missing = machine.permissions.missing { return showMissingPermission(missing) }
+        let refusal = FlowGate.dictationRefusal(
+            meeting: meetingCapture.holdsMicrophone, microphoneCheck: hubModel.checkingMicrophone,
+            commandBusy: commandMachine.isBusy
+        ) ?? (machine.isBusy ? FlowGate.commandBusyMessage : nil)
+        if let refusal { return pill.showNotice(refusal) }
+        hotkeys.onTest = nil
+        // Its question would come over the pill.
+        editWatcher.cancel()
+        voice.start(at: timestamp)
     }
 
     /// Why the microphone cannot be used for something new, or nil when it is free.
@@ -423,7 +458,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             pill.showNotice(reason)
             return
         }
-        guard !machine.isBusy, !commandMachine.isBusy else {
+        guard !machine.isBusy, !commandMachine.isBusy, voice.makeWay() else {
             // Nothing shows over a running recording, which already says what is happening.
             pill.showNotice("Still working on the last one. Try again in a moment.")
             return
@@ -463,6 +498,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch effect {
         case .startRecording(let requestID):
             startRecording(requestID)
+
+        case .startControl(let time):
+            startControl(at: time)
 
         case .armMaxDuration(let requestID, let deadline):
             maxDurationWork?.cancel()
@@ -575,7 +613,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
         guard case .copyOnly(let reason) = decision.action else {
             soundCues.play(.pasted)
-            pill.hide()
+            if decision.noTextField {
+                pill.showToast("No text field found. Your words are on the clipboard.", duration: 5)
+            } else {
+                pill.hide()
+            }
             machine.handle(.pasted(requestID: requestID, at: now()))
             return true
         }
@@ -816,6 +858,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self else { return }
                 let refusal = self.microphoneInUse
                     ?? (FlowGate.mayStartCommand(dictationBusy: self.machine.isBusy) ? nil : FlowGate.commandBusyMessage)
+                    ?? (self.voice.makeWay() ? nil : FlowGate.dictationBusyMessage)
                 if let refusal {
                     self.sendCommand(.escPressed(at: self.now()))
                     self.pill.showNotice(refusal)
@@ -879,9 +922,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             capturedCommandSelection = nil
             if case .copyOnly(let refusal) = outcome {
                 pill.showToast(SelectionCapturePolicy.message(for: refusal), isError: true, duration: 5)
+            } else if let commandNotice {
+                pill.showToast(commandNotice, isError: true, duration: 5)
             } else {
                 pill.hide()
             }
+            commandNotice = nil
 
         case .presentError(let error):
             stopPillMeter()
@@ -930,7 +976,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         startPillMeter(isCommand: true)
         updateCommandPill(elapsed: 0)
 
-        let streamer = coordinator.startStreamingSession { [weak self] partial in
+        let streamer = coordinator.startStreamingSession(keepsEveryVoice: true) { [weak self] partial in
             Task { @MainActor in
                 guard let self, self.commandStream?.requestID == requestID else { return }
                 self.pill.updateLiveTranscript(partial)
@@ -999,6 +1045,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard !Task.isCancelled else { return }
                 defer { self.hubModel.reloadHistory() }
                 if res.verdict.ok {
+                    self.commandNotice = res.unchanged ? nil : res.notice
                     let resp = CommandResponse(
                         requestID: requestID,
                         rewrittenText: res.rewrittenText,
@@ -1025,7 +1072,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// asks for it, and nothing is sent before a style is chosen. A tap with nothing selected stays silent.
     /// `captured` is the text a voice edit already took from an app that does not show its selection.
     private func beginTransform(byTap: Bool = false, captured: String? = nil) {
-        let isBusy = microphoneInUse != nil || recorder.isRecording || machine.isBusy || commandMachine.isBusy || transformSession != nil
+        let isBusy = microphoneInUse != nil || recorder.isRecording || machine.isBusy || commandMachine.isBusy || voice.isBusy
+            || transformSession != nil
         let secureInput = IsSecureEventInputEnabled()
         let isPasswordApp = AXContextReader.isPrivate(NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
         // Read without ⌘C: only a selection that can be checked again may be replaced.
@@ -1299,7 +1347,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func refreshStatusIcon() {
         guard let item = statusItem else { return }
-        let status = commandMachine.isBusy ? .recording(.hold) : machine.menuStatus
+        let status = commandMachine.isBusy || voice.isBusy ? .recording(.hold) : machine.menuStatus
         if let button = item.button {
             let symbolName: String
             if hotkeys.isPaused {
@@ -1331,7 +1379,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(item)
             return item
         }
-        let busy = meetingCapture.holdsMicrophone || machine.isBusy || commandMachine.isBusy
+        let recordingBusy = meetingCapture.holdsMicrophone || machine.isBusy || commandMachine.isBusy
+        let busy = recordingBusy || voice.isBusy
 
         // What needs fixing, only when something does.
         var problems: [NSMenuItem] = []
@@ -1367,11 +1416,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(.separator())
 
-        _ = add("Paste Last Dictation", #selector(pasteLastMenu), enabled: machine.lastDictation != nil && !machine.isBusy)
+        _ = add("Paste Last Dictation", #selector(pasteLastMenu), enabled: machine.lastDictation != nil && !machine.isBusy && !voice.isBusy)
         _ = add("Undo Last Quick Text", #selector(undoQuickTextMenu), enabled: quickText.canUndo)
         menu.addItem(.separator())
 
-        _ = add("Record Quick Note", #selector(recordQuickNoteMenu), key: "n", enabled: !busy)
+        _ = add("Record Quick Note", #selector(recordQuickNoteMenu), key: "n", enabled: !recordingBusy)
         _ = add("Clean Up or Rewrite Selection…", #selector(transformSelectionMenu), enabled: !busy && transformSession == nil)
         menu.addItem(.separator())
 
@@ -1415,6 +1464,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if paused {
             transformShortcut.stop()
             cancelTransform()
+            voice.cancel()
             hubModel.transformShortcutStatus = "Paused"
         } else {
             updateTransformShortcutRegistration()
@@ -1489,14 +1539,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             let current = mapping.map(database.styleID(of:))
             let inApp = submenu(current, none: ("Use the Default", .appDefault(own)), choice: choice)
-            // Automatic does not do what the suited style does, so say that it is tuned and offer the style.
+            // Automatic does not do what the suited style does, so say so and offer the style.
             if let kind = database.resolveTone(forBundleID: bundleID, overrideToneID: nil)?.tuning,
                let suited = database.listTones().first(where: { $0.id == kind }) {
                 let offer = NSMenuItem(title: "Always Use \(suited.name) in \(name)", action: #selector(chooseStyle(_:)), keyEquivalent: "")
                 offer.target = self
                 offer.representedObject = choice(kind)
                 offer.toolTip = suited.summary
-                inApp.insertItem(NSMenuItem.sectionHeader(title: "Automatic is tuned for \(name)"), at: 0)
+                inApp.insertItem(NSMenuItem.sectionHeader(title: "Automatic Only Cleans Up"), at: 0)
                 inApp.insertItem(offer, at: 1)
                 inApp.insertItem(.separator(), at: 2)
             }
@@ -1569,10 +1619,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func retryMenu() {
+        guard !voice.isBusy else { return }
         send(.retryRequested(at: now()))
     }
 
     @objc private func pasteLastMenu() {
+        guard !voice.isBusy else { return }
         send(.pasteLastRequested(at: now()))
     }
 

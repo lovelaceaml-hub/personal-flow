@@ -21,7 +21,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | [G-6](#g-6) | Main has no protection, and GitHub's safety settings are partly off | Medium | Awaiting authorization | 2027-01-04 |
 | [G-9](#g-9) | The Mac versions kept for going back were in a folder macOS empties | Medium | Verified | 2027-01-10 |
 | [G-10](#g-10) | Nothing removed build folders after the work | Medium | Verified | 2027-01-04 |
-| [G-15](#g-15) | Copilot merges main into pull requests by itself | Medium | Awaiting authorization | 2027-01-04 |
+| [G-15](#g-15) | Copilot merges main into pull requests by itself | Medium | Implemented | 2027-01-04 |
 | [G-16](#g-16) | The Codex review ran out, and releases were merged without one | Medium | Awaiting authorization | 2027-01-04 |
 | [G-20](#g-20) | Backups in Drive keep dictated text longer than the app does | Medium | Awaiting authorization | 2027-01-15 |
 | [G-21](#g-21) | Database copies made before each install have no owner and no limit | Medium | Verified | 2026-12-30 |
@@ -36,6 +36,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | [G-35](#g-35) | The app this one replaces may still be paid for | Medium | Awaiting authorization | 2027-01-10 |
 | [G-45](#g-45) | The check for rewriting styles does not see most changed meanings | Medium | Identified | 2027-01-10 |
 | [G-46](#g-46) | No record says whether the family speech service runs the merged fixes | Medium | Identified | 2027-01-10 |
+| [G-49](#g-49) | A check that had already failed held a Mac for 20 more minutes | Medium | Verified | 2027-01-10 |
 | [G-47](#g-47) | How the libraries on the devices are protected is not written down | Medium | Identified | 2027-01-31 |
 | [G-7](#g-7) | Signing and app identifiers are in the source | Low | Identified | 2027-01-23 |
 | [G-11](#g-11) | About 8.8 GiB of older leftovers remain on the Mac | Low | In progress | 2027-01-04 |
@@ -51,6 +52,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | [G-42](#g-42) | A device on the last version lists styles it does not know as tones | Low | Closed | 2027-01-23 |
 | [G-43](#g-43) | Two differences from before styles are meant | Low | Closed | 2027-01-23 |
 | [G-44](#g-44) | “May expand text” switched off on a shipped transform is on again after the update to styles | Low | Identified | 2027-01-23 |
+| [G-50](#g-50) | Records were not updated in the same pull request, and nothing noticed | Low | Implemented | 2027-01-23 |
 
 ## G-1
 
@@ -300,14 +302,14 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 - Found: 2026-12-23. Where: GitHub: Agent Merge
 - Evidence: 12 runs on December 23, one of which pushed a second merge beside a session's own. What starts it is not established. On December 24 at 4:23 PM it merged main into the branches of pull requests 87, 91 and 92 after another merge. Those three new heads had no check at all, so the pass of each no longer covered its last commit
-- Severity Medium, priority 2. Status: **Awaiting authorization**
+- Severity Medium, priority 2. Status: **Implemented**
 - Cause: Not established
 - Action: Find the setting, then keep it with a rule or switch it off
-- Owner: Anthony. Due: 2027-01-04. Blocked by: None
+- Owner: Coordinating session. Due: 2027-01-04. Blocked by: None
 - Expected: No duplicate merges and no surprise pushes. Measured: 15 Linux minutes and 0 USD, read on December 23 when there were 8 runs
-- Check: The next branch that falls behind main gets one merge or none. Result: Read December 23, 2026. At 11:46 PM that day pull request 23 was marked ready for review and Copilot was assigned to it two seconds later, through the project's own account. Neither the coordinating nor the governance session did it. Who or what did is not established
-- Choice: Keep Copilot Agent Merge or switch it off? Cost: 0 USD so far. A merge it makes can leave the last commit of a pull request with no check, as on December 24. Recommended: Switch it off. Sessions already merge main
-- Next: Anthony looks at Copilot's settings on GitHub, and says whether Copilot should work on pull request 23. Last review: 2026-12-24
+- Check: The next branch that falls behind main gets one merge or none. Result: Not checked since Anthony's message. Before it: Read December 23, 2026. At 11:46 PM that day pull request 23 was marked ready for review and Copilot was assigned to it two seconds later, through the project's own account. Neither the coordinating nor the governance session did it. Who or what did is not established
+- Outcome: Anthony wrote on December 24, 2026 that Copilot is fixed. Not checked: what was changed is not recorded here, and no branch has been watched since
+- Next: After the next merge into main, look at one open branch that fell behind: it gets no merge from Copilot. Then this is Verified. If it gets one, this goes back to waiting for Anthony. Last review: 2026-12-24
 
 ## G-16
 
@@ -510,6 +512,21 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Expected: The record names the commit that is online. Measured: Not measured
 - Check: Read the version online and compare it with main. Result: Not checked
 - Next: Look at what runs. Add the commit and date to the installed table in docs/HANDOFF.md. Last review: 2026-12-24
+
+## G-49
+
+**A check that had already failed held a Mac for 20 more minutes**
+
+- Found: 2026-12-24. Where: scripts/verify.sh, run by the Verify workflow
+- Evidence: On pull request 95 on December 24, 2026 a test file did not compile. The shared suite reported it 6 minutes into the run, and the run went on for 20 minutes with the iPhone build and the simulator self-test while other pull requests waited for a Mac
+- Severity Medium, priority 2. Status: **Verified**
+- Cause: Every step ran whatever the steps before it had found
+- Action: After a failed Swift suite, leave out the iPhone build and the simulator self-test, and keep the result red
+- Owner: Coordinating session. Due: 2027-01-10. Blocked by: None
+- Expected: A run whose suites fail ends within minutes and still names every failing test. Measured: 9 minutes 23 seconds on the Mac for a red run, against about 26 for the red run on pull request 95. Measured once
+- Check: The length of the next red run whose Swift suite failed. Result: Read from GitHub's job times and the job log on December 24, 2026: in run 51720837960 on pull request 110 (commit cbd275b) one of 470 shared tests failed, the three other suites ran and passed, the log shows SKIP for the iPhone build and for the simulator self-test, and the run ended red. The failing test was a timed one from another change
+- Outcome: verify.sh prints SKIP for the iPhone build and the simulator self-test once a Swift suite has failed. All suites still run. A passing run is unchanged
+- Next: Nothing. A passing run is unchanged, as the release runs since then show. Last review: 2026-12-24
 
 ## G-47
 
@@ -724,3 +741,18 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Expected: The switch keeps its value through the update. Measured: 4 of 4 transforms affected. The result is still shown before it replaces anything
 - Check: One test for each of the four with the switch off. Result: Not fixed
 - Next: Fix it with the next change to styles. Last review: 2026-12-23
+
+## G-50
+
+**Records were not updated in the same pull request, and nothing noticed**
+
+- Found: 2026-12-24. Where: AGENTS.md, After, step 2, and the Quick checks
+- Evidence: Pull requests 75 and 83 changed no document and no register entry, and 84 only the user manual (audit finding DOC-8). The documents were out of date within hours, and pull request 96 had to catch up
+- Severity Low, priority 3. Status: **Implemented**
+- Cause: The rule was written down and nothing looked
+- Action: Let the quick check write a reminder into the run's summary, never a failure, and add no new written rule
+- Owner: Coordinating session. Due: 2027-01-23. Blocked by: None
+- Expected: A pull request that removes files or changes the checks and touches nothing under docs shows one line of reminder. Measured: Not yet seen on GitHub
+- Check: Whether the next such pull request shows the line, and whether records then follow. Result: Not checked yet
+- Outcome: scripts/ci_scope.py has a reminder mode with tests, and the Quick checks call it for pull requests
+- Next: Look at the summaries of the next pull requests that remove something. Last review: 2026-12-24
