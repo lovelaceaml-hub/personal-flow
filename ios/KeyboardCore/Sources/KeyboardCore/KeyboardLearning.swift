@@ -42,9 +42,9 @@ final class KeyboardLearning {
 
     private func schedule() {
         guard pendingWrite == nil else { return }
-        pendingWrite = Task { @MainActor [weak self] in
+        pendingWrite = Task { @MainActor in // Also when the keyboard has gone by then.
             do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
-            self?.flush()
+            self.flush()
         }
     }
 

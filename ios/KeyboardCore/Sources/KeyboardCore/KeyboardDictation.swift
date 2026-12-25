@@ -528,20 +528,22 @@ public final class KeyboardDictation {
         isMicrophoneReady = false
         phase = .processing
         processingTask?.cancel()
-        processingTask = Task { @MainActor [weak self] in
+        // Strong: iOS may let this keyboard go now, and only it can turn the recording into words.
+        processingTask = Task { @MainActor in
             guard let taken = await Self.collect(id, from: continuous, coordinator) else {
-                guard !Task.isCancelled, let self else { return }
+                guard !Task.isCancelled else { return }
                 self.continuousID = nil
                 self.keyboardRecords = true
-                self.endProcessing(reqID: id, phase: .failed(continuous.takeNews().map(Self.failure)
+                let news = continuous.takeNews()
+                self.sounds.afterStop(asked: true, kept: news?.isSaved == true) // Too quiet, for example.
+                self.endProcessing(reqID: id, phase: .failed(news.map(Self.failure)
                     ?? DictationFailure(.microphone, "The recording did not answer. Look in Today.")))
                 return
             }
-            guard let self else { return }
             self.continuousID = nil
             self.keyboardRecords = true
             self.recordedSeconds = taken.seconds
-            self.sounds.afterStop()
+            self.sounds.afterStop(asked: true, kept: true)
             await self.deliver(reqID: id, complete: taken.isComplete) {
                 try await coordinator.processRecording(
                     requestID: id, audioURL: coordinator.continuousRecording(id), source: .iPhoneKeyboard,
@@ -694,7 +696,7 @@ public final class KeyboardDictation {
                 }
                 self.showProgress(level: self.recorder.inputLevel, seconds: elapsed)
                 if DictationLimits.reachedCap(elapsed: elapsed) {
-                    self.stopDictation()
+                    self.stopDictation(asked: false)
                     return
                 }
             }
@@ -725,7 +727,8 @@ public final class KeyboardDictation {
     }
 
     /// `context` is the text around the cursor now. A continuous dictation may have started in another app.
-    func stopDictation(context finishContext: FieldContext? = nil) {
+    /// `asked` is false when the time limit stops it.
+    func stopDictation(context finishContext: FieldContext? = nil, asked: Bool = true) {
         if phase == .recording, let continuousID { return finishContinuous(continuousID, context: finishContext) }
         guard phase == .recording, isMicrophoneReady, let reqID = activeRequestID else { return }
         captureTask?.cancel()
@@ -743,10 +746,9 @@ public final class KeyboardDictation {
 
         let style = styleID
         processingTask?.cancel()
-        processingTask = Task { @MainActor [weak self] in
-            guard let self else { return }
+        // Strong, as in `finishContinuous`.
+        processingTask = Task { @MainActor in
             let summary = await self.recorder.finish()
-            self.sounds.afterStop()
             guard !Task.isCancelled else {
                 streamer?.cancel()
                 if let summary { try? FileManager.default.removeItem(at: summary.url) }
@@ -761,7 +763,9 @@ public final class KeyboardDictation {
             // An interrupted capture is never transcribed or pasted.
             if summary.interrupted {
                 streamer?.cancel()
-                self.endProcessing(reqID: reqID, phase: .failed(Self.interruptedFailure(savedID: self.save(summary, reqID: reqID))))
+                let saved = self.save(summary, reqID: reqID)
+                self.sounds.afterStop(asked: asked, kept: saved != nil)
+                self.endProcessing(reqID: reqID, phase: .failed(Self.interruptedFailure(savedID: saved)))
                 return
             }
             guard WebMicDecisions.hasSpeech(seconds: summary.seconds, speechSeconds: summary.speechSeconds) else {
@@ -771,6 +775,7 @@ public final class KeyboardDictation {
                     ? "The mic picked up no audio" : "Didn't hear any speech")))
                 return
             }
+            self.sounds.afterStop(asked: asked, kept: true)
             let audioURL = summary.url
             let durationMS = max(200, Int(summary.seconds * 1000))
             // A capture cut short (not acknowledged, or a write failed) is shown, not auto-pasted.
@@ -798,8 +803,8 @@ public final class KeyboardDictation {
         place = DictationPlace(target?.document)
         phase = .processing
         processingTask?.cancel()
-        processingTask = Task { @MainActor [weak self] in
-            await self?.deliver(reqID: reqID, complete: true) { try await coordinator.retryFailedItem(id: reqID) }
+        processingTask = Task { @MainActor in
+            await self.deliver(reqID: reqID, complete: true) { try await coordinator.retryFailedItem(id: reqID) }
         }
         startWatchdog(reqID: reqID)
     }

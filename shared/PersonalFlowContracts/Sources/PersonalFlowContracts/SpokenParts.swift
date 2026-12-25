@@ -45,7 +45,8 @@ extension TextPipeline {
                 || swapsPeople(said[gap.said], cleaned[gap.cleaned]) || losesPerson(said, gap) || isIn(gap, meaning.filter { !SpokenNumbers.isPart($0) })
             guard isDoubt || now.contains(where: invented.contains) || here.contains(where: lost.contains) || isIn(gap, meaning) || isMoved && here != now else { continue }
             let number = numberPart(of: said[gap.said]), wrote = numberPart(of: cleaned[gap.cleaned])
-            if !isDoubt, !isMoved, !number.isEmpty, !wrote.isEmpty,
+            // The number alone goes back only when nothing else changed beside it. "30 euros" for "30 dollars" would become "30 dollars euros".
+            if !isDoubt, !isMoved, !number.isEmpty, !wrote.isEmpty, wrote.count == gap.cleaned.count,
                let digits = digits(wrote.map(\.key)), digits == Self.digits(number.map(\.key)) {
                 numbers.append((wrote.startIndex..<wrote.endIndex, text(number, of: source)))
             } else {

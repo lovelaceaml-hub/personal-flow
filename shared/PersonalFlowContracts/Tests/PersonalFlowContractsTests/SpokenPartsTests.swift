@@ -94,6 +94,8 @@ import Testing
         ("won't you need the chairs", "Will you need the chairs?", "Won't you need the chairs?"),
         ("can't come today", "Can you come today?", "Can't come today."),
         ("it's not raining is it", "It's raining, is it?", "It's not raining is it?"),
+        // The unit goes back with its number.
+        ("Dinner is 30 dollars, the bus is 5 dollars.", "Dinner is 30 euros, the bus is 5 euros.", "Dinner is 30 dollars, the bus is 5 dollars."),
         ("is that like 15 dollars", "Is it $50?", "Is that like 15 dollars?"),
         // Its words stand in a longer sentence too, and it says something else.
         ("The hall is free. Bring 15 chairs. The hall is free if Lena pays.", "Bring 50 chairs. The hall is free if Lena pays.",

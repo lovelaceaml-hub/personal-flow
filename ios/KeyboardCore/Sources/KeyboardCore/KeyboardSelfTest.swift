@@ -6,6 +6,28 @@ import UIKit
 /// Exercises the mounted keyboard against a real text view. Only the provider is stubbed.
 @MainActor
 public enum KeyboardSelfTest {
+    /// iOS keeps the view of each keyboard it lets go. Nothing of the keyboard may stay in it.
+    private static func leavesNothing(in parent: UIViewController, target: Field, coordinator: DictationCoordinator,
+                                      waitFor: @MainActor (() -> Bool) async -> Bool) async -> Bool {
+        let kept = UIInputView(frame: CGRect(x: 0, y: 240, width: parent.view.bounds.width, height: 260), inputViewStyle: .keyboard)
+        parent.view.addSubview(kept)
+        defer { kept.removeFromSuperview() }
+        let empty = kept.subviews.count
+        weak var old: KeyboardDictation?
+        func open() async -> Bool {
+            let dictation = KeyboardDictation(testing: coordinator, target: target)
+            old = dictation
+            dictation.attachMicHost(kept)
+            let keyboard = KeyboardHost(KeyboardRootView(dictation: dictation, target: target))
+            keyboard.controller.view.frame = kept.bounds
+            kept.addSubview(keyboard.controller.view)
+            try? await Task.sleep(for: .milliseconds(500))
+            return withExtendedLifetime(keyboard) { kept.subviews.count == empty + 2 }
+        }
+        let opened = await open()
+        return await waitFor { old == nil && kept.subviews.count == empty } && opened
+    }
+
     // Only the mounted synthetic-field exercise subscribes to this callback.
     static var inspectWords: (([String]) -> Void)?
 
@@ -88,6 +110,25 @@ public enum KeyboardSelfTest {
                 && input.phase == .warmIdle
             app.drop(cancelled)
         }
+        // Finish is tapped, and iOS lets the keyboard go before the app has closed the recording.
+        input.keyboardDidHide()
+        if let left = start() {
+            weak var gone: KeyboardDictation?
+            func finishAndGo() -> Bool {
+                let keyboard = KeyboardDictation(testing: coordinator, target: target)
+                gone = keyboard
+                keyboard.refreshFromHost()
+                keyboard.stopDictation()
+                keyboard.keyboardDidHide()
+                return keyboard.phase == .processing && app.current?.phase == .finishing
+            }
+            let asked = finishAndGo()
+            try? await Task.sleep(for: .milliseconds(300))
+            save(left, nil)
+            let written = await waitFor { database.historyItem(id: left)?.state == .delivered }
+            checks["continuousOutlivesKeyboard"] = await waitFor { gone == nil } && asked && written && app.current == nil
+        }
+        input.refreshFromHost()
         // The keyboard records by itself, hides, and another app's keyboard takes over.
         target.moveCursor(by: target.field.text.count)
         input.startDictation()
@@ -821,6 +862,7 @@ public enum KeyboardSelfTest {
         checks["twoResults"] = db.listHistory().filter { $0.state == .delivered && $0.selectionOriginal == nil }.count == 2
         for (name, passed) in await continuousChecks(input, target: target, database: db, coordinator: coordinator,
                                                      waitFor: waitFor) { checks[name] = passed }
+        checks["leavesNothing"] = await leavesNothing(in: parent, target: target, coordinator: coordinator, waitFor: waitFor)
         input.refreshFromHost(hasFullAccess: false)
         input.startDictation()
         checks["accessRevoked"] = input.blocker == .fullAccessOff && !input.phase.isBusy

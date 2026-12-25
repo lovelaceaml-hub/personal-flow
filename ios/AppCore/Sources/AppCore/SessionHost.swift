@@ -71,6 +71,10 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     private var activeStreamer: (any RealtimeTranscriptionStreamer)?
     private(set) var meetingCaptureActive = false
     private var startingRecording = false
+    /// True while a continuous dictation plays its start sound. A second press of the control sets it back, and nothing starts.
+    private var startingDictation = false
+    /// Plays the stop sound for a keyboard's recording that was stopped here.
+    private var keyboardStops: Task<Void, Never>?
     private var checkingMicrophone = false
     private var retryingOffline = false
     private var syncTime: BackgroundTime?
@@ -402,12 +406,12 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         defer { pickedStyleID = nil }
         let streamer = endCapture()
         let captured = recorder.finish()
-        sounds.afterStop()
         let audioURL = recordingURL(requestID)
 
         let kept: Bool
         switch RecordingPolicy.outcome(of: captured) {
         case .transcribe:
+            sounds.afterStop(asked: reason == .asked, kept: true)
             if let notice = reason.notice { messages.showNotice(notice, recordingID: requestID) }
             transcribe(requestID, audioURL: audioURL, seconds: captured?.seconds ?? 0, streamer: streamer, endedBecause: reason.notice)
             return
@@ -416,6 +420,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         case .discard:
             kept = false
         }
+        sounds.afterStop(asked: reason == .asked, kept: kept)
         streamer?.cancel()
         if kept {
             if let notice = reason.notice { messages.showNotice(notice, recordingID: requestID) }
@@ -530,7 +535,14 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     /// The Dictate control in Control Center, on the Lock Screen or on the Action Button. The app stays in the
     /// background. The first press starts a dictation, the next one stops and saves it.
     private func pressDictateControl() async throws {
-        if stopContinuousDictation() { return }
+        if startingDictation {
+            startingDictation = false
+            return
+        }
+        if stopContinuousDictation() {
+            await keyboardStops?.value // iOS may stop the app as soon as this returns.
+            return
+        }
         guard try continuous.request() != nil, let request = continuous.takeRequest() else { return }
         try await record(request, inFront: false)
     }
@@ -543,8 +555,22 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
             return true
         }
         guard let stopped = coordinator.stopContinuousDictation(in: continuous) else { return false }
-        if stopped.isOurs { stoppedKeyboardID = stopped.id }
+        if stopped.isOurs {
+            stoppedKeyboardID = stopped.id
+            keyboardStops = Task { await soundWhenKeyboardStops(stopped.id) }
+        }
         return true
+    }
+
+    /// The keyboard closes the microphone and saves, usually within a second. Later than that a sound would only puzzle.
+    private func soundWhenKeyboardStops(_ id: String) async {
+        for _ in 0..<20 {
+            do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+            if let current = continuous.current, current.id == id, current.isLive { continue }
+            guard noteActivity.canRecord else { return } // A new recording would have the sound in it.
+            let saved = database.historyItem(id: id)
+            return sounds.afterStop(asked: true, kept: saved != nil && saved?.state != .cancelled)
+        }
     }
 
     /// Returns the reason when it was not saved. Switching it off also ends a dictation that is running.
@@ -601,7 +627,10 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         if microphone != .granted, inFront { await requestMicrophone() }
         guard microphone == .granted else { throw refuse(Self.microphoneOff) }
         if inFront, await !isInFront() { throw refuse("The microphone could not start. Try again.") }
+        startingDictation = true
         await sounds.beforeStart()
+        guard startingDictation else { return }
+        startingDictation = false
         guard !meetingCaptureActive, !checkingMicrophone, noteActivity.canRecord else {
             throw refuse("The microphone could not start. Try again.")
         }
@@ -671,7 +700,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         endLiveActivity()
         reloadHistory()
         guard !askedByKeyboard else { return } // That keyboard plays the sound, transcribes it and types the words.
-        sounds.afterStop()
+        sounds.afterStop(asked: reason == .asked, kept: saved)
         if saved, let ending = reason.ending(askedByKeyboard: false) {
             messages.showNotice(ending.message(saved: true), recordingID: id)
         }

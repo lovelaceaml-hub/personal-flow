@@ -119,6 +119,9 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
 
     public override init() { super.init() }
 
+    /// The page stays for as long as somebody records or finishes with it, also after its keyboard has gone.
+    isolated deinit { detach() }
+
     /// Adds the hidden web view to the keyboard and preloads the page so the first tap is fast.
     /// A recording that outlived its keyboard moves to the one on screen now.
     public func attach(to view: UIView) {
@@ -142,7 +145,8 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
         loadPage()
     }
 
-    /// Removes the web view for good. Without this each one would stay in the keyboard that showed it last.
+    /// Removes the web view for good. Without this each one would stay in the keyboard that showed it last, as
+    /// `KeyboardHost` explains.
     func detach() {
         webView?.configuration.userContentController.removeAllScriptMessageHandlers()
         webView?.removeFromSuperview()
