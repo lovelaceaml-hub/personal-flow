@@ -100,6 +100,8 @@ flowchart LR
 | D-50 | Two messages or titles in the iPhone app can get lost | In progress | confirmed |  | Repaired in pull request 116, with tests. It is done when that is released |
 | D-51 | A repaired cleanup can still drop two small words or tear off a half sentence | Planned | confirmed |  | Skip words only when the cleaned text had none of them there, and drop the limit of three words at a torn edge |
 | D-53 | A changed "not" gets through when the same word was said twice behind a comma | In progress | verified |  | After the update, say "I can't, Omar can." and "No, we have no milk." into the installed app on the Mac and the iPhone, and look at what is pasted |
+| D-54 | A "not", a day or a name that moves to another person gets through | Identified | verified |  | Find out with real cleanups of the services whether this happens at all, before a rule is made for it |
+| D-55 | A second "no" right behind the first, and one of two equal numbers, can be lost | Identified | verified |  | Refuse a repair that leaves two units behind one number, then count what it costs to keep a "no" that is said twice |
 
 ## Risks and assumptions
 

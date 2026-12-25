@@ -186,8 +186,10 @@ import Testing
         #expect(TextPipeline.changedDoubts(source: "There's no class on Monday, actually no, on Tuesday.", written: "There's class on Tuesday.") == ["no"])
         #expect(TextPipeline.changedDoubts(source: "We have no milk. We leave at 6, wait, no, at 7.", written: "We have milk. We leave at 7.") == ["no"])
         #expect(TextPipeline.changedDoubts(source: "We leave at 6, actually no, at 7. Lena said no.", written: "We leave at 7. Lena said no.").isEmpty)
-        // Only the comma behind the word changed.
-        #expect(TextPipeline.changedDoubts(source: "I can't, and Omar can't either, um, so ask Lena.", written: "I can't and Omar can't either, so ask Lena.").isEmpty)
+        // With the comma it may be one thing or two, so a right cleanup is refused here too.
+        #expect(TextPipeline.changedDoubts(source: "I can't, and Omar can't either, um, so ask Lena.", written: "I can't and Omar can't either, so ask Lena.") == ["not"])
+        #expect(TextPipeline.changedDoubts(source: "I can't, and I just can't. Omar can drive you home.", written: "I just can't and Omar can't drive you home.") == ["not"])
+        #expect(TextPipeline.changedDoubts(source: "Omar can't, Lena can't and Ruben can.", written: "Omar can, Lena can't and Ruben can't.") == ["not"])
         #expect(TextPipeline.changedDoubts(source: "I can't, and Omar can't come.", written: "I can't and Omar can come.") == ["not"])
         // One "can't" that goes makes no room for another.
         #expect(TextPipeline.changedDoubts(source: "I can't, and I can't come. Omar can.", written: "I can't come. Omar can't.") == ["not"])

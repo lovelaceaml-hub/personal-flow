@@ -77,12 +77,9 @@ extension TextPipeline {
         }
         var edits: [(range: Range<String.Index>, text: String)] = [], putBack: [Word] = []
         let staying = Set(sentences.indices.filter { !whole.contains($0) }.map { cleaned[sentences[$0]].map(\.key) })
-        /// A sentence at the edge goes only when cleanup had none of it in these words, and it says nothing or stays as a sentence beside them.
-        func maySkip(_ part: Range<Int>, in words: Range<Int>) -> Bool {
-            let keys = said[part].map(\.key)
-            return !words.contains { partner[$0].map(part.contains) ?? false }
-                && (keys.allSatisfy(joining.contains) || staying.contains(keys))
-        }
+        func isKept(_ part: Range<Int>, in words: Range<Int>) -> Bool { words.contains { partner[$0].map(part.contains) ?? false } }
+        /// A sentence at the edge goes only when cleanup had none of it in these words and it says nothing.
+        func maySkip(_ part: Range<Int>, in words: Range<Int>) -> Bool { !isKept(part, in: words) && said[part].allSatisfy { joining.contains($0.key) } }
         /// The spoken words of these sentences. When a neighbor was reworded where they meet, its own spoken words end at the full stop,
         /// and without one it goes back too, so that nothing is said twice. So does one whose end or beginning would stand alone here.
         func spokenPart(of run: Range<Int>) -> (part: Range<Int>, neighbor: Int?) {
@@ -113,6 +110,9 @@ extension TextPipeline {
             // Several items of a list would become one.
             guard !part.isEmpty, !words.contains(where: { index in !run.contains { sentences[$0].contains(index) } }) else { return nil }
             guard let sentence = asSentence(text(said[part], of: source), insteadOf: text(cleaned[words], of: written), isNumbered: line.contains(/^\s*\d{1,2}[.)]\s*$/)) else { return nil }
+            // Said twice, or moved by cleanup: "You will." would stand there twice, or be missing once.
+            let stops = [part.lowerBound] + part.dropFirst().filter(isStop) + [part.upperBound]
+            if zip(stops, stops.dropFirst()).contains(where: { staying.contains(said[$0..<$1].map(\.key)) && !isKept($0..<$1, in: words) }) { return nil }
             putBack += said[part]
             edits.append((cleaned[words.lowerBound].range.lowerBound..<cleaned[words.upperBound - 1].range.upperBound, sentence))
         }
@@ -345,11 +345,11 @@ extension TextPipeline {
         return text
     }
 
-    /// "We can't, um, we can't" and "I don't, I don't think" say it once. "I can't, Omar can't" says two things, except with `joined`.
-    static func withoutRepeats(_ text: String, joined: Bool = false) -> String {
-        let doubts = #"(?i)\b(\w+n't|not|no|never|maybe)\b(?:(?:[,…–—-]+|\.{2,})\s+|\s+(?=(?:and|but|or|so)\b))(?:[\w']+\s+){0,3}?\1\b"#
+    /// "We can't, um, we can't" and "I don't, I don't think" say it once. With `loosely`, so does "it wasn't, the light wasn't on".
+    static func withoutRepeats(_ text: String, loosely: Bool = false) -> String {
+        let loose = #"(?i)\b(\w+n't|not|no|never|maybe)\b(?:[,…–—-]+|\.{2,})\s+(?:[\w']+\s+){0,3}?\1\b"#
         // "I don't know, maybe" only says "maybe".
-        return (joined ? text.replacingOccurrences(of: doubts, with: "$1", options: .regularExpression) : text)
+        return (loosely ? text.replacingOccurrences(of: loose, with: "$1", options: .regularExpression) : text)
             .replacingOccurrences(of: #"(?i)\bi don't know[,.]?\s+(?=(?:so\s+)?maybe\b)"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"(?i)\b(?!not[.!?])(\w+(?:'\w+)?(?:\s+\w+(?:'\w+)?){0,4})(?:[\s,.…–—-]+(?:(?:um+|uh+|er|like|you know|i mean)[\s,.…–—-]+)*\1\b)+"#,
                                   with: "$1", options: .regularExpression)
@@ -359,8 +359,8 @@ extension TextPipeline {
     static func changedDoubts(source: String, written: String) -> [String] {
         let source = plainQuotes(source), written = plainQuotes(written)
         let firm = doubtCounts(withoutRepeats(source)), after = doubtCounts(written)
-        // "I can't, and I can't come" may become one "can't", and that makes no room for another.
-        let counts = [false, true].map { (doubtCounts(withoutRepeats(source, joined: $0)), doubtCounts(withoutRepeats(written, joined: $0))) }
+        // "I can't, Omar can't" may be one thing or two. A word is added when either way of counting finds one more.
+        let counts = [false, true].map { (doubtCounts(withoutRepeats(source, loosely: $0)), doubtCounts(withoutRepeats(written, loosely: $0))) }
         let takenBack = doubtCounts(SpokenCorrection.excused(meaningWords, in: source, by: written, withPhrase: false).joined(separator: "\n"))
         return Set(firm.keys).union(after.keys).filter { word in
             counts.contains { $0.1[word, default: 0] > $0.0[word, default: 0] } || firm[word, default: 0] - after[word, default: 0] > takenBack[word, default: 0]
