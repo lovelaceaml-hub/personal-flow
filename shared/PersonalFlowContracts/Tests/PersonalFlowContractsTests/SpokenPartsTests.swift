@@ -172,7 +172,9 @@ import Testing
     func sameNumber(_ said: String, _ written: String) { #expect(!refusal(said, written)) }
 
     @Test func aDoubtSaidTwiceMayBeWrittenOnce() {
-        #expect(TextPipeline.changedDoubts(source: "It wasn't, the light wasn't on, I don't know, maybe it broke", written: "The light wasn't on. Maybe it broke.").isEmpty)
+        #expect(TextPipeline.changedDoubts(source: "The light wasn't on, I don't know, maybe it broke", written: "The light wasn't on. Maybe it broke.").isEmpty)
+        // It may break off and start again, or say two things. In doubt it stays as spoken.
+        #expect(TextPipeline.changedDoubts(source: "It wasn't, the light wasn't on", written: "The light wasn't on.") == ["not"])
         #expect(TextPipeline.changedDoubts(source: "We can't, we can't get the van, and maybe, maybe Monday", written: "We can't get the van. Maybe Monday.").isEmpty)
         // An answer, which the rest of the sentence does not give.
         #expect(TextPipeline.changedDoubts(source: "No, we can go", written: "We can go.") == ["no"])
@@ -191,6 +193,11 @@ import Testing
         #expect(TextPipeline.changedDoubts(source: "I can't, and I can't come. Omar can.", written: "I can't come. Omar can't.") == ["not"])
         #expect(TextPipeline.changedDoubts(source: "No, but no dogs please. Cats are fine.", written: "No dogs please. No cats are fine.") == ["no"])
         #expect(TextPipeline.changedDoubts(source: "Never mind, call Lena.", written: "Never call Lena.") == ["never"])
+        // A comma alone makes no stutter either, and a real one still goes.
+        #expect(TextPipeline.changedDoubts(source: "I can't, Omar can.", written: "I can't, Omar can't.") == ["not"])
+        #expect(TextPipeline.changedDoubts(source: "I can't, Omar can't.", written: "I can, Omar can't.") == ["not"])
+        #expect(TextPipeline.changedDoubts(source: "No, we have no milk.", written: "No, we have milk.") == ["no"])
+        #expect(TextPipeline.changedDoubts(source: "We can't, um, we can't go.", written: "We can't go.").isEmpty)
         #expect(TextPipeline.changedDoubts(source: "The kids can't, can't. Two can.", written: "The kids can't. Two can't.") == ["not"])
         // A stutter makes no room for another one.
         #expect(TextPipeline.changedDoubts(source: "We can't, we can't get the van, but Omar can drive us.", written: "We can't get the van, but Omar can't drive us.") == ["not"])

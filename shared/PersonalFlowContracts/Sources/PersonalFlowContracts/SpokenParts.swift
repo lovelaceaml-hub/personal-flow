@@ -345,11 +345,11 @@ extension TextPipeline {
         return text
     }
 
-    /// "We can't, um, we can't" and "I don't, I don't think" say it once. "I can't, and Omar can't" says two things, except with `joined`.
+    /// "We can't, um, we can't" and "I don't, I don't think" say it once. "I can't, Omar can't" says two things, except with `joined`.
     static func withoutRepeats(_ text: String, joined: Bool = false) -> String {
-        let between = joined ? #"(?:(?:[,…–—-]+|\.{2,})\s+|\s+(?=(?:and|but|or|so)\b))"# : #"(?:[,…–—-]+|\.{2,})\s+(?!(?:and|but|or|so)\b)"#
-        // "It wasn't, the light wasn't on" breaks off and starts again, and "I don't know, maybe" only says "maybe".
-        return text.replacingOccurrences(of: #"(?i)\b(\w+n't|not|no|never|maybe)\b"# + between + #"(?:[\w']+\s+){0,3}?\1\b"#, with: "$1", options: .regularExpression)
+        let doubts = #"(?i)\b(\w+n't|not|no|never|maybe)\b(?:(?:[,…–—-]+|\.{2,})\s+|\s+(?=(?:and|but|or|so)\b))(?:[\w']+\s+){0,3}?\1\b"#
+        // "I don't know, maybe" only says "maybe".
+        return (joined ? text.replacingOccurrences(of: doubts, with: "$1", options: .regularExpression) : text)
             .replacingOccurrences(of: #"(?i)\bi don't know[,.]?\s+(?=(?:so\s+)?maybe\b)"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"(?i)\b(?!not[.!?])(\w+(?:'\w+)?(?:\s+\w+(?:'\w+)?){0,4})(?:[\s,.…–—-]+(?:(?:um+|uh+|er|like|you know|i mean)[\s,.…–—-]+)*\1\b)+"#,
                                   with: "$1", options: .regularExpression)
