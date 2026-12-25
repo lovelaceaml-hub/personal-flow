@@ -78,9 +78,6 @@ struct RecordsPlace<Top: View, Bottom: View, Empty: View>: View {
             // A note open beside the list has its own microphone, and two would leave open where the words go.
             if arrangement == .single || kind != .notes || !records.isOpen(in: .notes) { bottom }
         }
-        #if DEBUG
-        .defaultScrollAnchor(SamplePage.showsEnd ? .bottom : nil)
-        #endif
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .sideMenuButton(host)

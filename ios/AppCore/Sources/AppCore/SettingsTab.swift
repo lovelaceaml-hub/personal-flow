@@ -69,9 +69,6 @@ struct SettingsTab: View {
                 }
             }
             .paneList()
-            #if DEBUG
-            .defaultScrollAnchor(SamplePage.name == "sounds" ? UnitPoint(x: 0.5, y: 0.45) : nil)
-            #endif
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .sidePageBack(host)
@@ -222,7 +219,7 @@ private struct ContinuousSwitch: View {
 
     var body: some View {
         let _ = changes // The saved value is the only one, so a change draws the row again.
-        SettingsSwitch(title: "Continuous dictation", line: "Keep talking while you change pages or apps.", isOn: Binding(
+        SettingsSwitch(title: "Continuous dictation", line: "Keep talking while you change pages or apps", isOn: Binding(
             get: { host.database.getSettingBool(ContinuousDictation.enabledSetting, default: false) },
             set: { enabled in
                 problem = host.setContinuousDictation(enabled)

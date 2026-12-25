@@ -18,7 +18,7 @@ from pathlib import Path
 APP = "com.anthony.personalflow"
 PROFILE = "AFD8B936-502C-4E50-AC29-9C5C0D4D6E80"  # MeetingArchive.defaultProfileID
 PAGES = ["place", "end", "meeting", "start", "recording", "transcript", "bar", "keep", "search", "ask"]
-OTHER_PAGES = ["today", "today-end", "scratchpad", "scratchpad-end", "note", "voice", "settings", "sounds", "listening"]
+OTHER_PAGES = ["today", "today-end", "scratchpad", "scratchpad-end", "note", "voice", "settings", "listening"]
 VERY_LARGE = "accessibility-extra-large"
 # What opens a page, its name, light or dark, and the text size.
 PICTURES = (
@@ -26,7 +26,7 @@ PICTURES = (
     + [("pfNotetaker", page, "dark", "large") for page in ("place", "recording", "transcript", "ask")]
     + [("pfPage", page, "light", "large") for page in OTHER_PAGES]
     + [("pfPage", page, "dark", "large") for page in ("today", "scratchpad", "sounds", "listening")]
-    + [("pfPage", page, "light", VERY_LARGE) for page in ("today", "today-end", "scratchpad-end", "note", "settings", "sounds", "listening")]
+    + [("pfPage", page, "light", VERY_LARGE) for page in ("today", "today-end", "scratchpad-end", "note", "note-end", "sounds", "listening")]
     + [("pfNotetaker", page, "light", VERY_LARGE) for page in ("place", "end", "transcript")]
 )
 MEETINGS = [

@@ -43,7 +43,7 @@ public struct PersonalFlowView: View {
         .overlay { if host.isDictating { ContinuousDictationPage(host: host) } }
         .notetakerSheets(host.notetaker)
         #if DEBUG
-        .task { SamplePage.show(in: host) }
+        .task { await SamplePage.show(in: host) }
         #endif
         .flowTint()
         .problemAlert(Binding(get: { host.records.problem }, set: { host.records.problem = $0 }))
