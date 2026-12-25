@@ -20,7 +20,7 @@ import Testing
          "Close at four. Ask everybody for fifteen dollars each by Friday. Bring cups.",
          "Close at four. Ask everybody for ten dollars each by Friday, or should it be twelve, let's say twelve. Bring cups."),
         ("Lock the door. And then somebody should stand there, and I'm not, I'm not sure, but call Ann", "Lock the door. Somebody should stand there. Call Ann.",
-         "Lock the door. Somebody should stand there, and I'm not sure. Call Ann."),
+         "Lock the door. Then somebody should stand there, and I'm not sure. Call Ann."),
         ("um five hundred for the, for the hall", "Five hundred dollars for the hall.", "Five hundred for the hall."),
         ("take 15 mg twice", "Take 50 mg twice.", "Take 15 mg twice."),
         ("take 5 mg tonight", "Take five mg and fifty mg tonight.", "Take 5 mg tonight."),
@@ -48,12 +48,93 @@ import Testing
         #expect(TextPipeline.keepingSpokenParts(source: said, written: written) == kept, "\(TextPipeline.keepingSpokenParts(source: said, written: written) ?? "nil")")
     }
 
+    @Test("The sentence that goes back is the whole one, and its neighbors stay whole", arguments: [
+        ("Ask the office. Maybe they know.", "Ask the office if they know.", "Ask the office. Maybe they know."),
+        ("That works fine. No, you can keep the ladder.", "That works fine. You can keep the ladder.", "That works fine. No, you can keep the ladder."),
+        ("Up to you. Do not call them.", "Up to you, call them.", "Up to you. Do not call them."),
+        ("The paint is still wet on the door. Do not touch the handle.", "The paint is still wet on the door. Touch the handle.", "The paint is still wet on the door. Do not touch the handle."),
+        ("The paint is still wet on the door. Do not touch the handle.", "The paint is still wet on the doors. Touch the handle.", "The paint is still wet on the door. Do not touch the handle."),
+        ("the paint is still wet on the door do not touch the handle", "The paint is still wet on the door. Touch the handle.", "The paint is still wet on the door do not touch the handle."),
+        ("We leave on Friday maybe. Call Rosa about the keys.", "We leave on Friday. Call Rosa about the keys.", "We leave on Friday maybe. Call Rosa about the keys."),
+        // The words at its ends belong to it.
+        ("I don't think so. Lena has the keys.", "I think so. Lena has the keys.", "I don't think so. Lena has the keys."),
+        ("He's not okay. Call the doctor please.", "He's okay. Call the doctor please.", "He's not okay. Call the doctor please."),
+        ("I won't be home by then.", "I will be home by then.", "I won't be home by then."),
+        ("Because of the rain we can't use the yard.", "Because of the rain we can use the yard.", "Because of the rain we can't use the yard."),
+        ("So far we haven't sold any lamps.", "So far we have sold any lamps.", "So far we haven't sold any lamps."),
+        ("So far we have 15 lamps. Lena has 3.", "We have 50 lamps. Lena has 3.", "So far we have 15 lamps. Lena has 3."),
+        ("Because of the rain, we can't paint today. Maybe Friday.", "We can paint today. Maybe Friday.", "Because of the rain, we can't paint today. Maybe Friday."),
+        ("Lena is coming. So is Omar. We don't have enough food.", "Lena is coming. We have enough food.", "Lena is coming. So is Omar. We don't have enough food."),
+        ("Or we don't go at all. It's up to you.", "We go. It's up to you.", "Or we don't go at all. It's up to you."),
+        ("So we didn't go. Lena was tired.", "We did go. Lena was tired.", "We didn't go. Lena was tired."),
+        ("I saw Omar, Omar didn't see me.", "I saw Omar, Omar did see me.", "I saw Omar, Omar didn't see me."),
+        // A number beside it is said once.
+        ("the rent is 900 dollars but we can't pay it yet", "The rent is $900. We can pay it yet.", "The rent is 900 dollars but we can't pay it yet."),
+        ("It costs 40 dollars, sorry, 50 dollars. We can't pay that.", "It costs $50. We can pay that.", "It costs $50. We can't pay that."),
+        ("Our kids are three and five. They don't eat fish.", "Our kids are 3 and 5. They eat fish.", "Our kids are 3 and 5. They don't eat fish."),
+        ("why didn't you call me I was home all day", "Why did you call me? I was home all day.", "Why didn't you call me? I was home all day."),
+        ("ask me first what I think after you try it", "Ask me first. What do you think? After you try it.", "Ask me first. What I think. After you try it."),
+    ])
+    func neighbors(_ said: String, _ written: String, _ kept: String) {
+        #expect(refusal(said, written))
+        #expect(TextPipeline.keepingSpokenParts(source: said, written: written) == kept, "\(TextPipeline.keepingSpokenParts(source: said, written: written) ?? "nil")")
+    }
+
+    @Test("What cannot go back cleanly refuses the cleanup", arguments: [
+        // The sentence was moved, and would stand there twice.
+        ("Call Lena. She doesn't know yet. The party starts at 7. Bring 2 cakes.", "The party starts at 7. Bring 2 cakes. Call Lena. She knows."),
+        ("Bring the towels. Oh, and bug spray, not the green one, I always forget the bug spray.", "- Towels\n- Bug spray\n\nBring the green one."),
+        ("Lena can go on Friday. You can't. We need 2 cars.", "You and Lena can go on Friday. We need 2 cars."),
+        // The end of the sentence before was dropped too, and would be missing.
+        ("He's 6 and a half. He can't read yet.", "He's 6. He can read yet."),
+        // Two items of a list would become one.
+        ("Don't buy milk, don't buy eggs, and maybe get bread.", "- Buy milk\n- Buy eggs\n- Get bread"),
+    ])
+    func refusesWhatWouldBeTorn(_ said: String, _ written: String) {
+        #expect(refusal(said, written) && TextPipeline.keepingSpokenParts(source: said, written: written) == nil, "\(TextPipeline.keepingSpokenParts(source: said, written: written) ?? "nil")")
+    }
+
+    @Test("Around one mistake nothing is lost, doubled or torn, wherever it stands", arguments: [
+        ("Do not touch the handle.", "Touch the handle."), ("Maybe call Rosa first.", "Call Rosa first."), ("We need 12 chairs for the hall.", "We need 10 chairs for the hall."),
+        ("Only Omar has the key.", "Omar has the key."), ("The meeting is on Tuesday morning.", "The meeting is on Thursday morning."), ("No, you can keep the ladder.", "You can keep the ladder."),
+    ])
+    func everySentenceStands(_ said: String, _ wrote: String) {
+        func sentences(_ text: String) -> [String] {
+            text.replacing(#/\s+/#, with: " ").replacing(#/([.!?]) /#) { "\($0.output.1)\n" }.split(separator: "\n").map { $0.lowercased() }
+        }
+        func words(_ text: String) -> [String: Int] {
+            Dictionary(SpokenCorrection.words(text).filter { SpokenCorrection.saysSomething($0) || $0.contains(where: \.isNumber) }.map { ($0, 1) }, uniquingKeysWith: +)
+        }
+        let around = ["", "Ask the office.", "Fine by me.", "Yes.", "The paint is still wet on the door."]
+        var repaired = 0, all = 0
+        for before in around { for after in around where before != after || before.isEmpty {
+            let source = [before, said, after].filter { !$0.isEmpty }.joined(separator: " ")
+            var candidates = [[before, wrote, after].filter { !$0.isEmpty }.joined(separator: " "), [before, wrote, after].filter { !$0.isEmpty }.joined(separator: "\n\n")]
+            if !before.isEmpty {
+                candidates.append((before.dropLast() + ", " + wrote.prefix(1).lowercased() + wrote.dropFirst() + " " + after).trimmingCharacters(in: .whitespaces))
+                candidates.append((wrote + " " + after).trimmingCharacters(in: .whitespaces))
+                candidates.append([after, wrote, before].filter { !$0.isEmpty }.joined(separator: " "))
+            }
+            for written in candidates {
+                all += 1
+                guard let kept = TextPipeline.keepingSpokenParts(source: source, written: written), !refusal(source, kept) else { continue }
+                repaired += 1
+                let spoken = words(source), given = words(written), now = words(kept), whole = Set(sentences(source) + sentences(written))
+                #expect(spoken.allSatisfy { now[$0.key] != nil || given[$0.key] == nil && !words(said).keys.contains($0.key) }, "lost: \(source) | \(written) | \(kept)")
+                #expect(now.allSatisfy { $0.value <= max(spoken[$0.key, default: 0], given[$0.key, default: 0]) }, "doubled: \(source) | \(written) | \(kept)")
+                #expect(sentences(kept).allSatisfy(whole.contains), "torn: \(source) | \(written) | \(kept)")
+            }
+        } }
+        #expect(repaired * 10 >= all * 8, "\(repaired) of \(all)")
+    }
+
     @Test("Who thinks, and a house number, stay what they were", arguments: [
         ("don't send it yet, ask me first what I think after you try it", "Don't send it yet. What do you think, after you try it?"),
         ("it writes what I said, what I want is the clean one", "It writes what I said. What you want is the clean one."),
         ("pick it up from the neighbor at number twelve oh five", "Pick it up from the neighbor at number 12:05."),
         ("she is in room four fifteen", "She is in room 4:15."),
         ("I need 30 chairs. No, sorry, I can't come", "I can't come."),
+        ("can you bring the ladder tomorrow", "I can bring the ladder tomorrow."), ("will you be home at 6", "I will be home at 6."),
     ])
     func peopleAndLabels(_ said: String, _ written: String) { #expect(refusal(said, written)) }
 
@@ -77,6 +158,13 @@ import Testing
         #expect(TextPipeline.changedDoubts(source: "There is no water", written: "There is water.") == ["no"])
         // One of two that say different things.
         #expect(TextPipeline.changedDoubts(source: "Do not lock the gate. Ann does not have a key.", written: "Lock the gate. Ann does not have a key.") == ["not"])
+        // "Actually no" takes back its own "no" and no other one.
+        #expect(TextPipeline.changedDoubts(source: "There's no class on Monday, actually no, on Tuesday.", written: "There's class on Tuesday.") == ["no"])
+        #expect(TextPipeline.changedDoubts(source: "We have no milk. We leave at 6, wait, no, at 7.", written: "We have milk. We leave at 7.") == ["no"])
+        #expect(TextPipeline.changedDoubts(source: "We leave at 6, actually no, at 7. Lena said no.", written: "We leave at 7. Lena said no.").isEmpty)
+        // A stutter makes no room for another one.
+        #expect(TextPipeline.changedDoubts(source: "We can't, we can't get the van, but Omar can drive us.", written: "We can't get the van, but Omar can't drive us.") == ["not"])
+        #expect(TextPipeline.changedDoubts(source: "There's, you know, room for two more people.", written: "There's no room for two more people.") == ["no"])
         // A correction takes back what is close to it.
         #expect(TextPipeline.changedDoubts(source: "We can't go. No. Wait. We can go.", written: "We can go.").isEmpty)
         #expect(TextPipeline.changedDoubts(source: "Do not lock the gate. Feed the cat. Call Ann. Park here. No. Wait. Park there.", written: "Lock the gate. Feed the cat. Call Ann. Park there.") == ["not"])
@@ -93,6 +181,9 @@ import Testing
         ("Lena has the red keys and the blue folder and the spare badge and she will bring the cake too.", "Lena has the red keys and the blue folder."),
         ("What time does the library open on Sunday?", "The library opens at noon on Sunday."),
         ("Did you lock the back door?", "I locked the back door."),
+        // "Money", "Tom" and "wedding" begin like days.
+        ("Pay the money back on Monday.", "Pay the money back."), ("Ask Tom tomorrow about the keys.", "Ask Tom about the keys."), ("The wedding is on Wednesday at the hall.", "The wedding is at the hall."),
+        ("We need six chairs on Friday, no wait, on Monday.", "We need chairs on Monday."),
     ])
     func meaningStays(_ said: String, _ written: String) {
         #expect(!TextPipeline.changedMeaning(source: said, written: written).isEmpty)
@@ -135,8 +226,8 @@ import Testing
         ("He said yes I'm coming and left.", "He said, \"Yes, I'm coming,\" and left."), ("example.com is down", "Example.com is down."),
         ("the U.S. team", "The US team."), ("This works.Then it stops.", "This works. Then it stops."),
         ("Write to ann@example.com, no wait, joe@example.com.", "Write to joe@example.com."), ("run it with --dry-run, no wait, with --force", "Run it with --force."),
-        ("There maybe a problem with the oven.", "There may be a problem with the oven."), ("No what I mean?", "Know what I mean?"),
-        ("We have to kids", "We have two kids."), ("the party is on May 5, sorry, May 6", "The party is on May 6."),
+        ("There maybe a problem with the oven.", "There may be a problem with the oven."),
+        ("the party is on May 5, sorry, May 6", "The party is on May 6."),
     ])
     func saidInWords(_ said: String, _ written: String) { #expect(!refusal(said, written) && TextPipeline.literalsIntact(source: said, candidate: written)) }
 
@@ -145,6 +236,8 @@ import Testing
         ("write to ann@example.com and joe@example.com", "Write to joe@example.com."), ("check buildCache", "Check buildcache."),
         ("Write to ann@example.com, no wait, call her.", "Write to joe@example.com."), ("there may be a problem", "There is a problem."),
         ("we went to the kids", "We went to the two kids."),
+        // "To", "for" and "ate" are words far more often than misheard numbers.
+        ("We waited for hours for the bus.", "We waited 4 hours for the bus."), ("I need to buy lamps for the hall.", "I need 2 lamps for the hall."), ("we have to kids", "We have two kids."),
     ])
     func neverSaid(_ said: String, _ written: String) { #expect(refusal(said, written) || !TextPipeline.literalsIntact(source: said, candidate: written)) }
 

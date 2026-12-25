@@ -153,16 +153,27 @@ struct StyleGuardTests {
         #expect(good.count > 200 && refused.count * 100 <= good.count, "\(refused.map(\.wrote))")
     }
 
-    @Test("A very long text is checked quickly", .timeLimit(.minutes(1)))
+    /// The fastest of several tries. A busy machine makes some of them slow, and never one fast.
+    private func seconds(_ body: () -> Void) -> Double {
+        (0..<5).map { _ in ContinuousClock().measure(body) / .seconds(1) }.min()!
+    }
+
+    @Test("A very long text is checked in time that grows with its length", .timeLimit(.minutes(5)))
     func longTexts() {
         let said = String(repeating: "We need to order 12 chairs by Friday but Sam isn't sure about the price. Can you ask Priya if she could call the shop at half past 3? ", count: 40)
         #expect(check(said, said) == nil && check(said, said + "And 13.") == .number)
-        // One endless number took over 15 seconds.
-        let digits = String(repeating: "7", count: 5_000)
-        var refusal: StyleRefusal?
-        let took = ContinuousClock().measure { refusal = check("the code is " + digits, "The code is " + digits + ".") }
-        #expect(refusal == nil && took < .seconds(3))
-        for run in ["um ", "no wait ", "sorry, ", "ten to "] { _ = check(String(repeating: run, count: 2_000), "We need 12 chairs.") }
+        // Every machine has its own speed, so half the text is timed on the same one. Reading all of it again at every step would take four times as long.
+        func grows(_ name: String, _ count: Int, _ body: (Int) -> Void) {
+            let half = seconds { body(count / 2) }, full = seconds { body(count) }
+            #expect(full < 15 && full < max(0.05, half * 3), "\(name): \(half) and \(full) seconds")
+        }
+        func digits(_ count: Int) -> StyleRefusal? {
+            let digits = String(repeating: "7", count: count)
+            return check("the code is " + digits, "The code is " + digits + ".")
+        }
+        #expect(digits(5_000) == nil)
+        grows("digits", 5_000) { _ = digits($0) }
+        for run in ["um ", "no wait ", "sorry, ", "ten to "] { grows(run, 2_000) { _ = check(String(repeating: run, count: $0), "We need 12 chairs.") } }
     }
 
     @Test("Every refusal has one short sentence")

@@ -14,9 +14,14 @@ extension TextPipeline {
         var changed: Set<String> = []
 
         // Days. A misheard "wensday" is the day that begins the same way.
-        let begun = Set(before.map { $0.hasPrefix("wen") ? "wed" : $0.hasPrefix("tmr") ? "tom" : String($0.prefix(3)) })
+        func day(_ word: String) -> String? {
+            let word = word.hasSuffix("'s") ? String(word.dropLast(2)) : word
+            guard StyleGuard.isDay(word) || word.hasSuffix("day") || shortDays.contains(word) else { return nil }
+            return word.hasPrefix("wen") ? "wed" : word.hasPrefix("tmr") ? "tom" : String(word.prefix(3))
+        }
+        let begun = Set(before.compactMap(day))
         changed.formUnion(left.filter { StyleGuard.isDay($0) && !begun.contains(String($0.prefix(3))) })
-        let shown = Set(left.map { String($0.prefix(3)) })
+        let shown = Set(left.compactMap(day))
         changed.formUnion(firm.map(\.word).filter { StyleGuard.isDay($0) && !shown.contains(String($0.prefix(3))) })
 
         // Names. One that was misheard may be spelled another way when the word it stands for is gone.
@@ -47,8 +52,9 @@ extension TextPipeline {
         let numbers = SpokenNumbers.spelled(in: normal), tried = SpokenNumbers.takenBack(in: normal, among: locatedTokens(in: normal) + numbers, by: written)
         let normalCorrections = SpokenCorrection.takenBack(in: normal, by: written)
         let normalWritten = SpokenNumbers.normalize(written)
+        lazy var bothWords = (said: SpokenCorrection.words(normal), written: SpokenCorrection.words(normalWritten))
         let values = Set(StyleGuard.numbers(in: written, beside: source) + (locatedTokens(in: normalWritten) + SpokenNumbers.spelled(in: normalWritten)).map { $0.value.filter(\.isNumber) })
-        for number in numbers where number.value != "1" && !tried.contains(number.location) && !normalCorrections.contains(where: { NSLocationInRange(number.location, $0.range) }) {
+        for number in numbers where number.value != "1" && !tried.contains(number.location) && !normalCorrections.contains(where: { SpokenCorrection.mayGo(number.location, in: $0, of: normal) { bothWords } }) {
             guard !values.contains(number.value.filter(\.isNumber)) else { continue }
             let following = spokenWords((normal as NSString).substring(from: number.location)).map(\.word)
             // "Twelve hundred years I mean it's been sixteen days"
@@ -88,6 +94,7 @@ extension TextPipeline {
     /// An abandoned start is mostly made of these: "I was going to say something about, well anyway".
     private static let vague: Set = ["something", "anything", "anyway", "going", "gonna", "about", "say", "said", "want", "wanted", "think", "guess", "thing", "things"]
 
+    private static let shortDays: Set = ["mon", "tue", "tues", "wed", "weds", "thu", "thur", "thurs", "fri", "tmrw", "tmr", "jan", "feb", "apr", "aug", "sept", "oct", "nov", "dec"]
     private static let limitWords = try! NSRegularExpression(pattern: #"\b(?:nobody|no one|none|nothing|nowhere|only|unless|except)\b"#)
 
     private static func spokenWords(_ text: String) -> [(word: String, location: Int)] {

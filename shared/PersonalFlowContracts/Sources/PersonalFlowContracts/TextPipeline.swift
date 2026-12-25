@@ -449,11 +449,12 @@ public enum TextPipeline {
     /// cannot "helpfully" write unrelated names into a dictation.
     static func relevantVocabularyHint(_ entries: [VocabEntry], in text: String) -> String {
         let hay = text.lowercased()
+        lazy var spoken = lettersOfWords(hay)
         let relevant = entries.filter { entry in
             guard entry.deletedAt == nil else { return false }
             let c = entry.correct.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let w = entry.wrong.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            return (!c.isEmpty && countTerm(c, in: hay) > 0) || (!w.isEmpty && countTerm(w, in: hay) > 0) || isHeardApart(entry, in: hay)
+            return (!c.isEmpty && countTerm(c, in: hay) > 0) || (!w.isEmpty && countTerm(w, in: hay) > 0) || isHeardApart(entry, in: spoken)
         }
         return vocabularyHint(relevant)
     }
@@ -478,13 +479,16 @@ public enum TextPipeline {
     }
 
     /// "Chat gpt" and "git hub" are the names "ChatGPT" and "GitHub", heard as two words.
-    private static func isHeardApart(_ entry: VocabEntry, in raw: String) -> Bool {
+    private static func isHeardApart(_ entry: VocabEntry, in words: [String]) -> Bool {
         let target = entry.correct.lowercased().filter { $0.isLetter || $0.isNumber }
         guard target.count >= 4 else { return false }
-        let words = raw.lowercased().split { !($0.isLetter || $0.isNumber || $0 == "'") }.map { $0.filter { $0 != "'" } }
         return (2...3).contains { size in
             words.count >= size && (0...(words.count - size)).contains { words[$0..<($0 + size)].joined() == target }
         }
+    }
+
+    private static func lettersOfWords(_ text: String) -> [String] {
+        text.split { !($0.isLetter || $0.isNumber || $0 == "'") }.map { $0.filter { $0 != "'" } }
     }
 
     /// "Ely" gave way to "Eli", and "Kara" to "Cara": one or two letters differ, and the word that was heard is gone.
@@ -511,12 +515,12 @@ public enum TextPipeline {
         func letters(_ s: String) -> String { String(s.lowercased().filter { $0.isLetter || $0.isNumber }) }
         let target = letters(entry.correct)
         guard target.count >= 4 else { return false }
-        if isHeardApart(entry, in: raw) { return true }
-        let words = rawLower.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "'" }).map(String.init)
+        let words = lettersOfWords(rawLower)
+        if isHeardApart(entry, in: words) { return true }
         let maxDist = max(1, target.count / 4)
         for n in 1...3 where words.count >= n {
             for i in 0...(words.count - n) {
-                let span = letters(words[i..<(i + n)].joined())
+                let span = words[i..<(i + n)].joined()
                 // The term itself is not a misheard form of it: "Dada" said once does not excuse a second "Dada".
                 guard span != target, abs(span.count - target.count) <= maxDist else { continue }
                 guard span.first == target.first || n > 1 || target.count >= 8 else { continue }
@@ -779,8 +783,9 @@ public enum TextPipeline {
         let outputNumbers = locatedTokens(in: output) + SpokenNumbers.spelled(in: output)
         let outputValues = inOrder(outputNumbers)
         let takenBack = SpokenNumbers.takenBack(in: raw, among: rawNumbers, by: output)
+        lazy var bothWords = (said: SpokenCorrection.words(raw), written: SpokenCorrection.words(output))
         func mayGo(_ location: Int) -> Bool {
-            takenBack.contains(location) || corrections.contains { SpokenCorrection.mayGo(location, in: $0, of: raw, by: output) }
+            takenBack.contains(location) || corrections.contains { SpokenCorrection.mayGo(location, in: $0, of: raw) { bothWords } }
         }
 
         // Every number the speaker gave in digits must survive.
@@ -799,7 +804,7 @@ public enum TextPipeline {
             if isLost { return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token") }
         }
         // No amount or number may be added that the speaker did not say. A correction cue never excuses an invented value: "no wait" does not make "$450" said.
-        for token in outputValues where !said.contains(token) && !hasUnitOfCorrected(token, among: rawNumbers, takenBack: takenBack, in: raw) && !isMisheardNumber(token, source: raw, written: output) {
+        for token in outputValues where !said.contains(token) && !hasUnitOfCorrected(token, among: rawNumbers, takenBack: takenBack, in: raw) {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "invented_protected_token")
         }
         // "5 to Al and 9 to Bo" must not become "9 to Al and 5 to Bo", whatever was corrected: what is left keeps its order.
@@ -835,13 +840,6 @@ public enum TextPipeline {
         }
 
         return SemanticGuardResult(safeText: candidate, triggered: false, reason: nil)
-    }
-
-    /// "We have to kids" is "We have two kids".
-    private static func isMisheardNumber(_ token: String, source: String, written: String) -> Bool {
-        guard let heard = ["1": ["won"], "2": ["to", "too"], "4": ["for"], "8": ["ate"]][token] else { return false }
-        func count(_ text: String) -> Int { text.lowercased().split { !$0.isLetter }.count { heard.contains(String($0)) } }
-        return count(written) < count(source)
     }
 
     /// "Ten dollars, no, make it twelve" is $12: a number said in place of another one keeps its unit.
@@ -961,7 +959,8 @@ public enum TextPipeline {
     /// Takes emails and URLs out of the text. Each is a whole address: "xa@b.com" does not keep "a@b.com".
     static func separatingAddresses(_ text: String) -> (addresses: Set<String>, rest: String) {
         guard let regex = try? NSRegularExpression(
-            pattern: #"https?://[^\s]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#, options: .caseInsensitive
+            // An address begins where its characters begin, so a long word is read once and not again from each of its letters.
+            pattern: #"https?://[^\s]+|(?:\G|(?<![A-Za-z0-9._%+-]))[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#, options: .caseInsensitive
         ) else { return ([], text) }
         let ns = text as NSString, range = NSRange(location: 0, length: ns.length)
         let addresses = regex.matches(in: text, range: range).map {

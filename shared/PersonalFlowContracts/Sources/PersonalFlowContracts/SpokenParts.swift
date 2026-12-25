@@ -26,7 +26,12 @@ extension TextPipeline {
         }
         /// What to write instead of which words, and the sentences that go back as a whole.
         var numbers: [(cleaned: Range<Int>, spoken: String)] = [], whole = IndexSet()
-        let gaps = gaps(said, cleaned)
+        let gaps = gaps(said, cleaned), inSentences = IndexSet(sentences.flatMap(Array.init))
+        /// Whether the speaker had finished a sentence before this word.
+        func isStop(_ index: Int) -> Bool {
+            index == 0 || index == said.count || source[said[index - 1].range].contains(/[.!?]["”)]?$/)
+                || source[said[index - 1].range.upperBound..<said[index].range.lowerBound].contains("\n")
+        }
         func isIn(_ gap: (said: Range<Int>, cleaned: Range<Int>), _ changed: Set<String>) -> Bool {
             !changed.isEmpty && (said[gap.said] + cleaned[gap.cleaned]).contains { word in
                 word.key.split { !($0.isLetter || $0.isNumber || $0 == "'") }.contains { part in changed.contains { part == $0 || part.hasPrefix($0 + "'") } }
@@ -34,7 +39,8 @@ extension TextPipeline {
         }
         for gap in gaps {
             let before = text(said[gap.said], of: source), after = text(cleaned[gap.cleaned], of: written)
-            let here = values(before), now = values(after)
+            // "3." in front of a list item is no number that was said.
+            let here = values(before), now = values(gap.cleaned.filter(inSentences.contains).map { String(written[cleaned[$0].range]) }.joined(separator: " "))
             let isDoubt = doubts.contains { doubtCounts(before)[$0] != doubtCounts(after)[$0] }
                 || swapsPeople(said[gap.said], cleaned[gap.cleaned]) || losesPerson(said, gap) || isIn(gap, meaning.filter { !SpokenNumbers.isPart($0) })
             guard isDoubt || now.contains(where: invented.contains) || here.contains(where: lost.contains) || isIn(gap, meaning) || isMoved && here != now else { continue }
@@ -43,10 +49,20 @@ extension TextPipeline {
                let digits = digits(wrote.map(\.key)), digits == Self.digits(number.map(\.key)) {
                 numbers.append((wrote.startIndex..<wrote.endIndex, text(number, of: source)))
             } else {
-                // The words left out at the end of a sentence belong to it, and those at the very start to the first.
-                let first = max(0, gap.cleaned.isEmpty && gap.cleaned.lowerBound > 0 ? gap.cleaned.lowerBound - 1 : gap.cleaned.lowerBound)
-                let last = max(first, gap.cleaned.upperBound - 1)
-                for (index, sentence) in sentences.enumerated() where sentence.overlaps(first..<(last + 1)) { whole.insert(index) }
+                // A sentence that was moved away would come back beside its wrong version.
+                let mine = carried(said[gap.said], withPeople: gap.cleaned.isEmpty)
+                if gaps.contains(where: { $0.said != gap.said && !mine.isDisjoint(with: carried(cleaned[$0.cleaned]).subtracting(carried(said[$0.said]))) }) { return nil }
+                // Words left out between two sentences belong to the one that the speaker had begun, or to both without a full stop there.
+                let isInside = sentences.contains { $0.lowerBound < gap.cleaned.lowerBound && gap.cleaned.upperBound < $0.upperBound }
+                let before = sentences.lastIndex { $0.upperBound <= gap.cleaned.lowerBound }, next = sentences.firstIndex { $0.lowerBound >= gap.cleaned.upperBound }
+                let touched = sentences.indices.filter { sentences[$0].overlaps(gap.cleaned) || isInside && sentences[$0].contains(gap.cleaned.lowerBound) }
+                touched.forEach { whole.insert($0) }
+                let begins = touched.first.map { gap.cleaned.lowerBound <= sentences[$0].lowerBound } ?? true
+                let ends = touched.last.map { gap.cleaned.upperBound >= sentences[$0].upperBound } ?? true
+                if let before, begins, !isStop(gap.said.lowerBound) || touched.isEmpty && next == nil { whole.insert(before) }
+                // "And I'm not sure, but call Ann": the sentence behind begins after "but".
+                let isJoined = gap.said.count > 1 && ["and", "but", "so", "then", "or", "because"].contains(said[gap.said.upperBound - 1].key)
+                if let next, ends, !isStop(gap.said.upperBound) && !isJoined || touched.isEmpty && (before == nil || isStop(gap.said.lowerBound)) { whole.insert(next) }
             }
         }
         guard !whole.isEmpty || !numbers.isEmpty else { return nil }
@@ -59,13 +75,45 @@ extension TextPipeline {
             while one < gap.said.upperBound, other < gap.cleaned.upperBound, said[one].key == cleaned[other].key { partner[other] = one; one += 1; other += 1 }
             (one, other) = (gap.said.upperBound, gap.cleaned.upperBound)
         }
-        var edits: [(range: Range<String.Index>, text: String)] = []
-        for run in whole.rangeView {
+        var edits: [(range: Range<String.Index>, text: String)] = [], putBack: [Word] = []
+        let staying = " " + cleaned.indices.filter { index in !whole.contains { sentences[$0].contains(index) } }.map { cleaned[$0].key }.joined(separator: " ") + " "
+        /// Words at the edge go only when they say nothing or stand in the text around it.
+        func maySkip(_ part: Range<Int>) -> Bool {
+            let keys = said[part].map(\.key)
+            return keys.allSatisfy(joining.contains) || staying.contains(" " + keys.joined(separator: " ") + " ")
+        }
+        /// The spoken words of these sentences. When a neighbor was reworded where they meet, its own spoken words end at the full stop,
+        /// and without one it goes back too, so that nothing is said twice.
+        func spokenPart(of run: Range<Int>) -> (part: Range<Int>, neighbor: Int?) {
             let words = sentences[run.lowerBound].lowerBound..<sentences[run.upperBound - 1].upperBound
-            let start = (0..<words.lowerBound).reversed().lazy.compactMap { partner[$0] }.first.map { $0 + 1 } ?? 0
-            let end = (words.upperBound..<cleaned.count).lazy.compactMap { partner[$0] }.first ?? said.count
+            var start = (0..<words.lowerBound).reversed().lazy.compactMap { partner[$0] }.first.map { $0 + 1 } ?? 0
+            var end = (words.upperBound..<cleaned.count).lazy.compactMap { partner[$0] }.first ?? said.count
+            let shared = words.compactMap { partner[$0] }
+            if run.lowerBound > 0, partner[sentences[run.lowerBound - 1].upperBound - 1] == nil, start < end {
+                if let stop = (start + 1..<max(start + 1, (shared.first ?? end - 1) + 1)).first(where: isStop) { start = stop } else if !isStop(start) { return (start..<end, run.lowerBound - 1) }
+            }
+            if run.upperBound < sentences.count, partner[sentences[run.upperBound].lowerBound] == nil, start < end {
+                let from = (shared.last ?? start) + 1
+                if let stop = (from..<max(from, end)).last(where: isStop) { end = stop } else if !isStop(end) { return (start..<end, run.upperBound) }
+            }
+            return (start..<max(start, end), nil)
+        }
+        while let neighbor = whole.rangeView.lazy.compactMap({ spokenPart(of: $0).neighbor }).first { whole.insert(neighbor) }
+        for run in whole.rangeView {
+            let words = sentences[run.lowerBound].lowerBound..<sentences[run.upperBound - 1].upperBound, spoken = spokenPart(of: run).part
             let line = written[..<cleaned[words.lowerBound].range.lowerBound].split(omittingEmptySubsequences: false) { $0 == "\n" }.last ?? ""
-            guard start < end, let sentence = asSentence(text(said[start..<end], of: source), isNumbered: line.contains(/^\s*\d{1,2}[.)]\s*$/)) else { return nil }
+            // Several items of a list would become one.
+            guard !spoken.isEmpty, !words.contains(where: { index in !run.contains { sentences[$0].contains(index) } }) else { return nil }
+            var part = spoken
+            // The last words of the sentence before and the first of the next one stay with those. Torn off, they would stand alone.
+            if let stop = part.dropFirst().first(where: isStop), stop - part.lowerBound <= 3 {
+                if maySkip(part.lowerBound..<stop) { part = stop..<part.upperBound } else if !isStop(part.lowerBound) { return nil }
+            }
+            if let stop = part.dropFirst().last(where: isStop), part.upperBound - stop <= 3 {
+                if maySkip(stop..<part.upperBound) { part = part.lowerBound..<stop } else if !isStop(part.upperBound) { return nil }
+            }
+            guard let sentence = asSentence(text(said[part], of: source), insteadOf: text(cleaned[words], of: written), isNumbered: line.contains(/^\s*\d{1,2}[.)]\s*$/)) else { return nil }
+            putBack += said[spoken]
             edits.append((cleaned[words.lowerBound].range.lowerBound..<cleaned[words.upperBound - 1].range.upperBound, sentence))
         }
         for number in numbers where !whole.contains(where: { sentences[$0].overlaps(number.cleaned) }) {
@@ -77,35 +125,55 @@ extension TextPipeline {
         }
         var result = written
         for edit in edits.sorted(by: { $0.range.lowerBound > $1.range.lowerBound }) { result.replaceSubrange(edit.range, with: edit.text) }
+        // Nothing that says something may be lost or doubled on the way.
+        let spoken = telling(said[...]), kept = telling(cleaned[...]), now = telling(words(result)[...])
+        func digitCounts(_ text: String) -> [String: Int] { Dictionary(values(text).map { ($0.filter(\.isNumber), 1) }, uniquingKeysWith: +) }
+        let spokenDigits = digitCounts(source), keptDigits = digitCounts(written)
+        guard telling(putBack[...]).keys.allSatisfy({ now[$0] != nil }), spoken.allSatisfy({ now[$0.key, default: 0] >= min($0.value, kept[$0.key, default: 0]) }),
+              now.allSatisfy({ $0.value <= max(spoken[$0.key, default: 0], kept[$0.key, default: 0]) }),
+              digitCounts(result).allSatisfy({ $0.value <= max(spokenDigits[$0.key, default: 0], keptDigits[$0.key, default: 0]) }) else { return nil }
         return result
+    }
+
+    private static let joining: Set = ["and", "so", "then", "okay", "ok", "oh", "or", "but", "because", "um", "umm", "uh", "uhh", "erm", "yeah", "well", "the", "a", "an", "my", "your", "",
+                                       "first", "second", "third", "fourth", "fifth", "sixth"]
+
+    /// How often each word that says something stands there.
+    private static func telling(_ words: ArraySlice<Word>) -> [String: Int] {
+        Dictionary(words.flatMap { $0.key.split { !($0.isLetter || $0.isNumber || $0 == "'") }.map(String.init) }
+            .filter { SpokenCorrection.saysSomething($0) && !joining.contains($0) }.map { ($0, 1) }, uniquingKeysWith: +)
+    }
+
+    /// The words that show where a sentence went. When it was left out, who it is about counts too: "You can't" may have become "You and Lena can".
+    private static func carried(_ words: ArraySlice<Word>, withPeople: Bool = true) -> Set<String> {
+        Set(telling(words).keys).union(!withPeople ? [] : words.compactMap { $0.key.split(separator: "'").first.map(String.init) }
+            .filter(["i", "you", "he", "she", "we", "they", "me", "him", "her", "us", "them"].contains))
     }
 
     /// Spoken words between cleaned sentences: without "um" and doubled words, with a capital and an end. Nil when they say
     /// nothing by themselves.
-    private static func asSentence(_ spoken: String, isNumbered: Bool) -> String? {
+    private static func asSentence(_ spoken: String, insteadOf written: String, isNumbered: Bool) -> String? {
         var spoken = saidOnce(spoken.replacingOccurrences(of: #"(?i)\b(?:um+|uh+|erm)\b,?\s*"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"(?i),\s*(?:you know|like),"#, with: "", options: .regularExpression))
-        // The last words of the sentence before and the first of the next one stay with those.
-        func isTorn(_ part: Substring) -> Bool {
-            part.split(separator: " ").count <= 3 && values(String(part)).isEmpty && doubtCounts(String(part)).isEmpty
-        }
-        if let first = spoken.firstMatch(of: /[.!?]\s+/), first.range.upperBound < spoken.endIndex, isTorn(spoken[..<first.range.lowerBound]) {
-            spoken = String(spoken[first.range.upperBound...])
-        }
-        if let last = spoken.matches(of: /[.!?]\s+/).last, last.range.upperBound < spoken.endIndex, isTorn(spoken[last.range.upperBound...]) {
-            spoken = String(spoken[...last.range.lowerBound])
-        }
         if isNumbered {
             spoken = spoken.replacingOccurrences(of: #"(?i)^(?:and\s+)?(?:then\s+)?(?:first|second|third|fourth|fifth|sixth)(?:ly)?[,:]\s+"#, with: "", options: .regularExpression)
         }
-        let joining = #"(?:and|so|then|okay|oh|or|but|because)\b"#
-        var text = spoken.replacingOccurrences(of: "(?i)^(?:" + joining + #"[,.]?\s*)+"#, with: "", options: .regularExpression)
-            .replacingOccurrences(of: #"(?i)(?:[,\s]+"# + joining + #"[,.]?)+\s*$"#, with: "", options: .regularExpression)
+        // What joined it to its neighbors goes, unless cleanup kept that word or the sentence needs it, as in "so far" and "because of".
+        let keys = words(written).map(\.key)
+        func joins(_ words: [String], _ isKept: (String) -> Bool) -> String { "(?:" + (words.filter { !isKept($0) } + ["(?!)"]).joined(separator: "|") + #")\b"# }
+        let before = joins(["and", "but"]) { keys.first == $0 } + "|" + joins(["so", "then", "okay", "oh"], keys.contains) + #"(?=[,.]|\s+(?:i|we|you|he|she|it|they|the|and|so|then|okay)\b)"#
+        let behind = joins(["and", "so", "then", "or", "but", "because"]) { keys.last == $0 }
+        var text = spoken.replacingOccurrences(of: "(?i)^(?:(?:" + before + #")[,.]?\s*)+"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"(?i)(?:[,\s]+"# + behind + #",?)+\s*$"#, with: "", options: .regularExpression)
             .trimmingCharacters(in: CharacterSet(charactersIn: ",;:- ").union(.newlines))
         // "And then the colors, the" belongs to what follows.
         text = text.replacingOccurrences(of: #"(?i)[,\s]+(?:the|a|an|my|your)$"#, with: "", options: .regularExpression)
         guard !text.isEmpty else { return nil }
-        if text.last.map({ !".!?".contains($0) }) ?? false { text += "." }
+        if text.last.map({ !".!?".contains($0) }) ?? false {
+            let asked = words(text).prefix(2).map { $0.key.replacingOccurrences(of: "n't", with: "") }
+            let isTold = ["what", "when", "where", "who", "why", "how"].contains(asked[0]) && ["i", "you", "we", "they", "he", "she", "it"].contains(asked.last)
+            text += written.last == "?" && asked[0] == keys.first?.replacingOccurrences(of: "n't", with: "") && !isTold ? "?" : "."
+        }
         return text.prefix(1).uppercased() + text.dropFirst()
     }
 
@@ -214,7 +282,13 @@ extension TextPipeline {
     /// "Ask me what I think" may not become "what do you think".
     static func swapsPeople(source: String, written: String) -> Bool {
         let said = words(source), cleaned = words(written)
-        return gaps(said, cleaned).contains { swapsPeople(said[$0.said], cleaned[$0.cleaned]) || losesPerson(said, $0) }
+        let gaps = gaps(said, cleaned)
+        // "Can you bring it" may not become "I can bring it", where a word stands between the two changes.
+        let isSwapped = zip(gaps, gaps.dropFirst()).contains { one, two in
+            two.said.lowerBound - one.said.upperBound <= 1 && one.said.count + one.cleaned.count + two.said.count + two.cleaned.count <= 4
+                && swapsPeople(said[one.said.lowerBound..<two.said.upperBound], cleaned[one.cleaned.lowerBound..<two.cleaned.upperBound])
+        }
+        return isSwapped || gaps.contains { swapsPeople(said[$0.said], cleaned[$0.cleaned]) || losesPerson(said, $0) }
     }
 
     /// "I need you to call" may not become "I need to call".
@@ -251,7 +325,9 @@ extension TextPipeline {
         let kept: Set = ["had", "that", "very", "really", "no", "never", "bye", "ha", "so"]
         while let match = text[from...].firstMatch(of: /(?i)\b([\w'’]+(?:\s+[\w'’]+){0,3})[\s,…–—-]+\1(?![\w'’])/) {
             let words = match.output.1.lowercased().split(separator: " ").map(String.init)
-            if words.contains(where: { $0.contains(where: \.isNumber) || SpokenNumbers.isPart($0) }) || words.count == 1 && kept.contains(words[0]) {
+            // "I saw Omar, Omar didn't see me" is two clauses.
+            let isTwo = match.output.0.contains(",") && SpokenCorrection.saysSomething(words.last ?? "")
+            if isTwo || words.contains(where: { $0.contains(where: \.isNumber) || SpokenNumbers.isPart($0) }) || words.count == 1 && kept.contains(words[0]) {
                 from = text.index(after: match.range.lowerBound)
             } else {
                 let start = text.distance(from: text.startIndex, to: match.range.lowerBound)
@@ -273,17 +349,12 @@ extension TextPipeline {
 
     /// The words that say "no" or "maybe" which cleanup added, or lost. A repeat may go, and so may what a correction took back.
     static func changedDoubts(source: String, written: String) -> [String] {
-        let source = plainQuotes(source), written = plainQuotes(written), ns = source as NSString
-        let before = doubtCounts(source), firm = doubtCounts(withoutRepeats(source))
+        let source = plainQuotes(source), written = plainQuotes(written)
+        let firm = doubtCounts(withoutRepeats(source))
         let after = doubtCounts(written), once = doubtCounts(withoutRepeats(written))
-        let phrases = SpokenCorrection.takenBack(in: source, by: written).filter(\.isSure).map { ns.substring(with: $0.cue) }
-        let takenBack = doubtCounts((phrases + SpokenCorrection.excused(meaningWords, in: source, by: written, withPhrase: false)).joined(separator: "\n"))
-        // "No what I mean?" is "Know what I mean?"
-        func knows(_ text: String) -> Int { text.lowercased().split { !($0.isLetter || $0 == "'") }.count { $0 == "know" } }
-        let known = knows(written) - knows(source)
-        return Set(before.keys).union(after.keys).filter {
-            if $0 == "no", known != 0, once[$0, default: 0] - before[$0, default: 0] == -known { return false }
-            return once[$0, default: 0] > before[$0, default: 0] || firm[$0, default: 0] - after[$0, default: 0] > takenBack[$0, default: 0]
+        let takenBack = doubtCounts(SpokenCorrection.excused(meaningWords, in: source, by: written, withPhrase: false).joined(separator: "\n"))
+        return Set(firm.keys).union(after.keys).filter {
+            once[$0, default: 0] > firm[$0, default: 0] || firm[$0, default: 0] - after[$0, default: 0] > takenBack[$0, default: 0]
         }.sorted()
     }
 }
