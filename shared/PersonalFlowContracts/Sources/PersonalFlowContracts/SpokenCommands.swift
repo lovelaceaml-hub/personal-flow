@@ -112,11 +112,12 @@ enum SpokenCommands {
         var rules: [(String, String)] = [
             (#"(?i)[ \t]+open paren(?:thes[ie]s)?\b[,]?[ \t]+([^()\n]{1,200}?)[,]?[ \t]+close paren(?:thes[ie]s)?\b"#, " ($1)"),
         ]
+        // Each of these looks for its words first. Looking back from every place in a long dictation took five times as long.
         // "A huge question mark" is a noun, unless the sentence asks: "do you have a car question mark".
         let isAsked = #"(?<=(?:^|[.!?\n]\s?)(?i:who|what|when|where|why|how|which|whose|is|are|am|was|were|do|does|did|can|could|will|would|should|shall|may|has|have|had)\b[^.!?\n]{1,300})"#
-        rules.append((isAsked + #"(?<!\b(?i:a|an|the|this|that|my|your|one|no|big|huge|giant|large|another))\s+(?i:question\s+mark)\b(?=\s*$|\s*[.,;!?\n]|\s+[A-Z])[.,;!?]*"#, "?"))
+        rules.append((#"(?=\s+(?i:question\s+mark)\b)"# + isAsked + #"(?<!\b(?i:a|an|the|this|that|my|your|one|no|big|huge|giant|large|another))\s+(?i:question\s+mark)\b(?=\s*$|\s*[.,;!?\n]|\s+[A-Z])[.,;!?]*"#, "?"))
         for (name, mark) in [(#"question\s+mark"#, "?"), (#"exclamation\s+(?:point|mark)"#, "!"), (#"full\s+stop"#, ".")] {
-            rules.append((#"(?<!\b(?i:a|an|the|this|that|his|her|its|our|their|my|your|one|no|big|another))(?<!\b(?i:a|an|another|one|no)\s\p{L}{1,20})\s+(?i:"# + name
+            rules.append((#"(?=\s+(?i:"# + name + #")\b)(?<!\b(?i:a|an|the|this|that|his|her|its|our|their|my|your|one|no|big|another))(?<!\b(?i:a|an|another|one|no)\s\p{L}{1,20})\s+(?i:"# + name
                 + #")\b(?=\s*$|\s*[.,;!?\n]|\s+[A-Z]|\s+(?i:"# + layout + #")\b)[.,;!?]*"#,
                 NSRegularExpression.escapedTemplate(for: mark)))
         }
@@ -124,14 +125,14 @@ enum SpokenCommands {
         for (name, mark) in [("comma", ","), ("semicolon", ";"), ("colon", ":")] {
             // "I told her comma then we left" is a command, and "her colon" is not.
             let nouns = mark == ":" ? "|his|her|its|this|that" : "|his|its"
-            rules.append((#"(?i)(?<!\b(?:"# + determiners + nouns + #"|word|type|say|use|add|remove))(?<!\b(?:"# + determiners
+            rules.append((#"(?i)(?=[ \t]+"# + name + #"\b)(?<!\b(?:"# + determiners + nouns + #"|word|type|say|use|add|remove))(?<!\b(?:"# + determiners
                 + #"|this|that)\s(?:first|second|third|last|next|single|extra|missing|misplaced|oxford|serial|whole|entire|healthy))[ \t]+\b"# + name
                 + #"\b(?![ \t]+(?:is|was|means|before|after|mark|key|sign|separated|delimited|splices?|cancer|surgery|cleanse|health|screening|exams?|tests?|biopsy|problems?|issues?|trouble|pain|disease|infection|inflammation|polyps?)\b)[,.:;]?(?=[ \t]|$)"#, mark))
         }
         // The recognizer writes the last period by itself, so "period." is a word: "She missed her period." After a word that
         // no noun follows it is still a command.
-        rules.append((#"(?i)(?<=\b(?:tomorrow|today|tonight|yesterday|now|soon|later|here|there|it|me|you|him|them|us|done|please|again|too))[ \t]+period\.(?=\s*$)"#, "."))
-        let noun = #"(?i)(?<!\b(?:"# + determiners + #"|his|her|its|this|that|what|which|trial|waiting|time|grace|notice|cooling|billing|pay|rest|recovery|review|holding|transition|probation|probationary|first|second|third|last|next|same|long|short|brief|entire|whole|class|free|busy))"#
+        rules.append((#"(?i)(?=[ \t]+period\.)(?<=\b(?:tomorrow|today|tonight|yesterday|now|soon|later|here|there|it|me|you|him|them|us|done|please|again|too))[ \t]+period\.(?=\s*$)"#, "."))
+        let noun = #"(?i)(?=[ \t]+period\b)(?<!\b(?:"# + determiners + #"|his|her|its|this|that|what|which|trial|waiting|time|grace|notice|cooling|billing|pay|rest|recovery|review|holding|transition|probation|probationary|first|second|third|last|next|same|long|short|brief|entire|whole|class|free|busy))"#
         // "The house is from the Victorian period"
         let described = #"(?<!\b(?:"# + determiners + #"|this|that|these|those)\s\p{L}{1,20})"#
         rules.append((noun + #"[ \t]+period\b(?=[ \t]+(?:"# + layout + #")\b)"#, "."))
