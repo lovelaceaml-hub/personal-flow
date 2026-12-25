@@ -972,7 +972,7 @@ public enum KeyboardSelfTest {
             }
         }
         var lateKept = true
-        for (delay, pause) in [(60, 90), (180, 90), (320, 90), (180, 150), (450, 150)] {
+        for (delay, pause) in [(60, 90), (120, 90), (180, 90), (180, 150)] {
             await freshField()
             target.showsEditsAfter = .milliseconds(delay)
             await typeSlowly("So reducndancy ovbiously helps", every: pause)
@@ -984,6 +984,40 @@ public enum KeyboardSelfTest {
             hostChanged()
         }
         checks["lateHostCorrection"] = lateKept && target.blindDeletions == 0
+
+        /// What is left after typing in an app that is this late, and then doing something else.
+        func leftAfter(_ text: String, delay: Int, pause: Int = 90, then act: () -> Void = {}) async -> String {
+            await freshField()
+            target.showsEditsAfter = .milliseconds(delay)
+            await typeSlowly(text, every: pause)
+            act()
+            try? await Task.sleep(for: .milliseconds(900))
+            target.showsEditsAfter = nil
+            hostChanged()
+            return target.field.text
+        }
+        // Backspace and Return while the word waits must not make a late correction land on other text.
+        var lateKeysKept = true
+        for (key, wanted) in [("\u{8}", "So reducndancy"), ("\n", "So reducndancy \n")] {
+            let text = await leftAfter("So reducndancy ", delay: 180, then: { input.testAction = .typeExample(key) })
+            if text != wanted {
+                fputs("Key while a word waits: wanted [\(wanted)] got [\(text)]\n", stderr)
+                lateKeysKept = false
+            }
+        }
+        checks["lateHostNextKey"] = lateKeysKept
+        // Short words that start with i are not a lone I, however late the app is.
+        let shortWords = await leftAfter("So if it is in ", delay: 150)
+        checks["lateHostShortWords"] = shortWords == "So if it is in "
+        // Too late to know where the cursor is by then, so the word stays.
+        let tooLate = await leftAfter("So reducndancy ", delay: 600)
+        checks["lateHostTooLate"] = tooLate == "So reducndancy "
+        // An app that is not late clears its field at once, as after Send. The next word is still corrected.
+        await freshField()
+        await typeSlowly("Ok", every: 90)
+        target.rewrite("")
+        await typeSlowly("ovbiously ", every: 90)
+        checks["sentAndTypedOn"] = await waitFor { target.field.text == "obviously " }
         await freshField()
         target.showsEditsAfter = .milliseconds(180)
         await typeSlowly("ovbiously ", every: 90)
@@ -995,15 +1029,15 @@ public enum KeyboardSelfTest {
         target.showsEditsAfter = nil
         // The cursor moved before the app showed the word, so nothing may be replaced.
         await freshField()
-        target.showsEditsAfter = .milliseconds(320)
+        target.showsEditsAfter = .milliseconds(180)
         await typeSlowly("So reducndancy ", every: 20)
-        target.moveCursor(by: -3)
+        target.tapElsewhere(by: -3)
         try? await Task.sleep(for: .milliseconds(700))
         checks["lateHostMoved"] = target.field.text == "So reducndancy "
         target.showsEditsAfter = nil
         // Another field takes over while the word waits, with the same text in it.
         await freshField()
-        target.showsEditsAfter = .milliseconds(320)
+        target.showsEditsAfter = .milliseconds(180)
         await typeSlowly("So reducndancy ", every: 20)
         target.documentID = UUID()
         try? await Task.sleep(for: .milliseconds(700))
@@ -1011,10 +1045,12 @@ public enum KeyboardSelfTest {
         target.showsEditsAfter = nil
         // The app changes the word itself: its own correction, a mention, a capital.
         var leftToApp = true
+        // The Backspace above was the person's own.
+        let blindBefore = target.blindDeletions
         for (changed, pause) in [("So redundant ", 200), ("So @reducndancy ", 200), ("So Reducndancy ", 200),
                                  ("So redundant ", 600), ("So @reducndancy ", 600), ("So Reducndancy ", 600)] {
             await freshField()
-            target.showsEditsAfter = .milliseconds(320)
+            target.showsEditsAfter = .milliseconds(180)
             await typeSlowly("So reducndancy ", every: 20)
             target.rewrite(changed)
             try? await Task.sleep(for: .milliseconds(pause))
@@ -1026,7 +1062,7 @@ public enum KeyboardSelfTest {
             }
             target.showsEditsAfter = nil
         }
-        checks["lateHostRewritten"] = leftToApp && target.blindDeletions == 0
+        checks["lateHostRewritten"] = leftToApp && target.blindDeletions == blindBefore
         // An app that refuses letters never shows them, so nothing before them may be deleted.
         await freshField()
         target.showsEditsAfter = .milliseconds(60)
@@ -1256,6 +1292,7 @@ public enum KeyboardSelfTest {
         let field = UITextView()
         var documentID: UUID? = UUID()
         var documentRevision = 0
+        private(set) var editCount = 0
         let needsGlobeKey = false
         var allowsSwipeTyping: Bool { KeyboardField.allowsSwipe(field) }
         var allowsSpellingCorrections: Bool { field.autocorrectionType != .no }
@@ -1316,6 +1353,7 @@ public enum KeyboardSelfTest {
         var limit = Int.max
         func insertText(_ text: String) {
             lastInsert = text
+            editCount += 1
             isDeleting = false
             if field.text.count + text.count <= limit { field.insertText(text) }
             edited()
@@ -1328,6 +1366,7 @@ public enum KeyboardSelfTest {
                 blindDeletions += 1
             }
             isDeleting = true
+            editCount += 1
             field.deleteBackward()
             edited()
         }
@@ -1336,7 +1375,13 @@ public enum KeyboardSelfTest {
             field.text = text
             edited()
         }
+        /// The person taps somewhere else in the text. The keyboard only hears of it from the app.
+        func tapElsewhere(by offset: Int) {
+            field.selectedRange = NSRange(location: field.selectedRange.location + offset, length: 0)
+            edited()
+        }
         func moveCursor(by offset: Int) {
+            editCount += 1
             field.selectedRange = NSRange(location: field.selectedRange.location + offset, length: 0)
             edited()
         }

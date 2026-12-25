@@ -12,13 +12,14 @@ struct LateHostTests {
 
     /// Types one letter every 0.09 seconds, starting at 10, while the app still shows the first text.
     private func typing(_ text: String, after start: String = "") -> (host: LateHost, token: TypedToken?, end: KeyboardDocument) {
-        var host = LateHost(), token: TypedToken?, now: TimeInterval = 10
+        var host = LateHost(), token: TypedToken?, now: TimeInterval = 10, edits = 0
         var current = field(start)
         for letter in text {
-            let before = host.expected(at: field(start), now: now)
+            let before = host.expected(at: field(start), edits: edits, now: now)
             token = TypedToken.recording(String(letter), before: before, revision: 1, previous: token)
             current = before.afterInserting(String(letter), revision: 1)
-            host.moved(from: before, to: current, now: now)
+            host.moved(from: before, to: current, start: edits, edits: edits + 1, now: now)
+            edits += 1
             now += 0.09
         }
         return (host, token, current)
@@ -29,7 +30,7 @@ struct LateHostTests {
         let typed = typing("ovbiously")
         let token = try #require(typed.token)
         #expect(token.literal == "ovbiously")
-        #expect(typed.host.expected(at: field("ovb"), now: 10.8).sameInsertionPoint(as: token.document))
+        #expect(typed.host.expected(at: field("ovb"), edits: 9, now: 10.8).sameInsertionPoint(as: token.document))
         // It still takes the exact text to replace it.
         #expect(!token.matches(field("ovb"), beforeCursor: "ovb"))
         #expect(token.matches(field("ovbiously"), beforeCursor: "ovbiously"))
@@ -39,26 +40,51 @@ struct LateHostTests {
     func deadline() {
         let host = typing("abc").host
         // "" was left at 10, "a" at 10.09.
-        #expect(host.expected(at: field(""), now: 10.99).before == "abc")
-        #expect(host.expected(at: field(""), now: 11.01).before == "")
-        #expect(host.expected(at: field("a"), now: 11.01).before == "abc")
-        #expect(host.expected(at: field("a"), now: 11.2).before == "a")
+        #expect(host.expected(at: field(""), edits: 3, now: 10.99).before == "abc")
+        #expect(host.expected(at: field(""), edits: 3, now: 11.01).before == "")
+        #expect(host.expected(at: field("a"), edits: 3, now: 11.01).before == "abc")
+        #expect(host.expected(at: field("a"), edits: 3, now: 11.2).before == "a")
     }
 
     @Test("Any text that was not ours is a real change")
     func realChanges() {
         let host = typing("abc").host
         for live in [field("x"), field("a", after: "bc"), field("a", selected: true), field("a", id: UUID()), field("abcd")] {
-            #expect(host.expected(at: live, now: 10.3) == live)
+            #expect(host.expected(at: live, edits: 3, now: 10.3) == live)
         }
     }
 
     @Test("Text from before another edit is not an old report")
     func restart() {
         var host = typing("abc").host
-        host.moved(from: field("new "), to: field("new x"), now: 10.4)
-        #expect(host.expected(at: field("a"), now: 10.5).before == "a")
-        #expect(host.expected(at: field("new "), now: 10.5).before == "new x")
+        host.moved(from: field("new "), to: field("new x"), start: 3, edits: 4, now: 10.4)
+        #expect(host.expected(at: field("a"), edits: 4, now: 10.5).before == "a")
+        #expect(host.expected(at: field("new "), edits: 4, now: 10.5).before == "new x")
+    }
+
+    @Test("Once the app has shown newer text, older text is a real change, such as a message that was sent")
+    func caughtUp() {
+        var host = typing("abc").host
+        host.saw(field("a"), now: 10.4)
+        #expect(host.expected(at: field(""), edits: 3, now: 10.4).before == "")
+        #expect(host.expected(at: field("a"), edits: 3, now: 10.4).before == "abc")
+        host.saw(field("abc"), now: 10.5)
+        for text in ["", "a", "ab"] { #expect(host.expected(at: field(text), edits: 3, now: 10.5).before == text) }
+        // Two reports can still cross right after a letter.
+        var quick = typing("abc").host
+        quick.saw(field("abc"), now: 10.2)
+        #expect(quick.expected(at: field("ab"), edits: 3, now: 10.25).before == "abc")
+    }
+
+    @Test("After an edit that was not followed, nothing is expected and no word may wait")
+    func otherEdits() {
+        var host = typing("abc").host
+        #expect(host.isLatest(field("abc"), edits: 3, now: 10.3))
+        #expect(!host.isLatest(field("abc"), edits: 4, now: 10.3))
+        #expect(host.expected(at: field("a"), edits: 4, now: 10.3).before == "a")
+        host.moved(from: field("abc"), to: field("abcd"), start: 4, edits: 5, now: 10.3)
+        #expect(!host.isLatest(field("abcd"), edits: 5, now: 11.2))
+        #expect(host.isLatest(field("abcd"), edits: 5, now: 11.4))
     }
 
     private func late(_ parts: [(word: String, rest: String)], after start: String = "") throws -> LateWords {
@@ -68,13 +94,13 @@ struct LateHostTests {
             for letter in part.word {
                 token = TypedToken.recording(String(letter), before: place, revision: 1, previous: token)
                 let next = place.afterInserting(String(letter), revision: 1)
-                late.typed(String(letter), from: place, to: next)
+                late.typed(String(letter), from: place, to: next, now: 10)
                 place = next
             }
             late.finish(try #require(token), boundary: String(part.rest.prefix(1)))
             for character in part.rest {
                 let next = place.afterInserting(String(character), revision: 1)
-                late.typed(String(character), from: place, to: next)
+                late.typed(String(character), from: place, to: next, now: 10)
                 place = next
             }
         }
@@ -147,8 +173,12 @@ struct LateHostTests {
             let settled = words.isSettled(at: live, now: now)
             #expect(settled == expected, "\(live.before) at \(now)")
         }
-        words.typed("n", from: field("teh "), to: field("teh n"))
+        words.typed("n", from: field("teh "), to: field("teh n"), now: 10.22)
         let afterLetter = words.isSettled(at: field("teh n"), now: 10.23)
         #expect(!afterLetter)
+        // Shown too late: the cursor can be anywhere by now.
+        var old = try late([("teh", " ")])
+        let first = old.isSettled(at: field("teh "), now: 10.35), second = old.isSettled(at: field("teh "), now: 10.45)
+        #expect(!first && second && old.isEmpty)
     }
 }
