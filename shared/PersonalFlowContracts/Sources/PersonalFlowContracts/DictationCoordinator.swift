@@ -1029,7 +1029,8 @@ public final class DictationCoordinator: Sendable {
         audioURL: URL, durationMS: Int, streamer: (any RealtimeTranscriptionStreamer)?
     ) async throws -> String {
         defer { streamer?.cancel() }
-        return try await transcribe(streamer: streamer, audioURL: audioURL, durationMS: durationMS, config: vault.loadConfig()).text
+        return try await transcribe(streamer: streamer, audioURL: audioURL, durationMS: durationMS, config: vault.loadConfig(),
+                                    source: .macCommand, isInstruction: true).text
     }
 
     private func transcribeSavedAudio(

@@ -432,7 +432,7 @@ extension HotkeyManager {
         case .fnGlobe, .mouseButton: 0
         }
         let others = flags.rawValue & (0x207F | DeviceFlag.fnGlobe) & ~own
-        return own != 0 && others == 0 && !dictateKeyDown && !clickDown && NSEvent.pressedMouseButtons == 0 && !IsSecureEventInputEnabled()
+        return own != 0 && others == 0 && !dictateKeyDown && held.isEmpty && NSEvent.pressedMouseButtons == 0 && !IsSecureEventInputEnabled()
     }
 }
 
