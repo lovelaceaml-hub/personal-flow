@@ -164,7 +164,7 @@ public final class DictationCoordinator: Sendable {
     /// cancelled recording in History instead of deleting it.
     public static let keepOnCancel: TimeInterval = 3
 
-    /// Esc on the Mac, or Cancel on an iPhone note. The recording stays in History with Retry, whether
+    /// Esc on the Mac, or Cancel on the iPhone. The recording stays in History with Retry, whether
     /// or not transcription had started, and is never sent unasked. Call it just before cancelling the
     /// task. Returns false, leaving the file alone, when there is too little audio to be speech.
     public func cancelKeepingRecording(
@@ -172,9 +172,41 @@ public final class DictationCoordinator: Sendable {
     ) throws -> Bool {
         let reason = FlowDatabase.StopReason.cancelled(onMac: source.isMac)
         stop(requestID, reason)
-        if database.historyItem(id: requestID) != nil { return true }
+        if database.historyItem(id: requestID) != nil {
+            // It had just failed, or was a Retry that had not begun. The app would send it again by itself.
+            try database.markStopped(id: requestID, reason, afterFailure: true)
+            return true
+        }
         return try save(requestID: requestID, audioURL: audioURL, source: source, state: .cancelled,
                         code: reason.code, message: reason.message, context: context, styleID: styleID) != nil
+    }
+
+    public enum CancelledRecording: Equatable, Sendable {
+        case dropped, kept
+        /// Kept as a file that could not be added to History.
+        case unsaved
+    }
+
+    /// Cancel on the iPhone, for the keyboard and for a Quick Note. It sits beside Done, so it follows the same
+    /// rule as Esc on the Mac while recording: from `keepOnCancel` on, the recording waits in History with Retry.
+    /// A shorter one is deleted, unless it is in History already.
+    public func cancelRecording(
+        requestID: String, audioURL: URL, seconds: Double, source: AudioSourceKind, styleID: String? = nil
+    ) -> CancelledRecording {
+        do {
+            if seconds >= Self.keepOnCancel,
+               try cancelKeepingRecording(requestID: requestID, audioURL: audioURL, source: source, styleID: styleID) {
+                return .kept
+            }
+        } catch {
+            return .unsaved
+        }
+        if database.historyItem(id: requestID) == nil {
+            try? FileManager.default.removeItem(at: audioURL)
+        } else {
+            try? database.markStopped(id: requestID, .cancelled(onMac: source.isMac), afterFailure: true)
+        }
+        return .dropped
     }
 
     /// Takes the recording, or waits for whoever has it so that it is uploaded and paid for once.
@@ -231,15 +263,20 @@ public final class DictationCoordinator: Sendable {
     }
 
     /// The live words, or the saved recording when the live service failed or heard nothing in audio
-    /// that does hold sound.
+    /// that does hold sound. A Mac recording with no sound in it is not sent (`refuseSilence`), unless
+    /// the person asked again. `isInstruction` is the spoken instruction for changing selected text.
     private func transcribe(
-        streamer: (any RealtimeTranscriptionStreamer)?, audioURL: URL, durationMS: Int, config: CloudConfig
+        streamer: (any RealtimeTranscriptionStreamer)?, audioURL: URL, durationMS: Int, config: CloudConfig,
+        source: AudioSourceKind, askedAgain: Bool = false, isInstruction: Bool = false
     ) async throws -> TranscriptionResult {
         // Cleanup comes after this and needs a few seconds too.
         let deadline = ContinuousClock.now + .seconds(Self.timeLimit(durationMS: durationMS) - 10)
         // A service works on a long recording for longer before it says anything.
         let silence = 10 + Double(durationMS) / 10_000
-        guard let streamer else { return try await transcribeSavedAudio(audioURL, config: config, silence: silence, deadline: deadline) }
+        guard let streamer else {
+            if !askedAgain { try Self.refuseSilence(audioURL, from: source, isInstruction: isInstruction) }
+            return try await transcribeSavedAudio(audioURL, config: config, silence: silence, deadline: deadline)
+        }
         do {
             let live = try await streamer.finish()
             try Task.checkCancellation()
@@ -248,8 +285,31 @@ public final class DictationCoordinator: Sendable {
             throw CancellationError()
         } catch {
             if (error as? CloudError)?.code == "no_speech", !RecordedSound.mayHoldSpeech(audioURL) { throw error }
+            // A stream that failed gave no verdict, even if it showed words before it broke.
+            if !askedAgain { try Self.refuseSilence(audioURL, from: source, isInstruction: isInstruction) }
             return try await transcribeSavedAudio(audioURL, config: config, silence: silence, deadline: deadline)
         }
+    }
+
+    /// The code of a Mac recording that was too quiet to send. iPhone notes use the same code.
+    static let quietRecordingCode = "audio_quiet"
+
+    /// A transcriber given silence invents words, and the Mac would paste them. The keyboard and the
+    /// iPhone check a recording for sound before it gets here. The Mac does not, so a Mac recording
+    /// with no sound in it is not sent when no live service has given a verdict on it.
+    ///
+    /// A dictation held back this way may be a soft voice, so it is kept like any recording that was
+    /// not transcribed: listed in Records, never removed for its age, and sent when the person asks
+    /// again. A spoken instruction is not kept by its caller, so it ends as "no speech". A recording
+    /// that cannot be read is sent as before.
+    private static func refuseSilence(_ audioURL: URL, from source: AudioSourceKind, isInstruction: Bool) throws {
+        guard source.isMac, let peak = RecordedSound.peak(audioURL), peak < RecordedSound.quietPeak else { return }
+        if isInstruction {
+            throw CloudError(code: "no_speech", message: "No speech was heard in this recording.", retryable: false)
+        }
+        throw CloudError(code: quietRecordingCode,
+                         message: "This recording is very quiet. It is saved. Choose Retry to transcribe it anyway.",
+                         retryable: true)
     }
 
     private func markCancelled(_ item: inout HistoryItem) {
@@ -260,13 +320,17 @@ public final class DictationCoordinator: Sendable {
             item.errorMessage = reason.message
         } else {
             item.state = .cancelled
+            item.errorCode = nil
+            item.errorMessage = nil
         }
         item.updatedAt = Date()
         try? database.savePipelineHistory(item)
     }
 
     private func stopIfCancelled(_ item: inout HistoryItem) throws {
-        guard Task.isCancelled else { return }
+        let id = item.id
+        // The reason is there a moment before the task is cancelled.
+        guard Task.isCancelled || stopReasons.withLock({ $0[id] != nil }) else { return }
         markCancelled(&item)
         throw CancellationError()
     }
@@ -281,8 +345,32 @@ public final class DictationCoordinator: Sendable {
         saveToNotes: Bool = false,
         activeStreamer: (any RealtimeTranscriptionStreamer)? = nil
     ) async throws -> DictationPipelineResult {
+        try await processRecording(
+            requestID: requestID, audioURL: audioURL, source: source, durationMS: durationMS, context: context,
+            toneOverrideID: toneOverrideID, saveToNotes: saveToNotes, activeStreamer: activeStreamer, askedAgain: false)
+    }
+
+    /// `askedAgain` is a Retry from Records: the person wants this recording transcribed even if it looks
+    /// silent. A recording that was held back once is also sent the next time, whichever Retry asked.
+    private func processRecording(
+        requestID: String,
+        audioURL: URL,
+        source: AudioSourceKind,
+        durationMS: Int,
+        context: FieldContext?,
+        toneOverrideID: String?,
+        saveToNotes: Bool,
+        activeStreamer: (any RealtimeTranscriptionStreamer)?,
+        askedAgain: Bool
+    ) async throws -> DictationPipelineResult {
         defer { activeStreamer?.cancel() }
+        // What stopped an earlier attempt does not stop this one. While that attempt is still ending, it needs its reason.
+        if !active.withLock({ $0.contains(requestID) }) {
+            stopReasons.withLock { _ = $0.removeValue(forKey: requestID) }
+        }
         try Task.checkCancellation()
+        // Read before this attempt replaces what the last one stored.
+        let askedAgain = askedAgain || database.historyItem(id: requestID)?.errorCode == Self.quietRecordingCode
         let config = vault.loadConfig()
         let relPath = try persistAudioToDatabaseFolder(requestID: requestID, sourceURL: audioURL)
         let persistedURL = database.recordingsDirectory.appendingPathComponent(relPath)
@@ -317,7 +405,8 @@ public final class DictationCoordinator: Sendable {
 
         let asrResult: TranscriptionResult
         do {
-            asrResult = try await transcribe(streamer: activeStreamer, audioURL: persistedURL, durationMS: durationMS, config: config)
+            asrResult = try await transcribe(streamer: activeStreamer, audioURL: persistedURL, durationMS: durationMS,
+                                             config: config, source: source, askedAgain: askedAgain)
         } catch is CancellationError {
             markCancelled(&item)
             throw CancellationError()
@@ -330,6 +419,8 @@ public final class DictationCoordinator: Sendable {
             item.errorMessage = cloudErr.message
             item.updatedAt = Date()
             try? database.savePipelineHistory(item)
+            // Cancelled as it failed. A failure would be sent again without asking.
+            try stopIfCancelled(&item)
             throw cloudErr
         }
 
@@ -374,6 +465,7 @@ public final class DictationCoordinator: Sendable {
             item.errorCode = "storage_failed"
             item.errorMessage = error.localizedDescription
             try? database.savePipelineHistory(item)
+            try stopIfCancelled(&item)
             throw error
         }
 
@@ -697,7 +789,8 @@ public final class DictationCoordinator: Sendable {
             } else if let typed = typedInstruction?.trimmingCharacters(in: .whitespacesAndNewlines), !typed.isEmpty {
                 instruction = typed
             } else if let audioURL {
-                let asr = try await transcribe(streamer: activeStreamer, audioURL: audioURL, durationMS: 0, config: config)
+                let asr = try await transcribe(streamer: activeStreamer, audioURL: audioURL, durationMS: 0, config: config,
+                                               source: source, isInstruction: true)
                 // "Add a question mark" is the instruction, not a mark to type.
                 instruction = TextPipeline.applyVocabulary(asr.text, entries: vocab)
                 item.asrModel = asr.model
@@ -774,7 +867,9 @@ public final class DictationCoordinator: Sendable {
             durationMS: item.durationMS,
             context: FieldContext(appName: item.appName ?? "", bundleID: item.appBundleID ?? ""),
             toneOverrideID: item.toneID,
-            saveToNotes: item.source == .macNote || item.source == .iPhoneNote
+            saveToNotes: item.source == .macNote || item.source == .iPhoneNote,
+            activeStreamer: nil,
+            askedAgain: true
         )
     }
 

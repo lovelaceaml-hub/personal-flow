@@ -76,6 +76,8 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
     private var chunkCount = 0
     private var chunkRMS: [Double] = []
     private var startNote = ""
+    /// The microphone iOS chose, as it names it. Shown while listening, and never saved.
+    private(set) var microphoneName = ""
     private var writeFailed = false
     private var interrupted = false
     private var lostMidRecording = false
@@ -175,6 +177,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
         chunkCount = 0
         chunkRMS = []
         startNote = ""
+        microphoneName = ""
         writeFailed = false
         interrupted = false
         lostMidRecording = false
@@ -261,14 +264,16 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
     }
 
     /// Ends a running capture at once and keeps the audio written so far. For when there is no time
-    /// to wait for the page's last chunk: the keyboard is hiding, or the mic was taken away.
+    /// to wait for the page's last chunk: the keyboard is hiding, the person cancelled, or the mic was taken away.
     /// Returns nil, discarding the file, when the mic had not started.
     func finishNow() -> CaptureSummary? {
-        guard let url = fileURL, isRecording || lostMidRecording, stopContinuation == nil else {
+        guard let url = fileURL, isRecording || lostMidRecording else {
             cancel()
             return nil
         }
         closeOpenMute()
+        // `finish()` may be waiting for the page. It then finds that the file is taken and returns nil.
+        resumeStop(flushed: false)
         if !lostMidRecording { webView?.evaluateJavaScript("stopMic(\(generation))", completionHandler: nil) }
         generation += 1
         isRecording = false
@@ -503,6 +508,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
         switch kind {
         case "started":
             startNote = (body["text"] as? String) ?? ""
+            microphoneName = (body["mic"] as? String) ?? ""
             settleStart(nil)
         case "error":
             settleStart(RecorderError.denied((body["text"] as? String) ?? "unknown"))

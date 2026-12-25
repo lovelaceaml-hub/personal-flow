@@ -12,6 +12,10 @@ struct WritingHubView: View {
     @State private var changes = 0
 
     private var db: FlowDatabase { model.coordinator.database }
+    /// Fn and mouse buttons have no single tap.
+    private var tapHint: String {
+        model.bindings.commandAndPaste.canBeTapped ? "tap \(model.bindings.commandAndPaste.displayName) once, or " : ""
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -23,7 +27,7 @@ struct WritingHubView: View {
                 StyleSections(model: model.records, styles: model.shownStyles, delete: model.records.delete) { style in
                     draft = model.records.styleDrafts[style.id] ?? StyleDraft(style)
                 }
-                Section("Rewrite Selection") {
+                Section("Clean up or rewrite selected text") {
                     choice("Shortcut", Binding(
                         get: { model.transformShortcut },
                         set: { model.onTransformShortcutChange?($0) }
@@ -31,7 +35,7 @@ struct WritingHubView: View {
                         ForEach(TransformShortcutPreference.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
                     .disabled(model.hotkeysPaused)
-                    Text("\(model.transformShortcutStatus). Select text in any app, then use the shortcut or the menu bar.")
+                    Text("\(model.transformShortcutStatus). Select text in any app, then \(tapHint)use the shortcut or the menu bar.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }

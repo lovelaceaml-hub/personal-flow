@@ -40,16 +40,14 @@ public final class KeyboardDictation {
         case appGroupUnavailable
         case notProvisioned
 
-        /// On the open iPhone Duo the gear's place is taken by the More button, whose menu has settings.
-        func message(fromMenu: Bool) -> String {
+        var message: String {
             switch self {
             case .fullAccessOff:
                 return "Turn on Full Access in Settings › Personal Flow"
             case .appGroupUnavailable:
                 return "Shared storage unavailable"
             case .notProvisioned:
-                return fromMenu ? "Tap More, Keyboard settings, then Open App to finish setup."
-                    : "Tap the gear, then Open App to finish setup."
+                return "Tap the three lines, then Open App to finish setup."
             }
         }
     }
@@ -70,10 +68,10 @@ public final class KeyboardDictation {
     var styleID: String { pickedStyleID ?? defaultStyleID }
     /// Read when the keyboard opens, not on every frame of a recording.
     private(set) var styles: [ToneProfile] = ToneProfile.builtInDefaults.filter(\.isShownInPickers)
-    var styleName: String { styles.first { $0.id == styleID }?.name ?? "Automatic" }
     private(set) var recordedSeconds: Double = 0
     private(set) var inputLevel: Float = 0
     private(set) var isMicrophoneReady = false
+    private(set) var microphoneName = ""
     private(set) var partialTranscript: String = ""
     /// Available after capture starts. This reflects route selection, not connection health.
     var showsWordsAfterRecording: Bool { isMicrophoneReady && activeStreamer == nil }
@@ -251,14 +249,14 @@ public final class KeyboardDictation {
 
     #if DEBUG
     enum TestAction: Equatable {
-        case quickClean, openFormat, chooseFormat(QuickTextEdit), applyPreview, undoMessage, closeEditor
+        case quickClean, chooseFormat(QuickTextEdit), chooseStyle(String), pickStyle(String), applyPreview, undoMessage, closeEditor
         case learnLocalWords(Bool), typeExample(String), chooseExample(String), showTyping, showPrivacy
         case undo, insert, openEmoji, searchEmoji, selectEmoji, deleteEmoji, closeEmoji
         case typeLove, chooseHeart, typeNext, clearTest, letters, numbers, symbols
         case typeDigits, typeSpace, typePeriod, showSettings, closeSettings, typeThank, chooseYou
         case manualSwipe, acceptFirstSwipe, autoSwipe, correctLastSwipe, typeWorld
         case previousSwipe, learnOn, learnOff, chooseGod, typeTypo, undoCorrection
-        case typeSnippet, typeQuickText, undoReplacement, openMore
+        case typeSnippet, typeQuickText, undoReplacement
     }
     var testGridSize = CGSize.zero
     var firstEmojiSuggestion: String?
@@ -275,12 +273,14 @@ public final class KeyboardDictation {
         self.coordinator = coordinator
         self.recorder = WebMicRecorder()
         self.recorder.syntheticToneHz = 440
+        loadStyles()
     }
 
     /// Shows a dictation surface with made-up words, without a microphone or a provider.
     func preview(_ phase: Phase, seconds: Double = 0, caption: String = "", style: String? = nil) {
         pickedStyleID = style
         isMicrophoneReady = phase == .recording
+        microphoneName = "iPhone Microphone"
         recordedSeconds = seconds
         partialTranscript = caption
         self.phase = phase
@@ -432,6 +432,7 @@ public final class KeyboardDictation {
             }
 
             let startedAt = ProcessInfo.processInfo.systemUptime
+            self.microphoneName = self.recorder.microphoneName
             self.isMicrophoneReady = true
             self.trackCapture(reqID: reqID, startedAt: startedAt)
         }
@@ -482,6 +483,7 @@ public final class KeyboardDictation {
                 if let summary { try? FileManager.default.removeItem(at: summary.url) }
                 return
             }
+            if let summary { self.recordedSeconds = summary.seconds } // Cancel needs its real length from here on.
             guard let coordinator = self.coordinator, let summary else {
                 streamer?.cancel()
                 self.endProcessing(reqID: reqID, phase: .failed(DictationFailure(.microphone, "Recording unavailable")))
@@ -579,6 +581,27 @@ public final class KeyboardDictation {
         phase = next
     }
 
+    /// Cancel, tapped by the person. A longer recording stays in Records with Retry, and nothing sends it unasked.
+    func cancelKeepingRecording() {
+        // It may fail just as Cancel is tapped. Then that one is meant.
+        let failedID: String? = if case .failed(let failure) = phase { failure.retryID } else { nil }
+        guard let reqID = activeRequestID ?? failedID, let coordinator, let database else { return cancelDictation() }
+        let wasRetry = isRetry || activeRequestID == nil
+        // Closes the file if it is still open. A start that never got to record deletes it here.
+        let summary = wasRetry ? nil : recorder.finishNow()
+        // A Retry or a failure was kept before, so its length does not matter.
+        let seconds = wasRetry ? DictationCoordinator.keepOnCancel
+            : summary?.seconds ?? (phase == .processing ? recordedSeconds : 0)
+        let outcome = coordinator.cancelRecording(
+            requestID: reqID, audioURL: summary?.url ?? database.recordingsDirectory.appendingPathComponent("\(reqID).wav"),
+            seconds: seconds, source: .iPhoneKeyboard, styleID: pickedStyleID
+        )
+        isRetry = false // It is marked as cancelled above, not as interrupted.
+        cancelDictation()
+        if let message = DictationFailure.cancelled(outcome, id: reqID) { phase = .failed(message) }
+    }
+
+    /// Ends whatever is running and deletes a recording that is still open.
     func cancelDictation() {
         // Cancelling a retry stops this attempt. The recording stays in History.
         if isRetry, let activeRequestID { coordinator?.interrupt(requestID: activeRequestID) }
@@ -606,13 +629,16 @@ public final class KeyboardDictation {
         inputLevel = 0
         recordedSeconds = 0
         isMicrophoneReady = false
+        microphoneName = ""
         pickedStyleID = nil
     }
 
-    var canRewrite: Bool { coordinator != nil && !privateTypingEnabled }
+    /// A style needs Full Access, a writing service and ordinary typing.
+    var canRewrite: Bool { coordinator != nil && !privateTypingEnabled && credentials.loadConfig().hasWritingService }
     var hasWritingSettings: Bool { database != nil }
 
-    var rewriteStyles: [ToneProfile] { database?.rewriteStyles() ?? [] }
+    /// Read when the keyboard opens, like `styles`.
+    private(set) var rewriteStyles: [ToneProfile] = []
 
     func rewrite(_ source: String, style: ToneProfile) async throws -> CommandPipelineResult {
         guard canRewrite, let coordinator else { throw CancellationError() }
@@ -652,6 +678,7 @@ public final class KeyboardDictation {
         guard let database else { return }
         defaultStyleID = database.defaultStyleID(for: .keyboard)
         styles = database.pickerStyles(current: defaultStyleID)
+        rewriteStyles = database.rewriteStyles()
     }
 
     func setDefaultStyle(_ id: String) {

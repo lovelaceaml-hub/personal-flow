@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import PersonalFlowCore
 
 @MainActor
@@ -17,6 +18,8 @@ final class HotkeyManager {
         case commandDown
         case commandUp
         case commandChord
+        /// The command key was tapped once, with nothing before, during or after it.
+        case commandTapped
     }
 
     var onAction: ((Action, Timestamp) -> Void)?
@@ -47,7 +50,8 @@ final class HotkeyManager {
         DispatchQueue.main.async { MainActor.assumeIsolated { self?.mousePressed(press) } }
     }
     private var commandKeyDown = false
-    private var pasteLastDetector: DoubleTapDetector
+    private var gestures: CommandKeyGestures
+    private var singleTapWait: Task<Void, Never>?
     var isPaused = false {
         didSet {
             if isPaused { releaseHeldKeys() }
@@ -72,9 +76,7 @@ final class HotkeyManager {
 
     init(bindings: HotkeyBindings = .default, timing: DictationTiming = .default) {
         self.bindings = bindings
-        self.pasteLastDetector = DoubleTapDetector(
-            holdThreshold: timing.holdThreshold, window: timing.tapWindow
-        )
+        self.gestures = CommandKeyGestures(holdThreshold: timing.holdThreshold, window: timing.tapWindow)
     }
 
     func updateBindings(_ newBindings: HotkeyBindings) {
@@ -85,6 +87,7 @@ final class HotkeyManager {
     }
 
     private func releaseHeldKeys() {
+        notASingleTap()
         let now = ProcessInfo.processInfo.systemUptime
         if dictateKeyDown {
             dictateKeyDown = false
@@ -154,6 +157,7 @@ final class HotkeyManager {
     private func clicked(_ kind: MouseButtonTap.Press.Kind, name: String, at time: Timestamp) {
         // A trigger pressed just before a pause arrives after it. Its release was already reported.
         if isPaused || isChoosing { return }
+        if kind == .down { notASingleTap() }
         clickDown = kind == .down
         if reportTest(down: kind == .down, name: name, at: time) { return }
         switch kind {
@@ -178,6 +182,7 @@ final class HotkeyManager {
         let mask = (1 << CGEventType.flagsChanged.rawValue)
             | (1 << CGEventType.keyDown.rawValue)
             | (1 << CGEventType.leftMouseDown.rawValue)
+            | (1 << CGEventType.rightMouseDown.rawValue)
             | (1 << CGEventType.otherMouseDown.rawValue)
             | (1 << CGEventType.otherMouseUp.rawValue)
         let context = Unmanaged.passUnretained(self).toOpaque()
@@ -225,6 +230,7 @@ final class HotkeyManager {
         }
         runLoopSource = nil
         tap = nil
+        notASingleTap()
         followClickTriggers()
     }
 
@@ -264,6 +270,8 @@ final class HotkeyManager {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             FlowLog.event("hotkey.tap_reenabled")
+            // Whatever happened meanwhile was not seen.
+            notASingleTap()
             resyncModifiers()
             return
         }
@@ -271,6 +279,8 @@ final class HotkeyManager {
         if isPaused { lastTypingTime = nil; return }
 
         let now = HotkeyTap.eventTime(event)
+
+        if type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown || type == .keyDown { notASingleTap() }
 
         if type == .leftMouseDown || type == .otherMouseDown {
             lastTypingTime = nil
@@ -281,14 +291,14 @@ final class HotkeyManager {
             let btn = Int(event.getIntegerValueField(.mouseEventButtonNumber))
             let down = (type == .otherMouseDown)
             if case .mouseButton(let targetBtn) = bindings.commandAndPaste, btn == targetBtn {
-                handleCommandBinding(down: down, at: now)
+                handleCommandBinding(down: down, alone: false, at: now)
             } else if bindings.clickButtons.contains(btn), !(down && event.flags.contains(.maskAlternate)) {
                 // The mouse tap sits before this one, so a click seen here was not kept: macOS refused that tap, switched
                 // it off, or gives it no events. It still dictates, and also reaches the app underneath.
                 clicked(down ? .down : .up, name: ClickTrigger.mouse(btn).displayName, at: now)
             } else if down, commandKeyDown, bindings.clickButtons.contains(btn) {
                 // Option for an ordinary click may be the voice edit key. Then the click is what it was held for.
-                pasteLastDetector.interrupt()
+                gestures.interrupt()
                 onAction?(.commandChord, now)
             }
             return
@@ -303,7 +313,7 @@ final class HotkeyManager {
         case .keyDown where keyCode == bindings.cancelKeyCode:
             lastTypingTime = nil
             onTypingBoundary?(false)
-            pasteLastDetector.interrupt()
+            gestures.interrupt()
             onAction?(.cancel, now)
 
         case .keyDown:
@@ -317,11 +327,12 @@ final class HotkeyManager {
             let letterOrDigit = (keyCode <= 35 && ![10, 24, 27, 30, 33].contains(keyCode))
                 || [37, 38, 40, 45, 46].contains(keyCode)
             lastTypingTime = ordinary && !boundary && letterOrDigit ? now : nil
-            pasteLastDetector.interrupt()
+            gestures.interrupt()
             if dictateKeyDown, onTest == nil { onAction?(.dictateChord, now) }
             if commandKeyDown { onAction?(.commandChord, now) }
 
         case .flagsChanged where bindings.dictate.matchesKeyCode(keyCode) || (bindings.dictate == .fnGlobe && keyCode == 0):
+            notASingleTap()
             let down = isFlagHeld(bindings.dictate, in: event.flags.rawValue)
             guard down != dictateKeyDown else { return }
             dictateKeyDown = down
@@ -330,23 +341,73 @@ final class HotkeyManager {
 
         case .flagsChanged where bindings.commandAndPaste.matchesKeyCode(keyCode):
             let down = isFlagHeld(bindings.commandAndPaste, in: event.flags.rawValue)
-            handleCommandBinding(down: down, at: now)
+            handleCommandBinding(down: down, alone: isAlone(event.flags), at: now)
+
+        case .flagsChanged:
+            notASingleTap()
 
         default:
             break
         }
     }
 
-    private func handleCommandBinding(down: Bool, at now: Timestamp) {
+    private func handleCommandBinding(down: Bool, alone: Bool, at now: Timestamp) {
         guard down != commandKeyDown else { return }
         commandKeyDown = down
+        singleTapWait?.cancel()
+        singleTapWait = nil
         if reportTest(down: down, name: bindings.commandAndPaste.displayName, at: now) { return }
-        onAction?(down ? .commandDown : .commandUp, now)
-        if down {
-            pasteLastDetector.keyDown(at: now)
-        } else if pasteLastDetector.keyUp(at: now) {
-            onAction?(.pasteLast, now)
+        guard !down else { return report(gestures.press(at: now, alone: alone), at: now) }
+        let (events, askAt) = gestures.release(at: now, alone: alone)
+        report(events, at: now)
+        if let askAt { waitForSingleTap(releasedAt: now, askAt: askAt) }
+    }
+
+    private func report(_ events: [CommandKeyGestures.Event], at now: Timestamp) {
+        for event in events {
+            switch event {
+            case .down: onAction?(.commandDown, now)
+            case .up: onAction?(.commandUp, now)
+            case .doubleTap: onAction?(.pasteLast, now)
+            }
         }
+    }
+}
+
+extension HotkeyManager {
+    private func notASingleTap() {
+        gestures.interruptSingle()
+        singleTapWait?.cancel()
+        singleTapWait = nil
+    }
+
+    /// The hold and the double tap were already reported. Nothing but the list waits for this.
+    private func waitForSingleTap(releasedAt: Timestamp, askAt: Timestamp) {
+        singleTapWait = Task { @MainActor [weak self] in
+            // A second tap may already be waiting in the event queue. Give it time to arrive.
+            try? await Task.sleep(for: .seconds(max(0, askAt + 0.06 - ProcessInfo.processInfo.systemUptime)))
+            guard !Task.isCancelled, let self else { return }
+            let fired = ProcessInfo.processInfo.systemUptime
+            // Keys are not reported while a password is typed, and scrolling never is.
+            let scrolled = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .scrollWheel)
+            guard gestures.tapped(at: max(fired, askAt)), !IsSecureEventInputEnabled(),
+                  scrolled > fired - releasedAt + 0.25 else { return }
+            onAction?(.commandTapped, fired)
+        }
+    }
+
+    /// No other modifier, no mouse button and no password being typed.
+    private func isAlone(_ flags: CGEventFlags) -> Bool {
+        // The low bits name each modifier key on its own side: Control, Shift, Command, Option, right Control.
+        let own: UInt64 = switch bindings.commandAndPaste {
+        case .rightCommand: DeviceFlag.rightCommand
+        case .rightOption: DeviceFlag.rightOption
+        case .rightControl: DeviceFlag.rightControl
+        case .rightShift: DeviceFlag.rightShift
+        case .fnGlobe, .mouseButton: 0
+        }
+        let others = flags.rawValue & (0x207F | DeviceFlag.fnGlobe) & ~own
+        return own != 0 && others == 0 && !dictateKeyDown && !clickDown && NSEvent.pressedMouseButtons == 0 && !IsSecureEventInputEnabled()
     }
 }
 

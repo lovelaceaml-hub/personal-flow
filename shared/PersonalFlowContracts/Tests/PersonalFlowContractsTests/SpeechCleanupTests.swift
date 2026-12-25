@@ -110,6 +110,64 @@ struct SpeechCleanupTests {
     ])
     func badPolish(_ said: String, _ polished: String) { #expect(!accepts(said, polished)) }
 
+    /// Made up. Deepgram ends a sentence after each word of a correction.
+    private static let bakery = """
+        So tomorrow we we load the van at four thirty, and you know, the tables go in first. Tell Priya to park behind the library. No. Wait. \
+        Behind the bakery. She does not have a key, and maybe the gate is locked.
+        """
+    private static let bakeryClean = """
+        So tomorrow we load the van at 4:30, and the tables go in first. Tell Priya to park behind the bakery. She does not have a key, and maybe the gate is locked.
+        """
+
+    @Test("A correction is one, whatever marks and capitals the recognizer gave it", arguments: [
+        "No. Wait. Behind", "No, wait, behind", "No, wait. Behind", "no... wait, behind", "no… wait behind", "no wait behind", "No - wait, behind",
+        "No. Wait, behind", "Wait, no. Behind", "Wait. No. Behind", "wait no behind", "Oh wait, no, behind", "Actually, no. Behind", "actually no, behind", "No. No. Wait. Behind",
+        "No. Make that behind", "Never mind. Behind", "Strike that. Behind",
+    ])
+    func corrections(_ phrase: String) {
+        #expect(SpokenCorrection.isIn(phrase + " the bakery."))
+        #expect(accepts("Tell Priya to park behind the library. \(phrase) the bakery.", "Tell Priya to park behind the bakery."))
+        #expect(accepts("The van leaves at 7. \(phrase) the 9 o'clock bus.", "The van leaves behind the 9 o'clock bus."))
+        #expect(TextPipeline.shouldSkipPolish("Park at the library. \(phrase) the bakery.", tone: nil) == nil)
+    }
+
+    @Test("An answer and a request to wait take nothing back", arguments: [
+        "Did she call? No. Tell her to come.", "Did she call? No. Wait for her.", "No. Wait until Friday.", "Do not wait. Go ahead.", "Don't wait, go ahead.",
+        "Is it ready? Actually, no.", "There are actually no seats.", "Should we wait? No. Send it.", "Please wait. No dogs in here.", "We can wait no longer.",
+        "There's no wait at the clinic.", "There is no wait. Come in.", "She said no. Wait, what?", "We can't wait. No, really.", "The no wait times board is up.",
+    ])
+    func noCorrection(_ said: String) {
+        #expect(!SpokenCorrection.isIn(said))
+        for word in ["No", "no", "not", "Don't"] {
+            guard let range = said.range(of: "\\b\(word)\\b[.,]? ?", options: .regularExpression) else { continue }
+            #expect(!accepts(said, said.replacingCharacters(in: range, with: "")), "\(word)")
+        }
+    }
+
+    @Test("A cleanup that resolves a correction written as sentences is used")
+    func correctionInAParagraph() {
+        #expect(accepts(Self.bakery, Self.bakeryClean))
+        #expect(accepts(Self.bakery.replacing("four thirty", with: "04:30"), Self.bakeryClean))
+        // The correction says nothing about the rest.
+        #expect(!accepts(Self.bakery, Self.bakeryClean.replacing("does not have", with: "has")))
+        #expect(!accepts(Self.bakery, Self.bakeryClean.replacing("maybe ", with: "")))
+        #expect(!accepts(Self.bakery, Self.bakeryClean.replacing(" at 4:30", with: " at 4:50")))
+        #expect(!accepts(Self.bakery + " Bring 40 chairs.", Self.bakeryClean + " Bring chairs."))
+        #expect(!accepts("Bring 40 chairs. Lock the gate. Feed the cat. Meet at 3. No. Wait. At 4.", "Bring chairs. Lock the gate. Feed the cat. Meet at 4."))
+        #expect(accepts("The hall costs $300. That is with tax. No. Wait. It costs $350.", "The hall costs $350, with tax."))
+    }
+
+    @Test("A time is written as a person writes it", arguments: [
+        ("Meet at 04:30.", "Meet at 4:30."), ("From 09:15 to 10:45, then 04:30 PM.", "From 9:15 to 10:45, then 4:30 PM."),
+        ("From 16:30 to 04:30.", "From 16:30 to 04:30."), ("It ran 00:30.", "It ran 00:30."), ("2026-01-05 04:30 failed", "2026-01-05 04:30 failed"),
+        ("It took 04:30:10.", "It took 04:30:10."), ("Due 04/30.", "Due 04/30."), ("It is 10:04.", "It is 10:04."),
+    ])
+    func plainTimes(_ said: String, _ expected: String) {
+        #expect(TextPipeline.formattedPass(said, vocab: [], smart: true).text == expected)
+        #expect(accepts("We meet at 04:30.", "We meet at 4:30."))
+        #expect(!accepts("We meet at 04:30.", "We meet at 4:50."))
+    }
+
     @Test("Ordinary words are not commands", arguments: [
         "The dog sat by me. Scratch that spot behind his ears.",
         "We can go tomorrow. Never mind that it is raining.",
@@ -171,5 +229,24 @@ struct SpeechCleanupTests {
             // Another number is still a change.
             #expect(count > 50 || StyleGuard.refusal(source: text, candidate: "eight " + text) != nil, "\(count) times")
         }
+    }
+
+    /// Before, the "No." cost the whole cleanup, on the Mac and on the iPhone.
+    @Test(arguments: [AudioSourceKind.macDictation, .iPhoneKeyboard])
+    func correctionIsPastedClean(source: AudioSourceKind) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("pf-speech-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let audio = root.appendingPathComponent("capture.wav")
+        try testWAV(seconds: 2, level: 8).write(to: audio)
+        let transport = ScriptedTransport { request in
+            let isWriting = request.url?.path().hasSuffix("/chat/completions") == true
+            let answer: [String: Any] = isWriting
+                ? ["choices": [["message": ["content": Self.bakeryClean], "finish_reason": "stop"]]] : ["text": Self.bakery]
+            return HTTPResponse(statusCode: 200, data: try JSONSerialization.data(withJSONObject: answer))
+        }
+        let coordinator = DictationCoordinator(database: try FlowDatabase(rootDirectory: root), vault: KeychainVault(readOnly: CloudConfig(groqKey: "g")), transport: transport)
+        let result = try await coordinator.processRecording(audioURL: audio, source: source, durationMS: 2000)
+        #expect(result.text == Self.bakeryClean && result.item.polishSkippedReason == nil && !result.item.semanticGuardTriggered)
     }
 }

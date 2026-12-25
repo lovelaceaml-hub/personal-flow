@@ -18,7 +18,7 @@ The Mac window and the iPhone app have the same five places.
 - **Insights:** words, time saved and how dictation is going, for 7 or 30 days.
 - **Settings.**
 
-**Open a record** to read or change it. Its page has **Copy**, **Play**, **Original**, **Retry**, **Rewrite**, **Teach word**, **Save as note**, **Pin** and **Delete**, whichever apply. On iPhone, swipe a row right to copy or left to delete, and hold it for the rest. On the Mac, right-click it.
+**Open a record** to read or change it. Its page has **Copy**, **Play**, **Original**, **Retry**, **Teach word**, **Save as note**, **Pin** and **Delete**, whichever apply. The wand beside **Copy** cleans up the words or writes them in a [style](WRITING-AND-MEETINGS.md#styles). On iPhone, swipe a row right to copy or left to delete, and hold it for the rest. On the Mac, right-click it.
 
 **A row says something only when a recording is unfinished or needs a look,** such as **In progress**, **Cancelled**, **No words heard** or **Not transcribed** with **Retry**. Recordings that wait for you are also under **Needs attention** on Home.
 
@@ -38,6 +38,7 @@ Links, widgets and shortcuts made for the old Notes, History and Meetings pages 
 | Dictate hands-free, up to 20 minutes | Double-tap `Fn`. Tap it once to finish |
 | Cancel | `Esc` |
 | Change selected text by voice | Hold **Right Option** and say how, such as “make this shorter and friendlier”. The text is replaced in place. If the app cannot be sure of the selection, it copies the result: press **⌘V** while the text is still selected |
+| Clean up or rewrite selected text | Tap **Right Option** once. A small list opens beside the text. Press **1** for Clean up, **2** to **9** for a style, or click one. **Return** picks the style you used last, which is marked. You see the result first: **Return** replaces the text, **Esc** keeps it. Text that cannot be edited can be copied instead. While you change text by voice, the wand on the recording bar opens the same list |
 | Paste the last dictation again | Double-tap **Right Option**. This also works after you reopen the app |
 | Go back to the words as you said them (Backtrack) | Double-tap **Right Option** within four seconds after the paste. What you said replaces the pasted text |
 
@@ -127,33 +128,38 @@ The result counts the expected words that matched and the extra words. The time 
 
 ### Edit a message before sending
 
-Select the message, then tap **Clean up** above the keys to fix spacing, punctuation, repeated words and obvious typos, or **Format** for paragraphs, bullets, numbers and checklists. The wand and list icons at the end of a draft, or just after dictating, do the same. This runs on the phone. Short edits apply at once, longer ones show a preview, and **Undo** restores the original.
+Select the message and tap the wand beside the waveform. A menu opens. **Clean up**, its first line, fixes spacing, punctuation, repeated words and obvious typos on the phone. A whole message also gets the period it lacks at the end, unless it may be a question, a list or a code, and never in a field for a title. It works at the end of a draft and just after dictating too. Short edits apply at once, longer ones show a preview. Double-tap the wand to clean up straight away.
 
-**Rewrite in a style** uses your writing service and always shows a preview.
+**To rewrite,** tap the wand and a style under **By your writing service**. The others are under **More styles**. You see the result first, and **Replace text** puts it in. A style starts from your own words, and **Undo** brings them back in one step, also after Clean up. Select a message longer than 160 characters first. Tapping a style sends the text to your writing service. Opening the menu sends nothing.
+
+**The style of your dictations** is in the same menu, with a check mark beside it. The check mark is the difference: a line that can have one is a setting, any other line changes the text now. With text in the field it is under **Dictation style**, otherwise the list opens at once. A choice made there stays. One made while you record is for that dictation, and **Always use** keeps it.
+
+**Paragraphs**, **Bullets**, **Numbered** and **Checklist** are behind the three lines at the upper left. They work on the phone.
 
 For a long message, select all of it first, because some apps show the keyboard only a part. To undo a long change, select the changed text and tap **Undo**. Changing the field or the selection cancels a waiting edit. The keyboard never presses Send for you.
 
 ### Keyboard features
 
-**Dictate.** Tap the waveform and speak when the panel shows **Listening**. **Done** transcribes, **Cancel** discards. The keyboard finishes by itself after just under four minutes.
+**Dictate.** Tap the waveform and speak when the panel shows **Listening**. **Done** transcribes. The keyboard finishes by itself after just under four minutes.
 
+- **Cancel** inserts nothing. A recording of 3 seconds or more stays in Records for 14 days, and nothing sends it unless you tap **Retry**, there or in the bar above the keys. A shorter one is deleted.
 - If the cursor moved or the microphone was briefly muted, read the text under **Review dictation** and tap **Insert**.
 - Silence inserts nothing. If you hide the keyboard or a call comes in, your speech is kept, the app transcribes it when you open it, and nothing is inserted. If a dictation fails, the top bar says why and offers **Retry** when the audio was saved.
 - For 6 seconds after insertion, **Undo** takes the text back and **Use Raw** swaps in the words as you said them.
 - While you record, tap the style's name to use another one once.
 - The text around your cursor helps to spell names. Say the layout as you go: “new paragraph”, “bullet point”, “number one”. [Everything you can say](WRITING-AND-MEETINGS.md#smart-formatting-and-lists).
 
-**Full Access** (iPhone Settings → Personal Flow) is needed for dictation, **Rewrite in a style**, snippets and **Open App**. Typing, swiping, suggestions and emoji work without it.
+**Full Access** (iPhone Settings → Personal Flow) is needed for dictation, rewriting in a style, snippets and **Open App**. Typing, swiping, suggestions and emoji work without it.
 
-**Find your way around.** The gear at the upper left opens **Keyboard settings**. Its first page has the style the keyboard normally uses, **Edit message** and four groups: **Typing**, **Swipe**, **Privacy** and **Layout**. **Open App** beside **Done** opens Home and sends no text. If iOS keeps the keyboard on screen, open Personal Flow from the Home Screen. **123**, **#+=** and **ABC** change the keys. The Return key says **Search** or **Send** where it does that. The wide blank key is the spacebar.
+**Find your way around.** The three lines at the upper left open **Format and settings**: the four ways to format your text, then four groups of settings: **Typing**, **Swipe**, **Privacy** and **Layout**. **Open App** beside **Done** opens Home and sends no text. If iOS keeps the keyboard on screen, open Personal Flow from the Home Screen. **123**, **#+=** and **ABC** change the keys. The Return key says **Search** or **Send** where it does that. The wide blank key is the spacebar.
 
-**iPhone Duo, open on its side:** tap **•••** at the upper left for **Full**, **Split** or **Keyboard settings**. The keyboard remembers your choice. Split puts half the keys under each thumb, with G, V and a spacebar on both sides. The waveform is beside Return. Where this page says gear, use **••• → Keyboard settings** in that position.
+**iPhone Duo, open on its side:** choose **Full** or **Split** behind the three lines. The keyboard remembers your choice. Split puts half the keys under each thumb, with G, V and a spacebar on both sides. The waveform is beside Return.
 
 #### Swipe
 
 Slide from the first letter through the rest of the word and lift. Keep going without tapping Space. Swiping is for English and works offline.
 
-The switches are under **Gear → Swipe**. **Swipe to Type** turns swiping on or off and starts on. The others show only while it is on.
+The switches are under **Three lines → Swipe**. **Swipe to Type** turns swiping on or off and starts on. The others show only while it is on.
 
 - **Wrong word?** Tap another one above the keys. After two swipes in a row, **‹** shows choices for the earlier word and **›** goes back. Choosing one keeps the newer word. Moving the cursor or editing clears old choices.
 - **No word?** The stroke was too short or ended outside the letters. Repeat it over the letter rows.
@@ -163,7 +169,7 @@ The switches are under **Gear → Swipe**. **Swipe to Type** turns swiping on or
 
 #### Suggestions and corrections
 
-All of these are under **Gear → Typing**.
+All of these are under **Three lines → Typing**.
 
 - **Predictive text** and **Phrase suggestions:** type `Thank ` to be offered **you**, or `as soon ` for **as possible**. A new line ends a phrase suggestion.
 - **Emoji suggestions:** type `I love` and tap ❤️ to get `I ❤️`. The next word gets its space by itself.
@@ -178,11 +184,11 @@ All of these are under **Gear → Typing**.
 
 #### What the keyboard learns
 
-All of this is under **Gear → Privacy**, stays on the phone and can be cleared there. The keyboard saves no sentences.
+All of this is under **Three lines → Privacy**, stays on the phone and can be cleared there. The keyboard saves no sentences.
 
 | Switch | What it does |
 | --- | --- |
-| **Private typing** | Pauses learning, saved words, snippets, **Rewrite in a style** and recent emoji. A shield replaces the gear, or stands beside **•••** on the open Duo. Dictation still uses your provider, and some of the text around the cursor still goes with it |
+| **Private typing** | Pauses learning, saved words, snippets, rewriting in a style and recent emoji. A small shield stands on the three lines. Dictation still uses your provider, and some of the text around the cursor still goes with it |
 | **Learn frequent words and phrases** | Starts off. Suggests words and short phrases you typed at least three times. **Review learned words** forgets one or all |
 | **Personalize taps** | Moves the edges of the letter keys to suit your taps. The keys stay where they are |
 | **Learn from Undo** | After you undo the same correction twice, it stops for good. Choosing the suggestion brings it back |
@@ -193,7 +199,7 @@ All of this is under **Gear → Privacy**, stays on the phone and can be cleared
 
 #### Your own words
 
-Add a word under **Library → Words** in the app: the spelling you want and, only if it is often misheard, the wrong form too. From the keyboard, type it, open **Gear → Privacy → Personal dictionary** before adding a space, and choose the word.
+Add a word under **Library → Words** in the app: the spelling you want and, only if it is often misheard, the wrong form too. From the keyboard, type it, open **Three lines → Privacy → Personal dictionary** before adding a space, and choose the word.
 
 With Full Access it goes into your one library, which follows you to your other devices. Without it, the keyboard keeps up to 128 words itself and hands them over the next time it has Full Access. Rules for misheard words are managed in the app. [When a saved word is suggested](design/word-library.md).
 
@@ -205,7 +211,7 @@ With Full Access it goes into your one library, which follows you to your other 
 - **Move the cursor:** hold the spacebar a moment, then slide.
 - **Full stop:** double-tap Space after a word.
 - **Backspace:** hold it to delete letters, then whole words after about a second and a half.
-- **One hand:** **Gear → Layout** moves the keys **Left** or **Right**, and the arrows beside them change it back. **Keyboard haptics** is there too and starts off.
+- **One hand:** **Three lines → Layout** moves the keys **Left** or **Right**, and the arrows beside them change it back. **Keyboard haptics** is there too and starts off.
 
 ## Cross-Device Sync & Privacy
 
