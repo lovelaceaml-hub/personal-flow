@@ -177,6 +177,23 @@ public struct HistoryItem: Codable, Sendable, Identifiable, Equatable {
         return state == .failedRetryable || (state == .cancelled && errorCode != nil)
     }
 
+    /// How many words of distant voices the live service heard and the text leaves out. The number is part of
+    /// the model's name ("+near12").
+    public var leftOutWords: Int {
+        (asrModel ?? "").split(separator: "+").lazy.compactMap { $0.hasPrefix("near") ? Int($0.dropFirst(4)) : nil }.first ?? 0
+    }
+
+    /// The text is still what the app wrote for the recording. The wand's own instructions, Clean up and styles for
+    /// finished text change only what is delivered. After a refused style this says no, so nothing is written over.
+    var isAsWritten: Bool {
+        deliveredText.trimmingCharacters(in: .whitespacesAndNewlines) == polishedText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Its recording can be transcribed again to get the left-out words back.
+    public var canRetryWithEveryVoice: Bool {
+        deletedAt == nil && audioRelPath != nil && leftOutWords > 0 && isSpoken && FlowRequestState.finished.contains(state)
+    }
+
     /// Silence and a cancelled dictation can be retried too, but they are not failures that need attention.
     public var needsRetry: Bool { canRetry && errorCode != "no_speech" && errorCode != Self.cancelledCode }
 }

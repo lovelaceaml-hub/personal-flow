@@ -22,6 +22,9 @@ struct SettingsTab: View {
             List {
                 Section("Dictation") {
                     SettingsSwitch(title: "Live transcription", line: liveStatus, isOn: liveTranscription)
+                    if host.config.realtimeStreamingEnabled, host.config.hasDeepgramKey {
+                        SettingsSwitch(title: "Leave out distant voices", line: "Such as a video in the room", isOn: nearVoiceOnly)
+                    }
                     WritingSwitches(database: host.database, problem: $problem)
                 }
                 Section {
@@ -91,6 +94,12 @@ struct SettingsTab: View {
     private var liveTranscription: Binding<Bool> {
         Binding(get: { host.config.realtimeStreamingEnabled }, set: { enabled in
             problem = host.updateConfig { $0.realtimeStreamingEnabled = enabled }
+        })
+    }
+
+    private var nearVoiceOnly: Binding<Bool> {
+        Binding(get: { host.config.nearVoiceOnly }, set: { enabled in
+            problem = host.updateConfig { $0.nearVoiceOnly = enabled }
         })
     }
 

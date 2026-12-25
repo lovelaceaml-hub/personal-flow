@@ -27,11 +27,20 @@ The Mac window has five places.
 - **Insights:** words, time saved and how dictation is going, for 7 or 30 days.
 - **Settings.**
 
-**Open a record** to read or change it. Its page has **Copy**, **Play**, **Original**, **Retry**, **Teach word**, **Save as note**, **Pin** and **Delete**, whichever apply. The wand beside **Copy** cleans up the words or writes them in a [style](WRITING-AND-MEETINGS.md#styles). On iPhone, swipe a row right to copy or left to delete, and hold it for the rest. On the Mac, right-click it.
+**Open a record** to read or change it. Its page has **Copy**, **Play**, **Original**, **Retry**, **Bring back**, **Teach word**, **Save as note**, **Pin** and **Delete**, whichever apply. The wand beside **Copy** cleans up the words or writes them in a [style](WRITING-AND-MEETINGS.md#styles). On iPhone, swipe a row right to copy or left to delete, and hold it for the rest. On the Mac, right-click it.
 
 **A row says something only when a recording is unfinished or needs a look,** such as **In progress**, **Cancelled**, **No words heard** or **Not transcribed** with **Retry**. Recordings that wait for you are also under **Needs attention**, in Today on iPhone and on Home on the Mac.
 
 **Delete** works at once and shows **Undo** for 8 seconds, for records and for words, snippets and styles of your own. On iPhone, leaving the app ends that time. From the moment you delete it, a recording is not sent anywhere. If one was being transcribed, **Undo** brings it back with its words. Deleting a voice note keeps its recording, in Today on iPhone and under Dictations on the Mac, until you delete that too. A meeting asks first, because its transcript is only on this device. So does **Delete** on the page where you edit a snippet or style.
+
+**Distant voices:** the app can leave out words from a video or from people talking across the room while you dictate. It is off until you switch it on, on each device: **Settings → Leave out distant voices** on iPhone, **Settings → Dictation** on the Mac.
+
+- It goes by loudness. A voice nearly as loud as yours still gets in, so hold the device close.
+- It only acts while voices or music play on in your pauses. In a quiet room, or with only a fan or traffic, your words stay, and normally so does someone who joins in.
+- When in doubt it keeps the words, so some background words still get in. While you speak, background words can show for a few seconds and then disappear.
+- It can still leave out your own words, most likely when you turn away, whisper or speak much more softly while a video or music plays, or when someone beside you does.
+- The recording keeps everything. The record says how many words were left out, and **Bring back** transcribes the recording again with every voice, for as long as the recording is kept. A note you edited, cleaned up or gave your own instruction keeps its text, and so does one whose style was refused. The full text is then under **Original**. In a dictation, undo or reset your edit first.
+- It works on the live words from Deepgram. When those fail, and in **Retry**, meetings, changing selected text by voice and a [continuous dictation](#keyboard-features) that went on without its keyboard, every voice is used.
 
 **How long things stay:** dictations 30 days, their recordings 14 days. A recording that failed stays until you retry or delete it. A cancelled one stays 14 days. Notes and meetings stay until you delete them.
 
@@ -97,7 +106,7 @@ While it is on, the click does not reach the app under the pointer, so it closes
 
 **Settings** has four pages:
 
-- **Dictation:** keys, live transcription, sounds, microphone check.
+- **Dictation:** keys, live transcription, [distant voices](#where-things-are), sounds, microphone check.
 - **Providers:** the keys for the speech and writing services. A saved key shows **Key saved** with **Change**, and is never shown again.
 - **Devices:** sync, the iPhone setup code, iPhone renewal and family dictation. **Save and Sync Now** syncs right away.
 - **Privacy and startup:** whether the text around the cursor may be used, calendar, reminders and sharing meetings, and **Open at login**.
@@ -125,7 +134,7 @@ A cancelled note of 3 seconds or more stays in Today with **Retry**, and its rec
 
 **Record a meeting:** the round button in **Notetaker**, or tap an event under **Coming up**. Ask everyone first. Write your own thoughts while it records, and pull the page down to use the rest of the app. [More on meetings](WRITING-AND-MEETINGS.md#meetings).
 
-**Settings**, behind the three lines, has live transcription, smart formatting, the keyboard, the microphone, sync, **Set up from Mac** and the provider keys. It also says until when the app works. The Mac [renews it](SETUP-GUIDE.md#3-automated-7-day-renewal). Today warns when fewer than 48 hours are left.
+**Settings**, behind the three lines, has live transcription, [distant voices](#where-things-are), smart formatting, the keyboard, the microphone, sync, **Set up from Mac** and the provider keys. It also says until when the app works. The Mac [renews it](SETUP-GUIDE.md#3-automated-7-day-renewal). Today warns when fewer than 48 hours are left.
 
 ### Typing and swipe practice
 

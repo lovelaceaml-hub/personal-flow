@@ -59,6 +59,7 @@ By hand:
 - The list never opens after a double tap, a hold, a special character typed with Right Option, a click or scrolling with the key, in a password field, or with nothing selected. Double tap and hold are as fast as before.
 - Click the wand on the bar while changing text by voice: the list opens, also when you then let go of the key.
 - Dictate with no text field open: the note is saved.
+- **Distant voices:** switch **Leave out distant voices** on and play a video across the room. Dictate three sentences and wait 5 seconds after each: all of yours arrive, and most of the video's words do not. In the record, **Bring back** gets the video's words back. Stop the video, say one sentence much more softly and let someone beside you add one: both are there. Switch it off and repeat with the video: its words are back. Repeat with AirPods.
 - Speak the moment the key goes down and stop as it comes up. The first and last words are there.
 - During a dictation connect or disconnect AirPods, quit the app, and close the lid. Each time the speech is in Records with **Retry**.
 - Tap another key while dictating hands-free. The recording goes on.
@@ -68,6 +69,7 @@ By hand:
 ## iPhone
 
 1. **Dictate** a short quiet sentence and a longer passage. Each arrives once, silence inserts nothing, and the microphone is off after you close the panel.
+   - **Distant voices:** the same tries as [on the Mac](#mac), in the keyboard and in a Quick Note.
 2. **Cancel** while starting, after 1 second, after 5 seconds and while processing. The two longer ones are in Today with **Retry**, and nothing was inserted. Tap **Retry** in the keyboard once: the text arrives. A new recording starts each time. Move the cursor while it processes: **Review dictation** lets you insert it yourself.
 3. **Interrupt it:** hide the keyboard, or take a call. The speech is in Today with **Retry** and nothing was inserted. Then dictate again.
 4. **Quick Note:** record one in the app, one from Control Center with the app closed, and stop it from the Lock Screen. Repeat with a call, Siri and AirPods. Each leaves a saved note and frees the microphone. **Open App** in the keyboard opens Today.

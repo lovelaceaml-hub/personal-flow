@@ -116,6 +116,34 @@ private struct OutcomeLine: View {
     }
 }
 
+/// Says how many words of distant voices were left out, and gets them back.
+private struct LeftOutLine: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let model: RecordsModel
+    let item: HistoryItem?
+
+    var body: some View {
+        if let item, item.canRetryWithEveryVoice {
+            let isRetrying = model.retryingIDs.contains(item.id)
+            let count = item.leftOutWords == 1 ? "1 word of a distant voice left out" : "\(item.leftOutWords) words of distant voices left out"
+            // The new text would stay hidden behind an edit.
+            let isEdited = model.isEdited(item)
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+            layout {
+                Text(isEdited ? count + ". Undo or reset your edit first." : count)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button(isRetrying ? "Listening…" : "Bring back") { Task { await model.retry(item) } }
+                    .recordAction()
+                    .disabled(isRetrying || isEdited)
+            }
+        }
+    }
+}
+
 private struct VersionPicker: View {
     @Bindable var model: RecordsModel
     let id: FlowRecord.ID
@@ -183,6 +211,7 @@ private struct DictationDetail: View {
                     }
                 }
             }
+            if proposal == nil { LeftOutLine(model: model, item: item) }
             if item.hasOriginal, proposal == nil { VersionPicker(model: model, id: id, current: "Polished") }
             if let proposal {
                 ProposalPage(model: model, proposal: proposal)
@@ -379,6 +408,7 @@ private struct NoteDetail: View {
         let copied = showsOriginal ? original ?? "" : draft.edited.body
         RecordPage {
             RecordHeader(source: "Note", date: note.updatedAt, model: model, record: .note(note), copy: copied.isEmpty ? nil : { model.actions?.copyText(copied) })
+            if proposal == nil { LeftOutLine(model: model, item: model.openedRecording) }
             if original != nil, proposal == nil { VersionPicker(model: model, id: id, current: "Note") }
             if let proposal {
                 ProposalPage(model: model, proposal: proposal)

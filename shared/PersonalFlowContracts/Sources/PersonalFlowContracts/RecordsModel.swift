@@ -1022,6 +1022,8 @@ public final class RecordsModel {
         case .done(let notice): notice
         case .failed(let reason): reason
         }
+        // The recording has other words now, so Undo changes only the note.
+        if case .done = result { wandEdits[.note(item.id)]?.recording = nil }
         if let said, !isGone {
             report(Outcome(recordID: .dictation(item.id), text: said, isProblem: true))
             if selection != .dictation(item.id) { problem = said }

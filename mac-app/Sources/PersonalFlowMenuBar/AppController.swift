@@ -934,7 +934,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         startPillMeter(isCommand: true)
         updateCommandPill(elapsed: 0)
 
-        let streamer = coordinator.startStreamingSession { [weak self] partial in
+        let streamer = coordinator.startStreamingSession(keepsEveryVoice: true) { [weak self] partial in
             Task { @MainActor in
                 guard let self, self.commandStream?.requestID == requestID else { return }
                 self.pill.updateLiveTranscript(partial)

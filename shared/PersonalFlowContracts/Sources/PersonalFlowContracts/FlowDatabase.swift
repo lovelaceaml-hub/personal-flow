@@ -530,14 +530,18 @@ public final class FlowDatabase: @unchecked Sendable {
 
     /// Saves a dictation that was written again, with its note unless that was edited by hand. Returns whether
     /// the note changed too. A dictation that was deleted meanwhile, or waits for that, stays as it is.
-    func saveRestyled(_ item: HistoryItem, title: (String) -> String) throws -> Bool {
+    /// `replacing` is the dictation from before a new transcription, when there was one. It must still be the same, and a
+    /// note that got other words from the wand keeps them.
+    func saveRestyled(_ item: HistoryItem, replacing old: HistoryItem? = nil, title: (String) -> String) throws -> Bool {
         try transaction {
-            guard let stored = historyItem(id: item.id), stored.deletedAt == nil, stored.rawText == item.rawText,
+            guard let stored = historyItem(id: item.id), stored.deletedAt == nil, stored.rawText == (old ?? item).rawText,
+                  old.map({ $0.deliveredText == stored.deliveredText && $0.toneID == stored.toneID }) ?? true,
                   try !isPendingDeleteLocked(item.id) else { throw CancellationError() }
             var item = item
             item.pinned = stored.pinned // It may have been pinned while the service was writing.
             try upsertHistoryLocked(item, preservingDeletion: true)
-            guard var note = listNotes().first(where: { $0.id == item.id }), note.body == stored.deliveredText else { return false }
+            guard var note = listNotes().first(where: { $0.id == item.id }), note.body == stored.deliveredText,
+                  old == nil || stored.isAsWritten else { return false }
             if note.title == title(stored.deliveredText) { note.title = title(item.deliveredText) } // Not one typed by hand.
             note.body = item.deliveredText
             note.updatedAt = item.updatedAt
