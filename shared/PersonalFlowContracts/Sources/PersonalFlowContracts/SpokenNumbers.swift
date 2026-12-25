@@ -55,6 +55,9 @@ enum SpokenNumbers {
         return out.replacingOccurrences(of: #"(?<![$\w.,:/-])(\d[\d,.]*) (to|or) \$(?=\d)"#, with: "\\$$1 $2 \\$", options: .regularExpression)
     }
 
+    /// The 4 of "July 4th", "4:00" and "4 o'clock".
+    nonisolated(unsafe) static let dated = #/(?:^|[^\w:/.,-])(\d{1,2})(?:(?:st|nd|rd|th)\b|:00(?![\d:]|[ \t]*[ap]\.?m)|[ \t]*o['’]?clock\b)/#.ignoresCase()
+
     /// "4 0 1 7" is 4017 when the other text says so.
     static func joiningDigits(_ text: String, beside other: String) -> String {
         var out = text
@@ -67,7 +70,8 @@ enum SpokenNumbers {
 
     /// Where the numbers stand that the speaker replaced: "at 3, sorry, at 4" takes back 3. After the phrase only small words may
     /// follow, or words of the first try, and both numbers count the same thing, so "5 mg, sorry, for 2 days" takes back nothing.
-    static func takenBack(in text: String, among numbers: [(location: Int, value: String)]) -> Set<Int> {
+    /// "Bake it for 10 minutes, wait 5 minutes" corrects nothing when `candidate` still says "wait".
+    static func takenBack(in text: String, among numbers: [(location: Int, value: String)], by candidate: String) -> Set<Int> {
         let ns = text as NSString, numbers = numbers.sorted { $0.location < $1.location }
         func words(_ range: NSRange) -> [String] {
             ns.substring(with: range).lowercased().split { !($0.isLetter || $0.isNumber || $0 == "'" || $0 == "’") }.map(String.init)
@@ -82,14 +86,14 @@ enum SpokenNumbers {
             return next.count > 3 && next.hasSuffix("s") ? String(next.dropLast()) : next
         }
         var taken: Set<Int> = []
-        for reach in SpokenCorrection.reaches(in: text) {
+        for reach in SpokenCorrection.takenBack(in: text, by: candidate) {
             guard let first = numbers.last(where: { $0.location < reach.cue.location && $0.location >= reach.range.location }),
                   let second = numbers.first(where: { $0.location >= NSMaxRange(reach.cue) }) else { continue }
             let tried = words(NSRange(location: reach.range.location, length: reach.cue.location - reach.range.location))
             let between = words(NSRange(location: NSMaxRange(reach.cue), length: second.location - NSMaxRange(reach.cue)))
             guard between.count <= 8, between.allSatisfy({ linking.contains($0) || tried.contains($0) }),
                   words(NSRange(location: first.location, length: reach.cue.location - first.location)).count <= 8 else { continue }
-            let one = kind(first, before: reach.cue.location), other = kind(second, before: ns.length)
+            let one = kind(first, before: reach.cue.location), other = kind(second, before: min(ns.length, second.location + 200))
             if one == nil || other == nil || one == other { taken.insert(first.location) }
         }
         return taken

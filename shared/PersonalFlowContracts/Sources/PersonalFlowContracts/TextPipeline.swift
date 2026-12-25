@@ -719,8 +719,9 @@ public enum TextPipeline {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "invented_protected_token")
         }
         // "Half past four" is 4:30 when the other text says so.
-        let normalRaw = SpokenNumbers.normalize(SpokenNumbers.joiningDigits(StyleGuard.clock(rawText, beside: outputText), beside: outputText))
-        let normalOutput = SpokenNumbers.normalize(SpokenNumbers.joiningDigits(StyleGuard.clock(outputText, beside: rawText), beside: rawText))
+        let joinedRaw = SpokenNumbers.joiningDigits(StyleGuard.clock(rawText, beside: outputText), beside: outputText)
+        let joinedOutput = SpokenNumbers.joiningDigits(StyleGuard.clock(outputText, beside: rawText), beside: rawText)
+        let normalRaw = SpokenNumbers.normalize(joinedRaw), normalOutput = SpokenNumbers.normalize(joinedOutput)
         let raw = SpokenNumbers.withoutListMarkers(normalRaw, comparedTo: normalOutput)
         let output = SpokenNumbers.withoutListMarkers(normalOutput, comparedTo: normalRaw)
         let corrections = SpokenCorrection.takenBack(in: raw, by: output)
@@ -729,7 +730,7 @@ public enum TextPipeline {
         let rawValues = inOrder(rawNumbers)
         let outputNumbers = locatedTokens(in: output) + SpokenNumbers.spelled(in: output)
         let outputValues = inOrder(outputNumbers)
-        let takenBack = SpokenNumbers.takenBack(in: raw, among: rawNumbers)
+        let takenBack = SpokenNumbers.takenBack(in: raw, among: rawNumbers, by: output)
 
         // Every number the speaker gave in digits must survive.
         // "The twenty third" may become "the 23rd" and back, but nobody has to keep the 2 of "second".
@@ -738,6 +739,16 @@ public enum TextPipeline {
             // A correction may drop a number the speaker took back.
             if takenBack.contains(location) || corrections.contains(where: { $0.isSure && NSLocationInRange(location, $0.range) }) { continue }
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token")
+        }
+        // "4 chairs on July 4th" are two numbers, and the date does not stand in for the chairs.
+        let plain = SpokenNumbers.normalize(joinedRaw.replacing(SpokenNumbers.dated, with: " ")), plainOutput = SpokenNumbers.normalize(joinedOutput.replacing(SpokenNumbers.dated, with: " "))
+        let datedValues = Set(joinedRaw.matches(of: SpokenNumbers.dated).map { String($0.output.1) }), ordinals = StyleGuard.ordinals(in: rawText)
+        for value in Set(locatedTokens(in: plain).map(\.value)) where !rawNumbers.contains(where: { number in
+            number.value == value && (takenBack.contains(number.location) || corrections.contains { NSLocationInRange(number.location, $0.range) })
+        }) {
+            let isLost = datedValues.contains(value) ? outputValues.count { $0 == value } + (StyleGuard.ordinals(in: outputText).contains(value) ? 1 : 0) < 2
+                : ordinals.contains(value) && !(locatedTokens(in: plainOutput) + SpokenNumbers.spelled(in: plainOutput)).contains { $0.value == value }
+            if isLost { return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token") }
         }
         // No amount or number may be added that the speaker did not say. A correction cue never excuses an invented value: "no wait" does not make "$450" said.
         for token in outputValues where !said.contains(token) && !hasUnitOfCorrected(token, among: rawNumbers, in: raw) {
@@ -751,7 +762,10 @@ public enum TextPipeline {
         let moved = Set(outputValues.filter(onceEach).difference(from: rawValues.filter(onceEach)).map { step in
             switch step { case .insert(_, let value, _), .remove(_, let value, _): value }
         })
-        if !moved.allSatisfy({ besideNumber($0, among: rawNumbers, in: raw) == besideNumber($0, among: outputNumbers, in: output) })
+        // Two numbers with the same words beside them may have changed places: "from 3 to 5", "Dana gets 5 boxes and Omar gets 9 boxes".
+        let beside = moved.isEmpty ? [:] : Dictionary(rawValues.map { ($0, besideNumber($0, among: rawNumbers, in: raw)) }, uniquingKeysWith: { first, _ in first })
+        let besideOutput = moved.isEmpty ? [:] : Dictionary(outputValues.map { ($0, besideNumber($0, among: outputNumbers, in: output)) }, uniquingKeysWith: { first, _ in first })
+        if !moved.allSatisfy({ value in besideOutput.count { $0.value == besideOutput[value] } == 1 && beside[value] == besideNumber(value, among: outputNumbers, in: output) && beside.count { $0.value == beside[value] } == 1 })
             || (rawValues != outputValues && !rawValues.allSatisfy(onceEach) && rawValues.sorted() == outputValues.sorted()) {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "reordered_numbers")
         }
@@ -797,8 +811,9 @@ public enum TextPipeline {
                     && !["a", "an", "the", "and", "or", "of", "about", "like", "maybe", "perhaps", "um", "uh", "we", "i", "oh", "is", "are", "it's", "to", "for", "at", "on", "in"].contains(word)
             }
         }
-        let before = ns.substring(to: location).split(omittingEmptySubsequences: false) { ".!?;\n".contains($0) }.last ?? ""
-        let after = ns.substring(from: location).split(omittingEmptySubsequences: false) { ",.!?;\n".contains($0) }.first ?? ""
+        // A few words are enough, so a long dictation is not read again for every number.
+        let before = ns.substring(with: NSRange(location: max(0, location - 150), length: min(150, location))).split(omittingEmptySubsequences: false) { ".!?;\n".contains($0) }.last ?? ""
+        let after = ns.substring(with: NSRange(location: location, length: min(150, ns.length - location))).split(omittingEmptySubsequences: false) { ",.!?;\n".contains($0) }.first ?? ""
         return [content(before).last ?? "", content(after).first ?? ""]
     }
 

@@ -705,7 +705,7 @@ struct CleanupStyleTests {
 
     @Test("A style deleted on the other device: its defaults go to Automatic, and the next dictation says so once")
     func deletedElsewhere() async throws {
-        try await withBench(tidy, replies: []) { bench in
+        try await withBench(tidy, replies: [tidy, tidy]) { bench in
             var mine = ToneProfile(id: "mine", name: "Mine", instructions: "Plain words.", updatedAt: Date(), freedom: .light)
             try bench.db.upsertTone(mine)
             for place in StylePlace.allCases { try bench.db.setDefaultStyle("mine", for: place) }

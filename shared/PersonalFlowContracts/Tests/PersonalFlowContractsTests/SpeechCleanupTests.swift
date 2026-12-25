@@ -25,18 +25,12 @@ struct SpeechCleanupTests {
         ("I don't, I don't think we need the van", "I don't think we need the van."),
         ("No. No. No. Leave it", "No. Leave it."),
         ("I'm not, um, I'm not sure", "I'm not sure."),
-        ("Send it to Omar. No, sorry, to Lena.", "Send it to Lena."),
         ("Let's do Tuesday. Wait, no, Wednesday.", "Let's do Wednesday."),
         ("Let's order soup. Actually, no, let's order tacos.", "Let's order tacos."),
-        ("I can't come on Monday, sorry, I can't come on Tuesday.", "I can't come on Tuesday."),
-        ("We can't meet Tuesday, sorry, we can meet Wednesday.", "We can meet Wednesday."),
-        ("Do not call the hall, I mean, call the hall", "Call the hall."),
         ("Let's meet at 5, sorry, 6 PM.", "Let's meet at 6 PM."),
         ("Order 5 chairs. Sorry. Order 6 chairs.", "Order 6 chairs."),
         ("Meet at 3, wait, at 4.", "Meet at 4."),
         ("It is on December 5th, I mean, December 6th.", "It is on December 6th."),
-        ("The last 30 days, no, sorry, the last 90.", "The last 90 days."),
-        ("It costs ten dollars, no, make it twelve.", "It costs $12."),
         ("Send it to Dana on Monday, sorry, Ann on Friday, I mean, to Omar on Sunday please.", "Send it to Omar on Sunday, please."),
         ("We meet at 04:00 PM.", "We meet at 4 PM."), ("We meet at 4:00.", "We meet at 4."), ("We meet at 4 o'clock.", "We meet at 4:00."),
         ("It is due July 3rd.", "It is due July 3."), ("It is due on the twenty third.", "It is due on the 23rd."), ("It is on the third floor.", "It is on the 3rd floor."),
@@ -191,6 +185,80 @@ struct SpeechCleanupTests {
         #expect(!accepts("Bring 40 chairs. Lock the gate. Feed the cat. Meet at 3. No. Wait. At 4.", "Bring chairs. Lock the gate. Feed the cat. Meet at 4."))
         #expect(accepts("The hall costs $300. That is with tax. No. Wait. It costs $350.", "The hall costs $350, with tax."))
     }
+
+    @Test("A mistake of the service is not taken for a correction", arguments: [
+        // Numbers that changed places.
+        ("Dana gets 5 boxes and Omar gets 9 boxes.", "Dana gets 9 boxes and Omar gets 5 boxes."),
+        ("On Monday we meet at 3, and on Tuesday we meet at 5.", "On Monday we meet at 5, and on Tuesday we meet at 3."),
+        ("Rent goes from $900 to $950 in March.", "Rent goes from $950 to $900 in March."), ("Move the meeting from 3 to 5 on Friday.", "Move the meeting from 5 to 3 on Friday."),
+        ("Dana works from 9 to 5.", "Dana works from 5 to 9."), ("The price went from 40 to 60 dollars last week.", "The price went from 60 to 40 dollars last week."),
+        // Only the day or the name was corrected, and "not" stays.
+        ("Dana is not coming on Friday, sorry, Saturday.", "Dana is coming on Saturday."), ("Don't send the invoice to Dana, sorry, Omar.", "Send the invoice to Omar."),
+        ("We can't meet Dana on Monday, I mean Tuesday.", "We can meet Dana on Tuesday."), ("Please don't pay Dana, sorry, Omar, more than $50.", "Please pay Omar more than $50."),
+        ("We never got the keys from Omar, sorry.", "We got the keys."), ("Do not park at the gate. Meet at 4. No. Wait. At 5.", "Park at the gate. Meet at 5."),
+        ("Do not call the hall on Monday, no wait, Tuesday.", "Call the hall on Tuesday."), ("I might not need the van on Friday, actually Saturday.", "I need the van on Saturday."),
+        // Here "wait" is something to do.
+        ("Boil it for 10 minutes, wait 5 minutes, then serve.", "Boil it, wait 5 minutes, then serve."), ("Heat the oven to 200, wait 10 minutes, then bake.", "Heat the oven, wait 10 minutes, then bake."),
+        // A date or a floor does not stand in for an amount.
+        ("Bring 4 chairs on July 4th, please.", "Bring chairs on July 4th, please."), ("Order 6 boxes before 6:00 today.", "Order boxes before 6:00 today."),
+        ("Bring 4 chairs to the fourth floor.", "Bring chairs to the fourth floor."), ("I will not. Not today.", "I will. Not today."),
+        ("Dana gets 5 boxes and Omar gets, you know, 9 boxes.", "Dana gets 9 boxes and Omar gets 5 boxes."),
+        // The speaker ended on "don't".
+        ("Call the hall, sorry, don't call the hall.", "Call the hall."), ("Lock the back door, actually no, don't lock the back door.", "Lock the back door."),
+        ("Ruben is coming on Friday, sorry, not coming on Friday.", "Ruben is coming on Friday."), ("Order the paint. Scratch that. Don't order the paint.", "Order the paint."),
+        // This is not the month.
+        ("This may be the wrong key.", "This is the wrong key."), ("This is the right road.", "This may be the right road."), ("I think this may hurt the plants.", "I think this will hurt the plants."),
+        // An apology or a reason takes nothing back.
+        ("I can't come on Friday, sorry, I have to work.", "I have to work."), ("We can't take the van, sorry, it's still in the shop.", "It's still in the shop."),
+        ("I can't come on Friday, sorry, can you come on Saturday?", "Can you come on Saturday?"),
+        // Neither does a plain "no".
+        ("Yeah we're gonna need 12 chairs, no tables.", "We're going to need 12 chairs and tables."), ("Yeah Lena wants pizza, no onions.", "Lena wants pizza and onions."),
+        ("Yeah the room is ready. No smoking inside. We open at 5.", "The room is ready. Smoking inside. We open at 5."),
+        ("Alright, no class on Friday.", "Class on Friday."), ("Hey everyone, no meeting today, see you on Monday.", "Meeting today, see you on Monday."),
+        ("Yeah, no rain on Saturday.", "Rain on Saturday."), ("Lena's place is kinda small, no pets allowed.", "Lena's place is small, pets allowed."),
+        ("Dinner's at seven, no gifts.", "Dinner is at 7, gifts."),
+        // What a second reader found, each with "no", "not" or "maybe" lost.
+        ("Okay guys, no phones at the table tonight.", "Phones at the table tonight."), ("Alright, no need to call me back.", "Need to call me back."),
+        ("We need 12 chair, no table.", "We need 12 chairs, table."), ("I wanna order the soup, no cream, and 2 salads.", "I want to order the soup, cream, and 2 salads."),
+        ("He's gonna drive us home, no charge.", "He's going to drive us home and charge."), ("Hey I'm gonna come by tomorrow, no need to cook.", "I'm going to come by tomorrow, need to cook."),
+        ("The class is Wednesdays, no Friday class in July.", "The class is on Wednesday, Friday class in July."), ("Trash goes out Tuesday, no Thursday pickup.", "Trash goes out on Tuesdays, Thursday pickup."),
+        ("The table seats six, no eight year olds please.", "The table seats 6, 8 year olds please."), ("It's ten dollars, no five dollar bills please.", "It's $10, $5 bills please."),
+        ("We need 12 chairs, no 14.", "We need chairs, 14."), ("I don't have the keys, sorry, I left them with Omar.", "I left them with Omar."),
+        ("You don't need to come early, actually, you can come at 7.", "You can come at 7."), ("I don't know if Lena is free, I mean, she works on Friday.", "She works on Friday."),
+        ("Don't wait for me, sorry, I'm running late.", "I'm running late."), ("I can't Friday, sorry, I'm in Reno until Sunday.", "I'm in Reno until Sunday."),
+        ("I didn't call Omar, sorry, I will call him tonight.", "I will call him tonight."), ("We're not open on Sunday, sorry, we open again on Monday at 9.", "We open again on Monday at 9."),
+        ("I don't drink coffee, sorry, I only drink tea.", "I only drink tea."), ("Maybe I'll paint it, I mean, I'll paint the door for sure.", "I'll paint the door for sure."),
+        ("Bring 4 cakes. Lena is coming at 6, wait no, at 7.", "Bring cakes. Lena is coming at 7."), ("Don't call Lena. Call Omar at 5. Oh never mind, I'll call him.", "Call Lena. I'll call Omar."),
+        // Good ones, and refused all the same: only "no wait", "make that" and their like excuse a lost "no" or "not".
+        // The spoken words are pasted then. After "sorry", one mistake would say the opposite.
+        ("Send it to Omar. No, sorry, to Lena.", "Send it to Lena."), ("I can't come on Monday, sorry, I can't come on Tuesday.", "I can't come on Tuesday."),
+        ("We can't meet Tuesday, sorry, we can meet Wednesday.", "We can meet Wednesday."), ("Do not call the hall, I mean, call the hall.", "Call the hall."),
+        ("The last 30 days, no, sorry, the last 90.", "The last 90 days."), ("It costs ten dollars, no, make it twelve.", "It costs $12."),
+        ("Let's meet on Friday, no Saturday.", "Let's meet on Saturday."), ("The rent is 900, no 950.", "The rent is 950."),
+        ("I want the soup, no, the salad.", "I want the salad."), ("We're not meeting at 3, sorry, um, we're meeting at 4.", "We're meeting at 4."),
+        ("I can't come on Friday, sorry, well, I can come on Friday after 6.", "I can come on Friday after 6."), ("Please tell her not to come Tuesday, sorry, not to come Wednesday.", "Please tell her not to come Wednesday."),
+        ("The party is not Tuesday, sorry, it's Wednesday.", "The party is Wednesday."),
+        ("I called at 9am, no one picked up.", "I called at 9 AM and someone picked up."), ("We waited till five. No one showed up.", "We waited until 5. Someone showed up."),
+        ("We invited thirty, no one came.", "We invited 30, and one came."),
+        // A correction says nothing about the sentence before.
+        ("Bring 12 chairs. Dinner is at 6. Uh strike that, 7.", "Bring chairs. Dinner is at 7."),
+        ("Order 12 lamps. The hall is booked on Friday, actually no, Saturday.", "Order lamps. The hall is booked on Saturday."),
+        ("We need 30 plates. Dinner is at 6. Wait, no, 7.", "We need plates. Dinner is at 7."),
+        // One part was replaced, and "not" belongs to the rest.
+        ("The room is not for Lena, sorry, Ruben and his team.", "The room is for Ruben and his team."), ("It is not for Lena, I mean Ruben, the new guy.", "It is for Ruben, the new guy."),
+        ("It might be the pump, I mean the old water filter.", "It is the old water filter."), ("Don't pay Lena, I mean Ruben, before I pay the rent.", "Pay Ruben before I pay the rent."),
+    ])
+    func mistakesOfTheService(_ said: String, _ written: String) { #expect(!accepts(said, written)) }
+
+    @Test("What was really taken back may go", arguments: [
+        ("Dana is not coming on Friday, sorry, Saturday.", "Dana is not coming on Saturday."), ("Bring 4 chairs on July 4th, please.", "Please bring four chairs on July 4."),
+        ("We need 3 people on the third floor.", "We need three people on the 3rd floor."), ("Meet at 4:00, not 4:30.", "Meet at 4, not 4:30."),
+        ("Come on May 3rd with 3 cakes, sorry, 5 cakes.", "Come on May 3rd with 5 cakes."), ("Come on May 3rd, sorry, May 5th, with 3 cakes.", "Come on May 5th with 3 cakes."),
+        ("The 3rd floor needs 3 chairs.", "The third floor needs 3 chairs."),
+        ("Meet at half past 4 on the 4th.", "Meet at 4:30 on the 4th."), ("The code is 3 0 1 7 for the third floor.", "The code is 3017 for the third floor."),
+        ("Delete the last page, actually no, not delete, just move it to the end.", "Move the last page to the end."),
+    ])
+    func takenBackForReal(_ said: String, _ written: String) { #expect(accepts(said, written)) }
 
     @Test("A time is written as a person writes it", arguments: [
         ("Meet at 04:30.", "Meet at 4:30."), ("From 09:15 to 10:45, then 04:30 PM.", "From 9:15 to 10:45, then 4:30 PM."),

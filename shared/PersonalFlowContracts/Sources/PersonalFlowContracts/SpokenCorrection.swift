@@ -62,8 +62,12 @@ enum SpokenCorrection {
         func found(_ regex: NSRegularExpression, isSure: Bool) -> [Reach] {
             regex.matches(in: text, range: whole).map { match in
                 // The end right before the phrase closes the sentence that it takes back.
-                let starts = ends.filter { $0 < match.range.location }.suffix(isSure ? 2 : 1)
-                let start = starts.count == (isSure ? 2 : 1) ? starts.first! : 0
+                // "Friday, actually no, Saturday" says nothing about the sentence before.
+                let first = ns.substring(with: match.range).prefix(1).lowercased(), most = isSure && !["a", "w"].contains(first) ? 2 : 1
+                let sigh = most == 2 ? "" : ns.substring(with: NSRange(location: max(0, match.range.location - 3), length: min(3, match.range.location))).lowercased()
+                let place = match.range.location - (["oh ", "uh ", "um "].contains(sigh) ? 3 : 0)
+                let starts = ends.filter { $0 < place }.suffix(most)
+                let start = starts.count == most ? starts.first! : 0
                 return Reach(range: NSRange(location: start, length: NSMaxRange(match.range) - start), cue: match.range, isSure: isSure)
             }
         }
@@ -78,18 +82,56 @@ enum SpokenCorrection {
             guard !phrase.isEmpty, words.count >= phrase.count else { return 0 }
             return (0...(words.count - phrase.count)).count { Array(words[$0..<($0 + phrase.count)]) == phrase }
         }
+        // Once for each phrase and number, however long the dictation is.
+        var isGone: [[String]: Bool] = [:]
+        func isFewer(_ phrase: [String]) -> Bool {
+            if let known = isGone[phrase] { return known }
+            let fewer = count(phrase, in: written) < count(phrase, in: said)
+            isGone[phrase] = fewer
+            return fewer
+        }
         return reaches(in: text).filter { reach in
-            let cue = words(ns.substring(with: reach.cue))
-            guard count(cue, in: written) < count(cue, in: said) else { return false }
+            guard isFewer(words(ns.substring(with: reach.cue))) else { return false }
             guard !reach.isSure else { return true }
             // "Do not call the hall. Actually, I will be late." takes nothing back, and all of its first sentence is still there.
             let tried = words(ns.substring(with: NSRange(location: reach.range.location, length: reach.cue.location - reach.range.location)))
-            let before = tried.filter(saysSomething), after = words(ns.substring(from: NSMaxRange(reach.cue)).prefix(300).description)
+            let before = tried.filter(saysSomething), after = words(ns.substring(with: NSRange(location: NSMaxRange(reach.cue), length: min(300, ns.length - NSMaxRange(reach.cue)))))
             return before.contains { !left.contains($0) } || Set(before).intersection(after).count >= 2
                 // "The last 30 days, no, sorry, the last 90"
-                || tried.contains { isNumber($0) && !left.contains($0) } && after.contains(where: isNumber)
+                || tried.contains { isNumber($0) && isFewer([$0]) } && after.contains(where: isNumber)
         }
     }
+
+    /// Which of the words that `regex` finds ("not", "maybe") a correction excuses. Only a sure phrase does: after "sorry" and the others
+    /// a lost "not" says the opposite too easily. The phrase brings its own "no". Any other one may go only with what it belongs to, or
+    /// when that is said again. In "Dana is not coming on Friday, no wait, Saturday" only the day was taken back.
+    static func excused(_ regex: NSRegularExpression, in text: String, by candidate: String) -> [String] {
+        let ns = text as NSString, left = Set(words(candidate)), corrections = takenBack(in: text, by: candidate).filter(\.isSure)
+        return regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).filter { match in
+            corrections.contains { reach in
+                if NSIntersectionRange(match.range, reach.cue).length > 0 { return true }
+                // "And delete the paragraph, actually no, not delete, just move it"
+                let gap = match.range.location - NSMaxRange(reach.cue)
+                if (0...3).contains(gap), !ns.substring(with: NSRange(location: NSMaxRange(reach.cue), length: gap)).contains(where: \.isLetter),
+                   let denied = words(ns.substring(with: NSRange(location: NSMaxRange(match.range), length: min(60, ns.length - NSMaxRange(match.range))))).first, saysSomething(denied) {
+                    // "Call the hall, sorry, don't call the hall" ends on "don't".
+                    return !left.contains(denied) && words(ns.substring(with: reach.range)).contains(denied)
+                }
+                guard NSLocationInRange(match.range.location, reach.range) else { return false }
+                let from = NSMaxRange(match.range)
+                guard let next = words(ns.substring(with: NSRange(location: from, length: max(0, reach.cue.location - from)))).first(where: { !linking.contains($0) }) else { return true }
+                let rest = ns.substring(with: NSRange(location: NSMaxRange(reach.cue), length: min(300, ns.length - NSMaxRange(reach.cue))))
+                    .replacingOccurrences(of: #"(?i)^\W*(?:(?:um+|uh+|er|well|like|you know)\b\W*)*"#, with: "", options: .regularExpression)
+                if words(String(rest.prefix { !",;.!?\n".contains($0) })).prefix(5).contains(next) { return true }
+                if left.contains(next) { return false }
+                let after = words(String(rest.prefix { !".!?\n".contains($0) }))
+                return !(isDay(next) && after.contains(where: isDay) || isNumber(next) && after.contains(where: isNumber))
+            }
+        }.map { ns.substring(with: $0.range) }
+    }
+
+    private static let linking: Set = ["to", "the", "a", "an", "be", "been", "have", "at", "on", "in", "for", "of", "by", "that", "it", "um", "uh", "like", "really", "even", "i", "we", "you", "they", "he", "she", "is", "are"]
+    private static func isDay(_ word: String) -> Bool { word == "may" || StyleGuard.isDay(word) }
 
     private static func words(_ text: String) -> [String] {
         text.lowercased().replacingOccurrences(of: "’", with: "'").split { !($0.isLetter || $0.isNumber || $0 == "'") }.map(String.init)
