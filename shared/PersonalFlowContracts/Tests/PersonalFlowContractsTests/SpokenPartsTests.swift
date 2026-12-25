@@ -101,8 +101,6 @@ import Testing
         ("It is 30 dollars or euros.", "It is 30 euros.", "It is 30 dollars or euros."),
         ("It's thirty dollars. I mean euros. Call Lena.", "It's 30 euros. Call Lena.", "It's thirty dollars. I mean euros. Call Lena."),
         ("it's five below outside", "It's -5 outside.", "It's five below outside."),
-        ("the budget is fifty for flowers uh sixty for food and like seventy for the hall", "Budget:\n- $50 for flowers\n- $60 for food\n- $70 for the hall",
-         "Budget:\n- Fifty for flowers\n- Sixty for food\n- Seventy for the hall"),
         // With another word changed beside it, the whole sentence goes back.
         ("the hall costs 30 dollars a month", "The hall costs 30 euros a year.", "The hall costs 30 dollars a month."),
         ("take it before five", "Take it after 5 pm.", "Take it before five."),
@@ -114,7 +112,6 @@ import Testing
         // Moved, so it may not stand there twice.
         ("it costs thirty if you want we can go", "It costs $30. We can go if you want.", "It costs thirty. We can go if you want."),
         ("drinks 40 euros and music fifty", "Drinks: $40\nMusic: $50", "Drinks: 40 euros\nMusic: fifty"),
-        ("I owe Ann one fifty a month, and the hall costs forty five", "- Ann: $150\n- Hall: $45", "- Ann: one fifty a month\n- Hall: forty five"),
         ("is that like 15 dollars", "Is it $50?", "Is that like 15 dollars?"),
         // Its words stand in a longer sentence too, and it says something else.
         ("The hall is free. Bring 15 chairs. The hall is free if Lena pays.", "Bring 50 chairs. The hall is free if Lena pays.",

@@ -3,7 +3,7 @@ import Foundation
 /// Puts the spoken words back where cleanup changed something it may not change, and keeps the rest of the cleanup.
 extension TextPipeline {
     /// The cleaned text with what is in doubt as it was spoken, or nil when nothing could be put back. A number goes back with
-    /// the words that cleanup left out behind it when both sides are ways to write the same one and nothing else was changed there.
+    /// the words that cleanup left out behind it when both sides are ways to write the same one and cleanup wrote nothing else there.
     /// Otherwise the whole spoken sentence goes back, with everything that was left out around it, because "ten, no, let's say twelve"
     /// may not become "ten". The caller checks the result again.
     static func keepingSpokenParts(source: String, written: String, vocab: [VocabEntry] = []) -> String? {
@@ -39,7 +39,7 @@ extension TextPipeline {
             }
         }
         /// The number with what cleanup left out behind it, so that "30 euros" for "$30" keeps its unit. Not what is said again right behind it,
-        /// as in "five hundred for the, for the hall", or stands elsewhere now. Nil when that goes on in a sentence of its own, as in "Fifty. I mean euros."
+        /// as in "five hundred for the, for the hall", or when a word of it stands elsewhere now. Nil when that goes on in a sentence of its own, as in "Fifty. I mean euros."
         func phrase(_ number: ArraySlice<Word>, _ wrote: ArraySlice<Word>, in gap: (said: Range<Int>, cleaned: Range<Int>)) -> String? {
             var part = said[number.startIndex..<gap.said.upperBound]
             // "Fifty and" at the end of a sentence or line, or before a comma.
@@ -62,8 +62,8 @@ extension TextPipeline {
                 || swapsPeople(said[gap.said], cleaned[gap.cleaned]) || losesPerson(said, gap) || isIn(gap, meaning.filter { !SpokenNumbers.isPart($0) })
             guard isDoubt || now.contains(where: invented.contains) || here.contains(where: lost.contains) || isIn(gap, meaning) || isMoved && here != now else { continue }
             let number = numberPart(of: said[gap.said]), wrote = numberPart(of: cleaned[gap.cleaned])
-            // Only when cleanup wrote nothing else there but a list marker. "30 euros" for "30 dollars" would become "30 dollars euros".
-            if !isDoubt, !isMoved, wrote.count == gap.cleaned.count(where: inSentences.contains),
+            // Only when cleanup wrote nothing else there. "30 euros" for "30 dollars" would become "30 dollars euros".
+            if !isDoubt, !isMoved, wrote.count == gap.cleaned.count,
                let digits = digits(wrote.map(\.key)), digits == Self.digits(number.map(\.key)), let phrase = phrase(number, wrote, in: gap) {
                 numbers.append((wrote.startIndex..<wrote.endIndex, phrase))
             } else {
