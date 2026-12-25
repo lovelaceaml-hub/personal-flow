@@ -65,7 +65,7 @@ struct PhoneFeedbackTests {
         await sounds.beforeStart()
         events.append("microphone")
         await other.value
-        sounds.afterStop()
+        sounds.afterStop(asked: true, kept: true)
         return events
     }
 
@@ -79,5 +79,21 @@ struct PhoneFeedbackTests {
     @MainActor @Test("On, the sound has ended before the microphone opens, and the other comes after it closed")
     func onWaits() async throws {
         #expect(try await start(isOn: true) == ["start", "wait", "other work", "microphone", "stop"])
+    }
+
+    @MainActor @Test("The stop sound needs both: the person stopped it, and it is kept")
+    func stopRule() throws {
+        var played = 0
+        let sounds = InteractionSounds(play: { _ in played += 1 }, wait: {})
+        try withBoth { app, _, _ in
+            try app.setInteractionSounds(true)
+            sounds.load(from: app)
+        }
+        sounds.afterStop(asked: false, kept: true) // A call, or the limit.
+        sounds.afterStop(asked: true, kept: false) // Nothing was said, or it could not be saved.
+        sounds.afterStop(asked: false, kept: false)
+        #expect(played == 0)
+        sounds.afterStop(asked: true, kept: true)
+        #expect(played == 1)
     }
 }

@@ -52,6 +52,7 @@ public final class InteractionSounds {
         await wait()
     }
 
-    /// After the microphone is closed.
-    public func afterStop() { if isOn { play(.stop) } }
+    /// After the microphone is closed. Only when the person stopped it and it is kept: a call, the time limit,
+    /// Cancel and a recording without speech stay silent.
+    public func afterStop(asked: Bool, kept: Bool) { if isOn, asked, kept { play(.stop) } }
 }
