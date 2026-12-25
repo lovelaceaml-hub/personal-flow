@@ -72,6 +72,21 @@ struct LateHostTests {
         for text in ["", "a", "ab"] { #expect(host.expected(at: field(text), edits: 3, now: 10.5).before == text) }
     }
 
+    @Test("Older text that comes back is never a reason to delete, also after the app has shown newer text")
+    func olderTextAgain() {
+        var host = typing("So if").host
+        host.saw(field("So if"), now: 10.4)
+        #expect(!host.isBehind(at: field("So if"), edits: 5, now: 10.45))
+        host.saw(field("So i"), now: 10.45)
+        #expect(host.isBehind(at: field("So i"), edits: 5, now: 10.5))
+        // Also when the next letter was typed after the text that came back.
+        host.moved(from: field("So i"), to: field("So i "), start: 5, edits: 6, now: 10.5)
+        #expect(host.isBehind(at: field("So i"), edits: 6, now: 10.55))
+        #expect(!host.isBehind(at: field("So i "), edits: 6, now: 10.55))
+        // "So i" was left at 10.5 for the last time.
+        #expect(!host.isBehind(at: field("So i"), edits: 6, now: 11.6))
+    }
+
     @Test("After Backspace and the same letter again, the app may still show the text from before both")
     func sameLetterAgain() {
         var host = LateHost()
@@ -85,7 +100,7 @@ struct LateHostTests {
         host.moved(from: field("So if"), to: field("So i"), start: 0, edits: 1, now: 10)
         host.moved(from: field("So i"), to: field("So if"), start: 1, edits: 2, now: 10.5)
         host.saw(field("So if"), now: 11.2)
-        #expect(!host.isBehind(at: field("So i"), edits: 2, now: 11.2))
+        #expect(host.expected(at: field("So i"), edits: 2, now: 11.2).before == "So i")
     }
 
     @Test("A text the field had twice counts as the older of the two, and an unknown text says nothing")
@@ -96,9 +111,9 @@ struct LateHostTests {
             edits += 1
         }
         host.saw(field("x"), now: 10.1)
-        #expect(host.isBehind(at: field("xy"), edits: 3, now: 10.2))
+        #expect(host.expected(at: field("xy"), edits: 3, now: 10.2).before == "xz")
         host.saw(field("other"), now: 10.3)
-        #expect(host.isBehind(at: field("xy"), edits: 3, now: 10.4))
+        #expect(host.expected(at: field("xy"), edits: 3, now: 10.4).before == "xz")
     }
 
     @Test("Nothing is deleted while the app is behind, or after a letter was deleted that it did not show")

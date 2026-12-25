@@ -1105,6 +1105,33 @@ public enum KeyboardSelfTest {
             return ["So hi  ", "So hi. "].contains(target.field.text)
         }
         hostChanged()
+        // Reports can cross: the app shows the f, then the text before it again. The i is not a lone I.
+        checks["olderTextAgain"] = await reaching("Space while the app shows older text again") {
+            await freshField()
+            target.showsOlderTextAfter = .milliseconds(120)
+            defer { target.showsOlderTextAfter = nil }
+            await typeSlowly("So if", every: 90)
+            guard await shows("So i") else { return nil }
+            input.testAction = .typeSpace
+            try? await Task.sleep(for: .milliseconds(300))
+            guard target.field.text == "So if " else { return false }
+            return target.typedOverOlderText ? true : nil
+        }
+        // A word may stay as typed in such an app, but no letter may be lost.
+        var lettersKept = true
+        for pause in [60, 90, 150] {
+            await freshField()
+            target.showsOlderTextAfter = .milliseconds(100)
+            await typeSlowly("So if reducndancy ", every: pause)
+            try? await Task.sleep(for: .milliseconds(400))
+            if !["So if reducndancy ", "So if redundancy "].contains(target.field.text) {
+                fputs("Older text again, every \(pause): got [\(target.field.text ?? "")]\n", stderr)
+                lettersKept = false
+            }
+            target.showsOlderTextAfter = nil
+        }
+        checks["olderTextWords"] = lettersKept && target.blindDeletions == 0
+        hostChanged()
         // An app that refuses letters never shows them, so nothing before them may be deleted.
         await freshField()
         target.showsEditsAfter = .milliseconds(60)
@@ -1353,7 +1380,18 @@ public enum KeyboardSelfTest {
                 reports += 1
             }
         }
-        /// Reports from before the last change of this setting are dropped.
+        /// Reports cross in this app: each edit shows at once, and this long after it the text from before it again
+        /// for a moment.
+        var showsOlderTextAfter: Duration? {
+            didSet {
+                shown = nil
+                reports += 1
+            }
+        }
+        /// Whether the app showed older text when the last text was typed.
+        private(set) var typedOverOlderText = false
+        private var textBeforeEdit = (before: "", after: "")
+        /// Reports from before the last change of these settings are dropped.
         private var reports = 0
         private var shown: (before: String, after: String)?
         var textBeforeCursor: String? {
@@ -1366,12 +1404,28 @@ public enum KeyboardSelfTest {
         /// Like a real host, report every edit on a later run loop: the text, then the selection.
         var onHostChange: (() -> Void)?
         var echoes = 2
+        private var text: (before: String, after: String) {
+            let all = field.text as NSString
+            return (all.substring(to: field.selectedRange.location), all.substring(from: NSMaxRange(field.selectedRange)))
+        }
         private func edited() {
             documentRevision += 1
+            if let showsOlderTextAfter {
+                shown = nil
+                let mine = reports, older = textBeforeEdit
+                Task { [weak self] in
+                    for text in [older, nil] {
+                        try? await Task.sleep(for: text == nil ? .milliseconds(60) : showsOlderTextAfter)
+                        guard let self, self.reports == mine else { return }
+                        self.shown = text
+                        self.documentRevision += 1
+                        self.onHostChange?()
+                    }
+                }
+                return
+            }
             if let showsEditsAfter {
-                let all = field.text as NSString
-                let text = (all.substring(to: field.selectedRange.location), all.substring(from: NSMaxRange(field.selectedRange)))
-                let mine = reports
+                let mine = reports, text = text
                 Task { [weak self] in
                     try? await Task.sleep(for: showsEditsAfter)
                     guard let self, self.reports == mine else { return }
@@ -1395,6 +1449,8 @@ public enum KeyboardSelfTest {
         var limit = Int.max
         func insertText(_ text: String) {
             lastInsert = text
+            textBeforeEdit = self.text
+            typedOverOlderText = shown.map { $0.before != textBeforeEdit.before } ?? false
             editCount += 1
             isDeleting = false
             if field.text.count + text.count <= limit { field.insertText(text) }
@@ -1409,6 +1465,7 @@ public enum KeyboardSelfTest {
             }
             isDeleting = true
             editCount += 1
+            textBeforeEdit = text
             field.deleteBackward()
             edited()
         }

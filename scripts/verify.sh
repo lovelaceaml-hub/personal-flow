@@ -270,7 +270,7 @@ flags = ("routeSettings", "routeSetup", "routeHome", "keyboardAppScheme", "appLa
          "wordFormCorrection", "wordFormUndo", "wordFormSafety",
          "combinedCorrection", "combinedBackspace", "initialCorrection",
          "everydayRepairs", "splitUndo", "compoundSafety", "editedToken", "typedCallbacks", "lateHostCorrection", "lateHostTooEarly",
-         "swipeAfterCorrection", "selectionThenCorrection", "ignoredReturn", "returnAndTypedOn", "lateHostReturn", "lateHostUnseenDelete", "lateHostTwoSpaces", "lateHostShortWords",
+         "swipeAfterCorrection", "selectionThenCorrection", "ignoredReturn", "returnAndTypedOn", "lateHostReturn", "lateHostUnseenDelete", "lateHostTwoSpaces", "lateHostShortWords", "olderTextAgain", "olderTextWords",
          "sentAndTypedOn", "lateHostRefusal", "fieldOptOut", "undoCursorSafe",
          "typedSnippet", "snippetLiteralUndo", "pastedSnippetUntouched", "snippetFieldChangeSafe",
          "privateSnippetBlocked", "secureSnippetBlocked", "snippetUndoFieldSafe",
