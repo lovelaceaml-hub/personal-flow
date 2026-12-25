@@ -98,7 +98,6 @@ struct V2EngineTests {
         #expect(stats.words == 120)
         #expect(stats.speechWPM == 160)
         #expect(stats.apps.map { $0.name } == ["Notes"])
-        #expect(stats.streak == 1)
     }
 
 

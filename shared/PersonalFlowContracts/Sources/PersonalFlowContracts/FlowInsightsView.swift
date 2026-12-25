@@ -215,9 +215,6 @@ public struct InsightsDetails: View {
                     if stats.notes > 0 { row("Voice notes", stats.notes.formatted()) }
                     if stats.edits > 0 { row("Rewrites", stats.edits.formatted()) }
                     if let speed = stats.speechWPM { row("Words per minute", speed.formatted()) }
-                    #if os(macOS)
-                    row("Days in a row", stats.streak.formatted())
-                    #endif
                     Stepper("Typing: \(typingWPM) words a minute", value: $typingWPM, in: 20...120, step: 5)
                     Text("Time saved compares speaking with typing the same words.").font(.footnote).foregroundStyle(.secondary)
                 }

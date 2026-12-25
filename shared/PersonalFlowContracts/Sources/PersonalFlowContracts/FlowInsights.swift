@@ -27,7 +27,6 @@ public struct FlowInsights: Sendable {
     public internal(set) var timedWords = 0
     public internal(set) var processingMS = 0
     public internal(set) var timedRequests = 0
-    public internal(set) var streak = 0
     public internal(set) var sources: [FlowInsightGroup] = []
     public internal(set) var apps: [FlowInsightGroup] = []
     public var speechWPM: Int? {
