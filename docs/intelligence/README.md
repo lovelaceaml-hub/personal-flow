@@ -22,6 +22,15 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | G-14 | Does the family phone still use home mode, or can the relay be switched off? | No money. It can be switched on again | Switch it off |
 | G-30 | Which copy of the directive stays? | No money | The projects-index copy, with a short link here |
 
+## On the record page
+
+[RECORD.md](RECORD.md) holds what is not listed here:
+
+- Made, not yet verified: 32, each still waiting for someone to see the real result
+- Lessons: 21
+- Opportunities: 23
+- Verified or closed: 1
+
 ## Systems, privacy, cost and jobs
 
 47 findings, 37 not yet verified or closed. [All findings](FINDINGS.md)
@@ -69,7 +78,7 @@ flowchart LR
 | M-4 | Average cleanup time, main model and first backup | 0.39 s (70) and 0.72 s (29) | History, polish_ms |
 | M-5 | Mac check, December 9 to 23 | 175 runs: 109 passed, 21 failed, 45 cancelled. 1,793 Mac minutes, 562 of them in failed or cancelled jobs | GitHub run and job times, read December 23, 2026. Before the cuts in G-17 |
 | M-6 | Speech and cleanup services, cost a month | About 0.69 USD (estimated) | 200 dictations in 23 days at the prices of December 23, 2026. Cost is not a reason to change a provider at this volume, so choose on speed and correctness. Wrong if a month's invoices pass 2 USD |
-| M-7 | Words on the status page that every session reads first | 2,780 on December 24, 2026, down from 7,056 the same day | Counted with wc -w on docs/intelligence/README.md before and after the render script moved work that is made but not verified, lessons, ideas and finished work to RECORD.md. Every line of the old page is on one of the two pages. Whether sessions now start faster was not measured |
+| M-7 | Words on the status page that every session reads first | 2,812 on December 24, 2026, down from 7,056 the same day | Counted with wc -w on docs/intelligence/README.md before and after the render script moved work that is made but not verified, lessons, ideas and finished work to RECORD.md. RECORD.md has 4,432 words, so both pages together have 7,244, and a session that plans or reviews is asked to read both. Every line of the old page is on one of the two pages. Whether sessions now start faster was not measured |
 
 ## Open defects
 
@@ -117,12 +126,3 @@ flowchart LR
 - **C-9** Professional, Email and AI prompt rewrite on the Mac, and a request about the text may be followed. Anthony answered “Yes, all approved” on December 24, 2026, to this question: “Should the styles follow instructions about the text itself, such as ‘make that shorter’, and may I then switch on Professional, Email and AI prompt on your Mac?” The result of the sixth measurement was known then, so the rule was changed after the run and not before it. By the rule as it was fixed, none of the three passed (W-11). It covers neither the iPhone nor another style. A request to somebody, such as “tell him” or “write her a letter”, is still only written down.
 - **C-13** Cancel in the iPhone keyboard keeps a recording of 3 seconds or more. Anthony said yes on December 24, 2026. It stays 14 days with Retry, as on the Mac and in Quick Notes (D-17), and nothing sends it unasked. A shorter one is deleted.
 - **C-12** The loose check also holds for Automatic. On December 24, 2026 Anthony asked to find the other checks that throw away good cleanups, and the outdated instructions. Their words from the same day, "The check needs to be dramatically loosened" (C-8), were about the rewriting styles. The coordinating session applies them to Automatic too, with the same cleanup on the Mac and the iPhone. Still protected: a changed number, amount, day, name or link, a lost "not", an answer in place of the words, and a text that is cut off.
-
-## On the record page
-
-[RECORD.md](RECORD.md) holds what this page leaves out:
-
-- Made, not yet verified: 32
-- Lessons: 21
-- Opportunities: 23
-- Verified or closed: 1

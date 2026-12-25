@@ -62,7 +62,7 @@ Instructions for every assistant that works on Personal Flow, in every checkout.
 | `ios` | `PersonalFlow.xcodeproj` with the app (`AppCore`), the keyboard (`KeyboardCore`) and the widgets |
 | `family/worker` | Cloudflare relay for the separate family phone. `test-worker.mjs` needs `miniflare` on `NODE_PATH` |
 | `scripts` | Building, signing, checks and generated resources. Each script says at the top what it does |
-| `docs/intelligence` | Status page, register, findings, project map, governance and research |
+| `docs/intelligence` | Status page, record, register, findings, project map, governance and research |
 | `docs/project-app` | Source of Personal Flow Desk. Code and docs only: its data lives in its own private database. Read its [README](docs/project-app/README.md) before changing it |
 
 ## Code rules

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check docs/intelligence/register.jsonl and write the status page and the record from it.
 
-  check   exit 1 if the register is malformed or the status page is out of date
+  check   exit 1 if the register is malformed or a written page is out of date
   render  rewrite README.md (status), RECORD.md and FINDINGS.md in docs/intelligence
   due     list what needs another look (--on YYYY-MM-DD for another day)
 
@@ -157,6 +157,11 @@ def render(items):
         out += ["## Waiting for Anthony", "",
                 *table(["", "Choice", "Cost", "Recommended"],
                        [[i["id"], i["choice"], i["cost"], i["recommend"]] for i in waiting])]
+    kept = {name: len(rows) for name, rows in record_parts(items) if rows}
+    if kept:
+        notes = {"Made, not yet verified": ", each still waiting for someone to see the real result"}
+        out += ["## On the record page", "", "[RECORD.md](RECORD.md) holds what is not listed here:", "",
+                *(f"- {name}: {count}{notes.get(name, '')}" for name, count in kept.items()), ""]
     if findings:
         left = [i for i in findings if i["status"] not in CLOSED]
         out += ["## Systems, privacy, cost and jobs", "",
@@ -188,10 +193,6 @@ def render(items):
         rows = of(kind, *statuses)
         if rows:
             out += [f"## {heading}", "", *(f"- **{i['id']}** {i['title']}. {i[field]}." for i in rows), ""]
-    kept = {name: len(rows) for name, rows in record_parts(items) if rows}
-    if kept:
-        out += ["## On the record page", "", "[RECORD.md](RECORD.md) holds what this page leaves out:", "",
-                *(f"- {name}: {count}" for name, count in kept.items()), ""]
     return page(out)
 
 
@@ -215,7 +216,8 @@ def render_record(items):
     notes = {"Made, not yet verified": "The change is in. Nobody has yet seen the real result it was for."}
     out = ["# Record", "",
            "Written by `python3 scripts/project_intelligence.py render`. Change [register.jsonl](register.jsonl), not this page. "
-           "What is waiting, in work or open is on the [status page](README.md).", ""]
+           "What waits for the owner, is in work or is still to be fixed is on the [status page](README.md). "
+           "The first section here is not finished either: each entry has an owner, a next step and a date.", ""]
     for name, rows in record_parts(items):
         if rows:
             out += [f"## {name}", "", *([notes[name], ""] if name in notes else []), *(lines[name](i) for i in rows), ""]

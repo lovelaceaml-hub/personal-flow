@@ -1,6 +1,6 @@
 # Record
 
-Written by `python3 scripts/project_intelligence.py render`. Change [register.jsonl](register.jsonl), not this page. What is waiting, in work or open is on the [status page](README.md).
+Written by `python3 scripts/project_intelligence.py render`. Change [register.jsonl](register.jsonl), not this page. What waits for the owner, is in work or is still to be fixed is on the [status page](README.md). The first section here is not finished either: each entry has an owner, a next step and a date.
 
 ## Made, not yet verified
 
