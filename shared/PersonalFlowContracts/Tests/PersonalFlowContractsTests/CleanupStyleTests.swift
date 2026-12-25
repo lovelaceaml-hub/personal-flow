@@ -875,6 +875,31 @@ struct CleanupStyleTests {
         }
     }
 
+    @Test("A rewrite waits with its dictation while the person is in another place")
+    @MainActor func rewriteWaitsInItsPlace() async throws {
+        try await withBench(fumbled, replies: [tidy]) { bench in
+            _ = try await bench.dictate("exact", id: "d")
+            try bench.db.upsertNote(QuickNote(id: "n", title: "", body: "Bring the ladder."))
+            let model = model(bench)
+            model.reload()
+            model.enter(.dictations)
+            let item = try #require(model.history.first { $0.id == "d" }), work = try #require(style("work", in: bench.db))
+            model.open(.dictation("d"))
+            let writing = Task { await model.rewrite(.dictation(item), with: work) }
+            await Task.yield()
+            model.enter(.notes)
+            await writing.value
+            // Closing another page there drops nothing.
+            model.open(.note("n"))
+            model.selection = nil
+            #expect(model.proposal(for: .dictation("d"))?.text == tidy)
+            model.enter(.dictations)
+            #expect(model.opened?.id == .dictation("d"))
+            model.useProposal()
+            #expect(model.text(of: item) == tidy)
+        }
+    }
+
     @Test("A dictation that waits for its delete is not sent anywhere")
     @MainActor func leavingDictationIsNotSent() async throws {
         try await withBench(fumbled, replies: [tidy]) { bench in

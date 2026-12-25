@@ -33,6 +33,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | W-1 | Split keyboard for the open iPhone Duo (iPhone 3.4) | In progress | Merged, installed on the iPhone and tried with two thumbs | Anthony types a paragraph with two thumbs on the open Duo |
 | W-11 | Cleanup styles that rewrite for a purpose | In progress | One list of styles on the keyboard, the Mac and iPhone notes, with one small check of every rewrite, and a measured pass rate for every style | Install Mac 2.14 build 29, with Professional, Email and AI prompt switched on. Then change the instructions: a request about the text is followed, a request to somebody is only written down, facts around a request stay, and Precise, Friendly and Short do more. New words for the three released styles go out only after they were measured again, on new dictations from an independent writer. The dictations of the fifth and sixth measurements are known now and cannot release a style. When one of the other four passes, ask Anthony again. If the changed meanings stay over the limit, the second reader comes back (P-7) and no word rules are added. The iPhone comes later, once its screens have been seen |
 | W-13 | Remove the one-time tool that moved the old iPhone to the Duo | In progress | The tool in scripts/duo and the import in the apps are gone, and the transferred records are still there after a cleanup | Merge pull request 76, which is open. The iPhone was checked on December 24, 2026: it holds the receipt and no transfer file waits, so nothing is lost. What protects the transferred records from the 30 day cleanup stays, with its tests (TransferRetentionTests) |
+| W-17 | Four places and a side menu in the iPhone app | In progress | Released, nothing from the five places is lost, and Anthony finds a dictation, a note and a meeting without help | Merge pull request 86 with Notetaker (pull request 88), so one search over everything is never missing. Then pull request 93, the new pages. After the install Anthony dictates into an open note, listens to a page with VoiceOver, and folds the Duo with something half typed |
 | W-4 | Measurement ledger | Planned | Insights can say how often text landed, which provider was slow, and whether the second OpenAI pass helped, each with a count | W-7 is released, so this can start |
 | W-8 | Analyst and strategist inside the app | Planned | Every suggestion shows its count and can be undone | Wait for W-4 |
 | W-9 | Pull requests test the real iPhone screens | Planned | The simulator check runs on changes to ios or shared, and a suite with too few tests fails | Weigh the longer check against the coverage. Mac minutes are free while the repository is public (C-6) |
@@ -43,6 +44,7 @@ flowchart LR
   W1["W-1 Split keyboard for the open iPhone Duo (iPhone 3.4)"]
   W11["W-11 Cleanup styles that rewrite for a purpose"]
   W13["W-13 Remove the one-time tool that moved the old iPhone to the Duo"]
+  W17["W-17 Four places and a side menu in the iPhone app"]
   W4["W-4 Measurement ledger"]
   W8["W-8 Analyst and strategist inside the app"]
   W9["W-9 Pull requests test the real iPhone screens"]
