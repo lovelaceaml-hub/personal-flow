@@ -23,8 +23,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     private(set) var recordedSeconds: Double = 0
     /// How long a keyboard has been recording that no keyboard shows. The recording bar shows it with Stop.
     private(set) var keyboardSeconds: Double?
-    /// Set after Stop, until that recording is saved.
-    @ObservationIgnored private var stoppingKeyboard = false
+    /// The keyboard's recording that was stopped here, until the app has sent it.
+    @ObservationIgnored private var stoppedKeyboardID: String?
     /// What the recording bar says.
     private(set) var messages = RecordingMessages()
 
@@ -535,8 +535,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
             finishRecording(.asked)
             return true
         }
-        guard coordinator.stopContinuousDictation(in: continuous) else { return false }
-        stoppingKeyboard = true
+        guard let stopped = coordinator.stopContinuousDictation(in: continuous) else { return false }
+        if stopped.isOurs { stoppedKeyboardID = stopped.id }
         return true
     }
 
@@ -558,11 +558,12 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
             let live = continuous.current.flatMap { $0.isLive && $0.byKeyboard ? $0 : nil }
             let seconds = live.flatMap { $0.isAway ? $0.seconds.rounded(.down) : nil }
             if seconds != keyboardSeconds { keyboardSeconds = seconds }
-            if let followed, live?.id != followed {
-                reloadHistory()
-                // After Stop no keyboard turns it into words, so the app does.
-                if stoppingKeyboard { Task { await retryOfflinePending() } }
-                stoppingKeyboard = false
+            if let followed, live?.id != followed { reloadHistory() }
+            // After Stop no keyboard turns it into words, so the app does, once it is saved and nothing else is being
+            // sent. Only that one: a keyboard may be sending another right now.
+            if let stopped = stoppedKeyboardID, live?.id != stopped, !retryingOffline, activity == .idle {
+                stoppedKeyboardID = nil
+                Task { await retryOfflinePending(only: stopped) }
             }
             followed = live?.id
             do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
@@ -750,11 +751,11 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         }
     }
 
-    func retryOfflinePending() async {
+    func retryOfflinePending(only id: String? = nil) async {
         guard !retryingOffline, activity == .idle else { return }
         retryingOffline = true
         defer { retryingOffline = false }
-        let failed = coordinator.automaticRetryItems()
+        let failed = coordinator.automaticRetryItems(only: id)
         // One may have been cancelled in the keyboard while the ones before it were sent.
         for item in failed where database.historyItem(id: item.id)?.state == .failedRetryable {
             let isNewNote = noteTargets.note(for: item.id) == nil

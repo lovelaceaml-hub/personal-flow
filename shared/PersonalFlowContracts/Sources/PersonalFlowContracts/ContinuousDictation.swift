@@ -372,12 +372,12 @@ extension DictationCoordinator {
         _ = cancelRecording(requestID: id, audioURL: continuousRecording(id), seconds: seconds, source: .iPhoneKeyboard, styleID: styleID)
     }
 
-    /// Asks a keyboard that records to stop. It is saved in Today and nothing is typed. False when none was recording.
-    public func stopContinuousDictation(in store: ContinuousDictationStore) -> Bool {
+    /// Asks a keyboard that records to stop. It is saved in Today and nothing is typed. Nil when none was recording.
+    /// `isOurs` is false when a keyboard had already asked for the end: then that keyboard sends it.
+    public func stopContinuousDictation(in store: ContinuousDictationStore) -> (id: String, isOurs: Bool)? {
         rescueContinuousDictation(in: store)
-        guard let running = store.current, running.isLive else { return false }
-        _ = store.finish(running.id)
-        return true
+        guard let running = store.current, running.isLive else { return nil }
+        return (running.id, store.finish(running.id))
     }
 
     /// Saves a recording whose recorder was closed or stopped by iOS. `appStarted` is for the app itself: it records

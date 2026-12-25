@@ -966,7 +966,8 @@ public final class DictationCoordinator: Sendable {
 
     /// Failed items worth sending again by themselves: a temporary cause, at most three tries this
     /// launch, and a growing wait between them. Permanent failures wait for a tap on Retry.
-    public func automaticRetryItems(limit: Int = 10, now: Date = Date()) -> [HistoryItem] {
+    /// With `id` only that one, by the same rules.
+    public func automaticRetryItems(only id: String? = nil, limit: Int = 10, now: Date = Date()) -> [HistoryItem] {
         let temporary: Set<String> = [
             "network_unreachable", "provider_unavailable", "rate_limited", "invalid_response",
             "stream_failed", "stream_incomplete", "stream_unavailable", "interrupted", "storage_failed"
@@ -978,7 +979,7 @@ public final class DictationCoordinator: Sendable {
         // That time has no fractions of a second.
         let waitsForSync = lastSync < started.addingTimeInterval(-1) && vault.loadConfig().hasSyncConfig
         let items = database.listRetryableHistory(limit: 50).filter {
-            temporary.contains($0.errorCode ?? "") && !(waitsForSync && $0.updatedAt == FlowDatabase.foundRecordingTime)
+            (id == nil || $0.id == id) && temporary.contains($0.errorCode ?? "") && !(waitsForSync && $0.updatedAt == FlowDatabase.foundRecordingTime)
                 && !(isUnclear && $0.errorMessage == FlowDatabase.interruptedMessage && $0.source == .iPhoneKeyboard && $0.toneID == nil)
         }
         return Array(retryLog.withLock { log in
