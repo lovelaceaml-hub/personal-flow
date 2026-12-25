@@ -99,6 +99,8 @@ struct LateHostTests {
         host.moved(from: field(""), to: field("x"), start: 4, edits: 5, now: 10.3)
         #expect(host.expected(at: field(""), edits: 5, now: 10.4).before == "x")
         #expect(host.isLatest(field("x"), edits: 5, now: 10.4))
+        // The app can still show the text before Return then.
+        #expect(host.isBehind(at: field("ab"), edits: 5, now: 10.4))
     }
 
     @Test("After an edit that was not followed, nothing is expected and no word may wait")

@@ -22,7 +22,8 @@ struct LateHost {
     mutating func moved(from old: KeyboardDocument, to new: KeyboardDocument, start: Int, edits: Int,
                         now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         if latest != nil, start != self.edits { lostTrackAt = now }
-        if start != self.edits || latest?.sameInsertionPoint(as: old) != true { past = [] }
+        // After Return there is no latest text, and the older ones still count.
+        if start != self.edits || latest.map({ $0.sameInsertionPoint(as: old) }) == false { past = [] }
         past.removeAll { $0.until < now }
         past.append((old, now, now + Self.patience))
         latest = new
