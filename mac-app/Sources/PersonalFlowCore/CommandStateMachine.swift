@@ -70,7 +70,6 @@ public enum CommandEvent: Sendable {
     /// become a command hold.
     case pasteLastFired(at: Timestamp)
     case selectionCaptured(requestID: UUID, outcome: SelectionOutcome, at: Timestamp)
-    case savedTransformChosen(requestID: UUID)
     /// Another key went down while the command key was held.
     case triggerUsedInShortcut(at: Timestamp)
     case escPressed(at: Timestamp)
@@ -89,6 +88,15 @@ public enum CommandEvent: Sendable {
 /// key-down; neither machine can be talked into starting while the other is busy.
 public enum FlowGate {
     public static func mayStartDictation(commandBusy: Bool) -> Bool { !commandBusy }
+    /// Why a dictation may not start now, or nil when it may.
+    public static func dictationRefusal(meeting: Bool, microphoneCheck: Bool, commandBusy: Bool) -> String? {
+        if let reason = microphoneInUse(meeting: meeting, microphoneCheck: microphoneCheck) { return reason }
+        return mayStartDictation(commandBusy: commandBusy) ? nil : dictationBusyMessage
+    }
+    public static func microphoneInUse(meeting: Bool, microphoneCheck: Bool) -> String? {
+        if meeting { return "Finish the meeting recording first." }
+        return microphoneCheck ? "Finish the microphone check first." : nil
+    }
     public static func mayStartCommand(dictationBusy: Bool) -> Bool { !dictationBusy }
 
     public static let dictationBusyMessage = "Finish the command first."
@@ -140,10 +148,6 @@ public struct CommandStateMachine: Sendable {
         case .pasteLastFired: return abandonPending()
         case .selectionCaptured(let id, let outcome, let now):
             return selectionCaptured(id, outcome, now)
-        case .savedTransformChosen(let id):
-            guard case .recording(let current, let selection) = state, current == id else { return [] }
-            state = .sending(requestID: id, selection: selection)
-            return [.showPill(.working)]
         case .triggerUsedInShortcut(let now):
             guard let keyDownAt, now - keyDownAt < DictationTiming.shortcutWindow else { return [] }
             switch state {

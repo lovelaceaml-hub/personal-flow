@@ -102,6 +102,12 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
     let insights: InsightsModel
     let isPreview: Bool
     var onBindingsChanged: ((HotkeyBindings) -> Void)?
+    var onChoosingTrigger: ((Bool) -> Void)?
+    var isShortcutFree: ((KeyChord) -> Bool)?
+    /// Hands the presses of the assigned triggers to Settings instead of acting on them. Nil ends it.
+    var onTestingTriggers: ((((String) -> Void)?) -> Void)?
+    /// Another app holds the chosen shortcut.
+    var clickShortcutTaken = false
     var onTogglePause: ((Bool) -> Void)?
     var onRecordQuickNote: (() -> Void)?
     var onSoundCuesChanged: ((Bool) -> Void)?
@@ -123,6 +129,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
         records = RecordsModel(coordinator: coordinator, archive: archive)
         super.init()
         records.actions = self
+        records.cleaner = { text, protected in MacCleanup.clean(text, protected: protected, endsText: true) }
         records.onChange = { [weak self, coordinator] in
             self?.reloadLibrary()
             coordinator.triggerBackgroundSync()
@@ -311,6 +318,24 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
             try? coordinator.database.setSettings(["hotkey_bindings": json])
         }
         onBindingsChanged?(newBindings)
+    }
+
+    /// Why this trigger cannot be used, or nil once it is saved.
+    func setClickTrigger(_ trigger: ClickTrigger?) -> String? {
+        if let trigger {
+            var used: Set<KeyChord> = []
+            if let key = transformShortcut.keyCode {
+                used.insert(KeyChord(keyCode: UInt16(key), modifiers: [.control, .option, .shift]))
+            }
+            if let refusal = TriggerRules.refusal(for: trigger, system: MappedShortcut.usedByMacOS(), app: used) { return refusal }
+            if case .keys(let chord) = trigger, isShortcutFree?(chord) == false {
+                return "Another app already uses \(chord.displayName)."
+            }
+        }
+        var changed = bindings
+        changed.clickToDictate = trigger
+        saveBindings(changed)
+        return nil
     }
 
     func setContextAwareness(_ enabled: Bool) {

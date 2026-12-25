@@ -116,6 +116,27 @@ struct CombinedTapCorrectionTests {
         #expect(choices.isSuperset(of: ["device", "service"]))
     }
 
+    @Test func shortFirstWordIsCorrectedUnderAnAutomaticCapital() {
+        for (source, expected) in [("Hte", "The"), ("Yuo", "You"), ("Jsut", "Just"), ("Waht", "What")] {
+            let known: (String) -> Bool = { TypingLexicon.frequency($0) != nil }
+            let automatic = TapCorrection.ranked(for: source, before: source, after: "",
+                automaticInitial: true, isKnownWord: known)
+            #expect(automatic?.words.first == expected && automatic?.confident == true, "\(source)")
+            // A capital the person typed can be a name.
+            #expect(rank(source)?.confident != true, "\(source)")
+            // So can a word the checker knows with its capital.
+            #expect(TapCorrection.ranked(for: source, before: source, after: "", automaticInitial: true,
+                isKnownWord: { $0 == source || known($0) }) == nil, "\(source)")
+        }
+    }
+
+    @Test func shortFirstWordThatMayBeANameStays() {
+        for source in ["Jhon", "Kye", "Heyy", "Hiit", "Sige"] {
+            #expect(TapCorrection.ranked(for: source, before: source, after: "", automaticInitial: true,
+                isKnownWord: { TypingLexicon.frequency($0) != nil })?.confident != true, "\(source)")
+        }
+    }
+
     @Test func protectsPersonalWordsAndAmbiguousContexts() {
         for word in ["still", "skill", "spill", "SSYILL", "sSyill", "hellox", "hell", "zzzzzz"] {
             #expect(rank(word)?.confident != true)

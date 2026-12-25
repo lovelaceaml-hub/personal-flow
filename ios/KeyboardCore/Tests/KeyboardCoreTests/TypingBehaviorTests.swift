@@ -209,5 +209,14 @@ struct SingleLineFieldTests {
             #expect(field.isSingleLineField)
         }
     }
+
+    /// Clean up ends a message with a period, but not a title, a name or a search.
+    @Test func onlyMessageFieldsAreForSentences() {
+        let field = UITextField()
+        for key in [UIReturnKeyType.default, .send, .done, .next, .continue, .search] {
+            field.returnKeyType = key
+            #expect(field.isForSentences == [.default, .send].contains(key))
+        }
+    }
 }
 #endif

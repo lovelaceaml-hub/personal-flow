@@ -11,8 +11,8 @@ struct KeyboardSettingsPanel: View {
     @Binding var swipeResult: SwipeResult?
     @Binding var calibration: SwipeCalibration
     @Binding var swipeLearning: SwipeLearning
-    let canRewrite: Bool
-    let openRewrite: () -> Void
+    let canFormat: Bool
+    let format: (QuickTextEdit) -> Void
     let close: () -> Void
     let resetInput: () -> Void
 
@@ -68,7 +68,7 @@ struct KeyboardSettingsPanel: View {
             FoldSides(.panel) {
                 HStack(spacing: 0) {
                     globe
-                    Text("Keyboard settings").font(.headline).lineLimit(1).minimumScaleFactor(0.75)
+                    Text("Format and settings").font(.headline).lineLimit(1).minimumScaleFactor(0.75)
                         .accessibilityAddTraits(.isHeader)
                         .padding(.leading, 4)
                     Spacer(minLength: 0)
@@ -161,14 +161,14 @@ struct KeyboardSettingsPanel: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(settingsAccent)
-                    .accessibilityLabel("Back to keyboard settings")
+                    .accessibilityLabel("Back to format and settings")
                 } else if !dynamicTypeSize.isAccessibilitySize {
                     ViewThatFits(in: .horizontal) {
-                        Text("Keyboard settings").fixedSize()
+                        Text("Format and settings").fixedSize()
                         Text("Settings").fixedSize()
                     }
                     .font(.headline)
-                    .accessibilityLabel("Keyboard settings")
+                    .accessibilityLabel("Format and settings")
                     .accessibilityAddTraits(.isHeader)
                     .padding(.leading, 4)
                 }
@@ -187,7 +187,7 @@ struct KeyboardSettingsPanel: View {
                     if let page = settingsPage {
                         pageTitle(page)
                     } else if dynamicTypeSize.isAccessibilitySize {
-                        Text("Keyboard settings")
+                        Text("Format and settings")
                             .font(.headline)
                             .accessibilityAddTraits(.isHeader)
                             .padding(.horizontal, 4)
@@ -209,20 +209,8 @@ struct KeyboardSettingsPanel: View {
     private func settingsContents(for page: SettingsPage?) -> some View {
         switch page {
         case nil:
-            settingsCard {
-                settingsPickerRow("Style", value: dictation.styleName) {
-                    StyleMenuItems(styles: dictation.styles, selected: dictation.defaultStyleID, first: 6, pick: dictation.setDefaultStyle)
-                }
-            }
-            settingsCard {
-                Button {
-                    openRewrite()
-                } label: {
-                    Label("Edit message", systemImage: "text.badge.star")
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                }
-                .disabled(!canRewrite)
-            }
+            formats
+            if arrangement != .standard { keyboardChoice }
             settingsCategories
         case .typing:
             settingsCard {
@@ -320,6 +308,53 @@ struct KeyboardSettingsPanel: View {
                 settingsToggle("Keyboard haptics", isOn: preferences.$keyboardHaptics)
             }
         }
+    }
+
+    /// Changes the message or the selection. Dim while there is no text.
+    private var formats: some View {
+        let isLarge = dynamicTypeSize.isAccessibilitySize
+        return Grid(horizontalSpacing: 0, verticalSpacing: 0) {
+            if isLarge {
+                GridRow { formatButton("Paragraphs", .paragraphs, "text.alignleft"); formatButton("Bullets", .bullets, "list.bullet") }
+                GridRow { formatButton("Numbered", .numbered, "list.number"); formatButton("Checklist", .checklist, "checklist") }
+            } else {
+                GridRow {
+                    formatButton("Paragraphs", .paragraphs, "text.alignleft")
+                    formatButton("Bullets", .bullets, "list.bullet")
+                    formatButton("Numbered", .numbered, "list.number")
+                    formatButton("Checklist", .checklist, "checklist")
+                }
+            }
+        }
+        .background(KeyboardPalette.key(scheme), in: RoundedRectangle(cornerRadius: 13))
+        .disabled(!canFormat)
+        .opacity(canFormat ? 1 : 0.45)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Format text")
+    }
+
+    private func formatButton(_ title: LocalizedStringKey, _ kind: QuickTextEdit, _ icon: String) -> some View {
+        Button { format(kind) } label: {
+            VStack(spacing: 3) {
+                Image(systemName: icon).font(.system(size: 17, weight: .medium)).foregroundStyle(settingsAccent)
+                    .frame(height: 20)
+                Text(title).font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Apple's two keyboards for the open screen.
+    private var keyboardChoice: some View {
+        Picker("Keyboard", selection: preferences.$splitKeyboard) {
+            Text("Full").tag(false)
+            Text("Split").tag(true)
+        }
+        .pickerStyle(.segmented)
+        .frame(minHeight: 44)
     }
 
     @ViewBuilder
@@ -459,6 +494,11 @@ struct KeyboardSettingsPanel: View {
                     }
                 if preferences.privateTyping {
                     Text("Learning, saved words and emoji recents are paused. Dictation still uses your chosen provider.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.bottom, 10)
+                } else {
+                    Text("A rewrite from the wand sends that text to your writing service. You see the result first.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .padding(.bottom, 10)

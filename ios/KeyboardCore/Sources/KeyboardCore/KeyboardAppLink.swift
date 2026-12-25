@@ -74,7 +74,7 @@ struct KeyboardAppLink: View {
         }
         .buttonStyle(LaunchStyle(dictation: dictation))
         .accessibilityLabel("Open App")
-        .accessibilityHint("Opens Personal Flow at Home without changing your draft")
+        .accessibilityHint("Opens Personal Flow at Today without changing your draft")
         .accessibilityIdentifier("keyboard.open.home")
     }
 

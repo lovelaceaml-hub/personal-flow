@@ -40,6 +40,7 @@ extension ErrorCode {
         case "billing": "Last dictation: the speech service needs a payment."
         case "too_large": "Last dictation was too long to transcribe."
         case "no_speech": "Last dictation: no speech was heard."
+        case "audio_quiet": "Last dictation was very quiet. It is saved in Records."
         case "audio_corrupt", "audio_invalid": "Last dictation: the recording could not be read."
         case "microphone_denied": "Allow the microphone to dictate."
         case "accessibility_denied": "Allow Accessibility to use the dictation key."
