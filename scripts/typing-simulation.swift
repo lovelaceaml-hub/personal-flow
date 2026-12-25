@@ -2,6 +2,8 @@ import CoreGraphics
 import Foundation
 #if canImport(AppKit)
 import AppKit
+#elseif canImport(UIKit)
+import UIKit
 #endif
 
 // Types prepared finger positions through this revision's typing engine and prints what it leaves in the
