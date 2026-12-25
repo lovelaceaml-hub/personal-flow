@@ -490,7 +490,7 @@ struct NearVoiceStreamTests {
             #expect(first.rawText == "Pay $80 on Friday.")
             let saved = try #require(coordinator.database.historyItem(id: "n"))
             #expect(saved.leftOutWords == 5 && saved.canRetryWithEveryVoice && !saved.canRetry && !saved.needsAttention)
-            #expect(coordinator.notice(for: first) == "5 words of distant voices left out")
+            #expect(coordinator.notice(for: first) == "5 distant words left out")
 
             let again = try await coordinator.retryFailedItem(id: "n")
             #expect(again.rawText == "Pay $80 on Friday. Welcome back to the show.")
@@ -502,7 +502,7 @@ struct NearVoiceStreamTests {
         }
     }
 
-    @Test("left-out words are said beside a refused style or news that is told once, and never in place of them")
+    @Test("left-out words are said before a refused style, and news that is told once waits")
     func leftOutNotice() async throws {
         try await withCoordinator(on: true) { coordinator, _, _ in
             let database = coordinator.database
@@ -513,10 +513,10 @@ struct NearVoiceStreamTests {
                                                                        styleNotice: notice))
             }
             #expect(said("") == nil && said("+near0") == nil)
-            #expect(said("+near1") == "1 word of a distant voice left out")
+            #expect(said("+near1") == "1 distant word left out")
             let refused = "Kept your words. Professional was not available."
             #expect(said("", refused) == refused)
-            #expect(said("+near5", refused) == refused + "\n5 words of distant voices left out")
+            #expect(said("+near5", refused) == "5 distant words left out\n" + refused)
             // A default style was deleted on the other device.
             var mine = ToneProfile(id: "mine", name: "Mine", instructions: "Plain words.", updatedAt: Date(), freedom: .light)
             try database.upsertTone(mine)
@@ -526,8 +526,9 @@ struct NearVoiceStreamTests {
             var arriving = EncryptedGistSync().exportLocalSnapshot(from: database)
             arriving.tones = [mine]
             try database.importSnapshot(arriving)
-            #expect(said("+near5") == "“Mine” was deleted, so Automatic is used instead.\n5 words of distant voices left out")
-            #expect(said("+near5") == "5 words of distant voices left out", "The news is told once, the words every time")
+            #expect(said("+near5") == "5 distant words left out")
+            #expect(said("") == "“Mine” was deleted, so Automatic is used instead.")
+            #expect(said("") == nil)
         }
     }
 

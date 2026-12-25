@@ -493,16 +493,12 @@ public final class DictationCoordinator: Sendable {
         )
     }
 
-    /// What to say about a finished dictation: that its style was not used, or else news that is told only once. Words
-    /// left out of it are always said too, on a line of their own, because nobody would look for them.
+    /// What to say about a finished dictation: that words were left out of it, which nobody would look for, and that its
+    /// style was not used, each on a line of its own. News that is told only once waits until there is neither.
     /// Call it where the person sees the answer, because the news counts as told from then on.
     public func notice(for result: DictationPipelineResult) -> String? {
-        let lines = [styleNotice(for: result), result.item.leftOutNotice].compactMap(\.self)
-        return lines.isEmpty ? nil : lines.joined(separator: "\n")
-    }
-
-    private func styleNotice(for result: DictationPipelineResult) -> String? {
-        if let notice = result.styleNotice { return notice }
+        let lines = [result.item.leftOutNotice, result.styleNotice].compactMap(\.self)
+        if !lines.isEmpty { return lines.joined(separator: "\n") }
         if let news = database.takeStyleNews() { return news }
         guard result.polished, let style = database.listTones().first(where: { $0.id == result.item.toneID }) else { return nil }
         return database.takeRewriteNews(for: style)
