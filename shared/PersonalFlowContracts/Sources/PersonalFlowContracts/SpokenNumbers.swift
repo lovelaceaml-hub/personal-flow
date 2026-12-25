@@ -113,17 +113,22 @@ enum SpokenNumbers {
         }
         while index < words.count {
             let leadingPoint = words[index] == "point" && continues(index + 1) && (units[words[index + 1]] ?? 10) < 10
-            guard units[words[index]] != nil || tens[words[index]] != nil || leadingPoint else { index += 1; continue }
+            // "A hundred and five" is 105.
+            let isOne = words[index] == "a" && continues(index + 1) && scales[words[index + 1]] != nil
+            guard units[words[index]] != nil || tens[words[index]] != nil || leadingPoint || isOne else { index += 1; continue }
             let start = index
             repeat { index += 1 } while continues(index)
                 && (isNumberWord(words[index]) || ["and", "oh", "point"].contains(words[index]))
             var run = Array(words[start..<index])
+            if isOne { run[0] = "one" }
             while let last = run.last, !isNumberWord(last) { run.removeLast() }
 
             let next = continues(index) && start + run.count == index ? words[index] : ""
             // "Two thirds" and "five k" are not 2 and 5.
             guard !partOfLargerNumber.contains(next) else { continue }
-            guard let value = decimal(of: run) ?? clockTime(of: run) else {
+            // "Ten fifteen minutes" is no time of day.
+            let isAmount = ["minutes", "hours", "days", "weeks", "months", "years", "people", "times"].contains(next)
+            guard let value = decimal(of: run) ?? year(of: run) ?? (isAmount ? nil : clockTime(of: run)) else {
                 // "One two three" and "five five people" are separate numbers.
                 for position in start..<(start + run.count) {
                     let word = words[position]
@@ -163,6 +168,21 @@ enum SpokenNumbers {
         if rest.count == 2, rest[0] == "oh", let minute = units[rest[1]], minute < 10 { return "\(hour):0\(minute)" }
         guard let minute = value(of: rest), (10...59).contains(minute) else { return nil }
         return "\(hour):\(minute)"
+    }
+
+    /// "nineteen eighty four" is 1984 and "twenty oh six" is 2006.
+    private static func year(of words: [String]) -> String? {
+        guard words.count >= 2, let century = value(of: [words[0]]), (15...20).contains(century) else { return nil }
+        let rest = Array(words.dropFirst())
+        if rest.count == 2, rest[0] == "oh", let year = units[rest[1]], year < 10 { return "\(century)0\(year)" }
+        guard let year = value(of: rest), (10...99).contains(year) else { return nil }
+        return "\(century)\(year)"
+    }
+
+    /// The number that these words are as a whole, with "a hundred" and the "oh" of "two oh six".
+    static func whole(_ words: [String]) -> Int? {
+        if words == ["oh"] { return 0 }
+        return value(of: words.first == "a" && words.count > 1 ? ["one"] + words.dropFirst() : words)
     }
 
     /// "five point two five" is 5.25. Nil when the words are not one number.

@@ -14,9 +14,13 @@ import Testing
          "The total for the roof is going to be about 12,400, and they want half of that up front.",
          "The total for the roof is going to be about twelve four hundred, and they want half of that up front."),
         ("it was in nineteen eighty four I think, and we paid one fifty for it", "It was in 1984, I think, and we paid $150 for it.",
-         "It was in nineteen eighty four, I think, and we paid one fifty for it."),
-        ("we got a hundred and five dollars left and the seeds are like forty dollars", "We have $105 left and the seeds are $40.",
-         "We got a hundred and five dollars left and the seeds are $40."),
+         "It was in 1984, I think, and we paid one fifty for it."),
+        // What the speaker took back never returns alone.
+        ("close at four, and um ask everybody for ten dollars each by Friday, or or should it be twelve, let's say twelve, and bring cups",
+         "Close at four. Ask everybody for fifteen dollars each by Friday. Bring cups.",
+         "Close at four. Ask everybody for ten dollars each by Friday, or or should it be twelve, let's say twelve. Bring cups."),
+        ("Lock the door. And then somebody should stand there, and I'm not, I'm not sure, but call Ann", "Lock the door. Somebody should stand there. Call Ann.",
+         "Lock the door. Somebody should stand there, and I'm not, I'm not sure. Call Ann."),
         ("um five hundred for the, for the hall", "Five hundred dollars for the hall.", "Five hundred for the hall."),
         ("take 15 mg twice", "Take 50 mg twice.", "Take 15 mg twice."),
         ("take 5 mg tonight", "Take five mg and fifty mg tonight.", "Take 5 mg tonight."),
@@ -32,7 +36,16 @@ import Testing
         #expect(!refusal(said, expected))
     }
 
+    @Test("The same number in digits is no doubt", arguments: [
+        ("a hundred people came in nineteen eighty four", "100 people came in 1984."), ("we got a hundred and five dollars", "We have $105."),
+        ("give me ten fifteen minutes", "Give me 10 to 15 minutes."), ("see you at ten fifteen", "See you at 10:15."), ("in twenty twenty seven", "In 2027."),
+        ("please ask everybody for ten dollars each by Friday, or should it be twelve, let's say twelve", "Please ask everybody for twelve dollars each by Friday."), ("it's ten dollars, no, make it twelve", "It's $12."),
+        ("we need eggs, two dozen, and flour, and pick up the parcel at number twelve, oh and candles, maybe six", "We need:\n- Eggs, two dozen\n- Flour\n- Candles, maybe six\n\nPick up the parcel at number twelve."),
+    ])
+    func sameNumber(_ said: String, _ written: String) { #expect(!refusal(said, written)) }
+
     @Test func aDoubtSaidTwiceMayBeWrittenOnce() {
+        #expect(TextPipeline.changedDoubts(source: "It wasn't, the light wasn't on, I don't know, maybe it broke", written: "The light wasn't on. Maybe it broke.").isEmpty)
         #expect(TextPipeline.changedDoubts(source: "We can't, we can't get the van, and maybe, maybe Monday", written: "We can't get the van. Maybe Monday.").isEmpty)
         #expect(TextPipeline.changedDoubts(source: "No, we can go", written: "We can go.").isEmpty)
         #expect(TextPipeline.changedDoubts(source: "no that's fine", written: "No, that's fine.").isEmpty)

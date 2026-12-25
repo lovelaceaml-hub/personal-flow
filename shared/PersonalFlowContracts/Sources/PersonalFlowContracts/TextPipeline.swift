@@ -710,7 +710,8 @@ public enum TextPipeline {
         // Digits and number words, in the order they appear, so "three" and "3" are the same value.
         let rawTokens = locatedTokens(in: raw), rawNumbers = rawTokens + SpokenNumbers.spelled(in: raw)
         let rawValues = inOrder(rawNumbers)
-        let outputValues = inOrder(locatedTokens(in: output) + SpokenNumbers.spelled(in: output))
+        let outputNumbers = locatedTokens(in: output) + SpokenNumbers.spelled(in: output)
+        let outputValues = inOrder(outputNumbers)
 
         // Every number the speaker gave in digits must survive.
         let said = Set(rawValues), written = Set(outputValues)
@@ -720,7 +721,7 @@ public enum TextPipeline {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token")
         }
         // No amount or number may be added that the speaker did not say. A correction cue never excuses an invented value: "no wait" does not make "$450" said.
-        for token in outputValues where !said.contains(token) {
+        for token in outputValues where !said.contains(token) && !hasUnitOfCorrected(token, among: rawNumbers, in: raw) {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "invented_protected_token")
         }
         // "5 to Al and 9 to Bo" must not become "9 to Al and 5 to Bo".
@@ -728,8 +729,12 @@ public enum TextPipeline {
             let rawCounts = Dictionary(rawValues.map { ($0, 1) }, uniquingKeysWith: +)
             let outputCounts = Dictionary(outputValues.map { ($0, 1) }, uniquingKeysWith: +)
             let onceEach = { (token: String) in rawCounts[token] == 1 && outputCounts[token] == 1 }
-            if rawValues.filter(onceEach) != outputValues.filter(onceEach)
-                || (rawValues != outputValues && rawValues.sorted() == outputValues.sorted()) {
+            // "Candles, maybe six" may join the list above, where it has the same words beside it.
+            let moved = Set(outputValues.filter(onceEach).difference(from: rawValues.filter(onceEach)).map { step in
+                switch step { case .insert(_, let value, _), .remove(_, let value, _): value }
+            })
+            if !moved.allSatisfy({ besideNumber($0, among: rawNumbers, in: raw) == besideNumber($0, among: outputNumbers, in: output) })
+                || (rawValues != outputValues && !rawValues.allSatisfy(onceEach) && rawValues.sorted() == outputValues.sorted()) {
                 return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "reordered_numbers")
             }
         }
@@ -747,6 +752,33 @@ public enum TextPipeline {
         }
 
         return SemanticGuardResult(safeText: candidate, triggered: false, reason: nil)
+    }
+
+    /// "Ten dollars, no, make it twelve" is $12: a number said in place of another one keeps its unit.
+    private static func hasUnitOfCorrected(_ token: String, among numbers: [(location: Int, value: String)], in text: String) -> Bool {
+        let bare = token.filter { $0.isNumber || ".:-".contains($0) }, unit = token.filter { !($0.isNumber || ".:-".contains($0)) }
+        guard !unit.isEmpty else { return false }
+        let ns = text as NSString, numbers = numbers.sorted { $0.location < $1.location }
+        return zip(numbers, numbers.dropFirst()).contains { first, second in
+            second.value == bare && first.value.filter { !($0.isNumber || ".:-".contains($0)) } == unit
+                && ns.substring(with: NSRange(location: first.location, length: second.location - first.location))
+                    .range(of: #"(?i)\b(?:no|sorry|wait|make it|make that|i mean|i meant|or rather|or should it be|actually|let's say)\b"#, options: .regularExpression) != nil
+        }
+    }
+
+    /// The nearest words that say something before and after a number, within its sentence or line.
+    private static func besideNumber(_ value: String, among numbers: [(location: Int, value: String)], in text: String) -> [String] {
+        guard let location = numbers.first(where: { $0.value == value })?.location else { return [] }
+        let ns = text as NSString
+        func content(_ part: some StringProtocol) -> [String] {
+            part.lowercased().split { !($0.isLetter || $0.isNumber || $0 == "'") }.map(String.init).filter { word in
+                !SpokenNumbers.isPart(word) && !word.contains(where: \.isNumber)
+                    && !["a", "an", "the", "and", "or", "of", "about", "like", "maybe", "perhaps", "um", "uh", "we", "i", "oh", "is", "are", "it's", "to", "for", "at", "on", "in"].contains(word)
+            }
+        }
+        let before = ns.substring(to: location).split(omittingEmptySubsequences: false) { ".!?;\n".contains($0) }.last ?? ""
+        let after = ns.substring(from: location).split(omittingEmptySubsequences: false) { ",.!?;\n".contains($0) }.first ?? ""
+        return [content(before).last ?? "", content(after).first ?? ""]
     }
 
     /// Everything a cleanup result must keep: its layout, then its values and words. A rejected result
