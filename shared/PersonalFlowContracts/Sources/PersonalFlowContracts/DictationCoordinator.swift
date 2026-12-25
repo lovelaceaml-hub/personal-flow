@@ -119,7 +119,7 @@ public final class DictationCoordinator: Sendable {
     }
 
     /// `keepsEveryVoice`: no word is left out, whatever the setting says. For speech whose recording is not
-    /// kept, because a word left out there could not be found again.
+    /// kept or whose words go into an existing note, because a word left out there could not be brought back.
     public func startStreamingSession(
         context: FieldContext? = nil,
         keepsEveryVoice: Bool = false,
@@ -493,9 +493,15 @@ public final class DictationCoordinator: Sendable {
         )
     }
 
-    /// What to say about a finished dictation: that its style was not used, or else news that is told only once.
+    /// What to say about a finished dictation: that its style was not used, or else news that is told only once. Words
+    /// left out of it are always said too, on a line of their own, because nobody would look for them.
     /// Call it where the person sees the answer, because the news counts as told from then on.
     public func notice(for result: DictationPipelineResult) -> String? {
+        let lines = [styleNotice(for: result), result.item.leftOutNotice].compactMap(\.self)
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
+
+    private func styleNotice(for result: DictationPipelineResult) -> String? {
         if let notice = result.styleNotice { return notice }
         if let news = database.takeStyleNews() { return news }
         guard result.polished, let style = database.listTones().first(where: { $0.id == result.item.toneID }) else { return nil }

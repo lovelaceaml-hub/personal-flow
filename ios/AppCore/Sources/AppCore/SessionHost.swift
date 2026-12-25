@@ -368,7 +368,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
 
     private func beginRecording(into note: String?) {
         let requestID = UUID().uuidString.lowercased()
-        let streamer = coordinator.startStreamingSession()
+        // An existing note has no line about left-out words and no way to bring them back.
+        let streamer = coordinator.startStreamingSession(keepsEveryVoice: note != nil)
         do {
             try recorder.start(to: recordingURL(requestID), use: .note) { streamer?.enqueuePCM16_16kHz($0) }
         } catch {

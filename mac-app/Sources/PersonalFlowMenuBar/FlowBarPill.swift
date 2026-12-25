@@ -213,7 +213,7 @@ struct FlowPillView: View {
                     Text(message)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.white)
-                        .lineLimit(2)
+                        .lineLimit(4) // "Copied", why a style was not used, and words left out.
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: 420, alignment: .leading)
                     if let actionTitle {

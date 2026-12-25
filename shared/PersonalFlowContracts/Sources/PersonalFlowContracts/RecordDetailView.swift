@@ -123,9 +123,8 @@ private struct LeftOutLine: View {
     let item: HistoryItem?
 
     var body: some View {
-        if let item, item.canRetryWithEveryVoice {
+        if let item, item.canRetryWithEveryVoice, let count = item.leftOutNotice {
             let isRetrying = model.retryingIDs.contains(item.id)
-            let count = item.leftOutWords == 1 ? "1 word of a distant voice left out" : "\(item.leftOutWords) words of distant voices left out"
             // The new text would stay hidden behind an edit.
             let isEdited = model.isEdited(item)
             let layout = typeSize.isAccessibilitySize
