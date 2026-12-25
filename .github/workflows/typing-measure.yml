@@ -12,26 +12,36 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
   H: spikes/typing-measure
 jobs:
-  engine:
+  compare:
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
-      - name: Measure today's engine and the word lists
+      - name: Measure two revisions the same way
         run: |
+          mkdir -p out
           U=$(xcrun simctl create PF-Engine com.apple.CoreSimulator.SimDeviceType.iPhone-17)
           xcrun simctl boot "$U"; xcrun simctl bootstatus "$U"
-          bash "$H"/engine.sh "$U" out
-          python3 -m venv venv && venv/bin/pip -q install wordfreq==3.1.1
-          swiftc -O -swift-version 5 -target arm64-apple-ios26.0-simulator -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" "$H"/words.swift -o words
-          venv/bin/python "$H"/words.py "$U" | tee out/words.txt
-          cp words-checked.tsv out/
+          for r in release-2.16 apostrophes; do
+            git fetch -q --depth 1 origin claude/$r:refs/remotes/origin/claude/$r
+            for w in tune heldout; do for l in balanced conservative; do
+              echo "== $r $w $l"
+              python3 scripts/typing-simulation.py run --revision origin/claude/$r --simulator "$U" --set $w --level $l | tee out/$r-$w-$l.txt
+            done; done
+          done
+          # The messages Apple's keyboard typed
+          for r in release-2.16 apostrophes; do for w in tune heldout; do
+            echo "== $r $w, first 80, normal"
+            python3 scripts/typing-simulation.py run --revision origin/claude/$r --simulator "$U" --set $w --speed normal --limit 80 | tee out/$r-$w-first80.txt
+          done; done
           xcrun simctl shutdown "$U"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: {name: engine, path: out, retention-days: 5}
+        with: {name: compare, path: out, retention-days: 5}
   apple:
+    needs: [compare, ours]
+    if: always()
     runs-on: xcode-27
     timeout-minutes: 150
     steps:
@@ -41,9 +51,9 @@ jobs:
         run: |
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl create PF-Typing com.apple.CoreSimulator.SimDeviceType.iPhone-17 > "$H"/device.txt
-          python3 scripts/typing-simulation.py taps "$H"/mine.json --speed normal --limit 80
+          python3 scripts/typing-simulation.py taps "$H"/mine.json --set heldout --speed normal --limit 80
           bash "$H"/run-locked.sh "$PWD/$H/mine.json"; code=$?
-          for f in "$H"/out/*/mine.jsonl; do python3 scripts/typing-simulation.py score "$f" --speed normal --limit 80; done
+          for f in "$H"/out/*/mine.jsonl; do python3 scripts/typing-simulation.py score "$f" --set heldout --speed normal --limit 80; done
           exit $code
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
