@@ -56,7 +56,8 @@ extension TextPipeline {
             let words = sentences[run.lowerBound].lowerBound..<sentences[run.upperBound - 1].upperBound
             let start = (0..<words.lowerBound).reversed().lazy.compactMap { partner[$0] }.first.map { $0 + 1 } ?? 0
             let end = (words.upperBound..<cleaned.count).lazy.compactMap { partner[$0] }.first ?? said.count
-            guard start < end, let sentence = asSentence(text(said[start..<end], of: source)) else { return nil }
+            let line = written[..<cleaned[words.lowerBound].range.lowerBound].split(omittingEmptySubsequences: false) { $0 == "\n" }.last ?? ""
+            guard start < end, let sentence = asSentence(text(said[start..<end], of: source), isNumbered: line.contains(/^\s*\d{1,2}[.)]\s*$/)) else { return nil }
             edits.append((cleaned[words.lowerBound].range.lowerBound..<cleaned[words.upperBound - 1].range.upperBound, sentence))
         }
         for number in numbers where !whole.contains(where: { sentences[$0].overlaps(number.cleaned) }) {
@@ -71,13 +72,30 @@ extension TextPipeline {
         return result
     }
 
-    /// Spoken words between cleaned sentences: without "um", with a capital and an end. Nil when they say nothing by themselves.
-    private static func asSentence(_ spoken: String) -> String? {
+    /// Spoken words between cleaned sentences: without "um" and doubled words, with a capital and an end. Nil when they say
+    /// nothing by themselves.
+    private static func asSentence(_ spoken: String, isNumbered: Bool) -> String? {
+        var spoken = saidOnce(spoken.replacingOccurrences(of: #"(?i)\b(?:um+|uh+|erm)\b,?\s*"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"(?i),\s*(?:you know|like),"#, with: "", options: .regularExpression))
+        // The last words of the sentence before and the first of the next one stay with those.
+        func isTorn(_ part: Substring) -> Bool {
+            part.split(separator: " ").count <= 3 && values(String(part)).isEmpty && doubtCounts(String(part)).isEmpty
+        }
+        if let first = spoken.firstMatch(of: /[.!?]\s+/), first.range.upperBound < spoken.endIndex, isTorn(spoken[..<first.range.lowerBound]) {
+            spoken = String(spoken[first.range.upperBound...])
+        }
+        if let last = spoken.matches(of: /[.!?]\s+/).last, last.range.upperBound < spoken.endIndex, isTorn(spoken[last.range.upperBound...]) {
+            spoken = String(spoken[...last.range.lowerBound])
+        }
+        if isNumbered {
+            spoken = spoken.replacingOccurrences(of: #"(?i)^(?:and\s+)?(?:then\s+)?(?:first|second|third|fourth|fifth|sixth)(?:ly)?[,:]\s+"#, with: "", options: .regularExpression)
+        }
         let joining = #"(?:and|so|then|okay|oh|or|but|because)\b"#
-        var text = spoken.replacingOccurrences(of: #"(?i)\b(?:um+|uh+|erm)\b,?\s*"#, with: "", options: .regularExpression)
-            .replacingOccurrences(of: "(?i)^(?:" + joining + #"[,.]?\s*)+"#, with: "", options: .regularExpression)
+        var text = spoken.replacingOccurrences(of: "(?i)^(?:" + joining + #"[,.]?\s*)+"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"(?i)(?:[,\s]+"# + joining + #"[,.]?)+\s*$"#, with: "", options: .regularExpression)
             .trimmingCharacters(in: CharacterSet(charactersIn: ",;:- ").union(.newlines))
+        // "And then the colors, the" belongs to what follows.
+        text = text.replacingOccurrences(of: #"(?i)[,\s]+(?:the|a|an|my|your)$"#, with: "", options: .regularExpression)
         guard !text.isEmpty else { return nil }
         if text.last.map({ !".!?".contains($0) }) ?? false { text += "." }
         return text.prefix(1).uppercased() + text.dropFirst()
@@ -218,6 +236,23 @@ extension TextPipeline {
             counts[word == "cannot" || word.hasSuffix("n't") ? "not" : word, default: 0] += 1
         }
         return counts
+    }
+
+    /// "The the" and "I think, I think" once. Numbers stay, and so do words that people double on purpose.
+    private static func saidOnce(_ text: String) -> String {
+        var text = text, from = text.startIndex
+        let kept: Set = ["had", "that", "very", "really", "no", "never", "bye", "ha", "so"]
+        while let match = text[from...].firstMatch(of: /(?i)\b([\w'’]+(?:\s+[\w'’]+){0,3})[\s,…–—-]+\1(?![\w'’])/) {
+            let words = match.output.1.lowercased().split(separator: " ").map(String.init)
+            if words.contains(where: { $0.contains(where: \.isNumber) || SpokenNumbers.isPart($0) }) || words.count == 1 && kept.contains(words[0]) {
+                from = text.index(after: match.range.lowerBound)
+            } else {
+                let start = text.distance(from: text.startIndex, to: match.range.lowerBound)
+                text.replaceSubrange(match.range, with: String(match.output.1))
+                from = text.index(text.startIndex, offsetBy: start)
+            }
+        }
+        return text
     }
 
     /// "We can't, um, we can't" says it once.

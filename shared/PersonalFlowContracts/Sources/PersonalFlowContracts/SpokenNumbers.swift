@@ -129,7 +129,8 @@ enum SpokenNumbers {
             // "Ten fifteen minutes" is no time of day.
             let isAmount = ["minutes", "hours", "days", "weeks", "months", "years", "people", "times"].contains(next)
             // "Number twelve oh five" is 1205 and "room four fifteen" is 415, never a time.
-            let isLabel = continues(start) && labels.contains(words[start - 1])
+            // Neither is "two fifty grams".
+            let isLabel = continues(start) && labels.contains(words[start - 1]) || unitByName[next] != nil
             guard let value = (isLabel ? label(of: run) : nil) ?? decimal(of: run) ?? year(of: run) ?? (isAmount || isLabel ? nil : clockTime(of: run)) else {
                 // "One two three" and "five five people" are separate numbers.
                 for position in start..<(start + run.count) {

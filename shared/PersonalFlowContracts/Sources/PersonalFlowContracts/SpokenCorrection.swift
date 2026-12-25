@@ -19,6 +19,8 @@ enum SpokenCorrection {
             // "Is it ready? Actually, no." is an answer.
             #"(?<!\? )\bactually"# + pause + #"no\b"# + ends + goesOn,
             #"\b(?:make|scratch|strike)\s+that\b"#,
+            // "The last 30 days, no, sorry, the last 90", but not "No, sorry, I can't."
+            #"(?<=[\p{L}\p{N}][,…–—-] )no[,.…]*\s+(?:sorry|actually)\b"# + goesOn,
             #"\bnever\s?mind\b"#,
         ].joined(separator: "|") + ")"
     }()

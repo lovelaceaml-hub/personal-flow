@@ -18,9 +18,9 @@ import Testing
         // What the speaker took back never returns alone.
         ("close at four, and um ask everybody for ten dollars each by Friday, or or should it be twelve, let's say twelve, and bring cups",
          "Close at four. Ask everybody for fifteen dollars each by Friday. Bring cups.",
-         "Close at four. Ask everybody for ten dollars each by Friday, or or should it be twelve, let's say twelve. Bring cups."),
+         "Close at four. Ask everybody for ten dollars each by Friday, or should it be twelve, let's say twelve. Bring cups."),
         ("Lock the door. And then somebody should stand there, and I'm not, I'm not sure, but call Ann", "Lock the door. Somebody should stand there. Call Ann.",
-         "Lock the door. Somebody should stand there, and I'm not, I'm not sure. Call Ann."),
+         "Lock the door. Somebody should stand there, and I'm not sure. Call Ann."),
         ("um five hundred for the, for the hall", "Five hundred dollars for the hall.", "Five hundred for the hall."),
         ("take 15 mg twice", "Take 50 mg twice.", "Take 15 mg twice."),
         ("take 5 mg tonight", "Take five mg and fifty mg tonight.", "Take 5 mg tonight."),
@@ -36,16 +36,30 @@ import Testing
         #expect(!refusal(said, expected))
     }
 
+    @Test("What goes back is a whole sentence, without the stutter and without the ends of its neighbours", arguments: [
+        ("What I want is, first, a date filter for the last 30 days. Second, the, the file name should have the date in it. And third, um, leave the the column order alone, don't change it, you know, ever.",
+         "What I want is:\n1. A date filter for the last 90 days.\n2. The file name should have the date in it.\n3. Leave the column order alone.",
+         "What I want is:\n1. A date filter for the last 30 days.\n2. The file name should have the date in it.\n3. Leave the column order alone, don't change it ever."),
+        ("so the the recipe is fine but I think um I think Ingrid never used never used the big one, that one is new", "The recipe is fine but I think Ingrid used the big one. That one is new.",
+         "The recipe is fine but I think Ingrid never used the big one. That one is new."),
+    ])
+    func wholeSentences(_ said: String, _ written: String, _ kept: String) {
+        #expect(TextPipeline.keepingSpokenParts(source: said, written: written) == kept, "\(TextPipeline.keepingSpokenParts(source: said, written: written) ?? "nil")")
+    }
+
     @Test("Who thinks, and a house number, stay what they were", arguments: [
         ("don't send it yet, ask me first what I think after you try it", "Don't send it yet. What do you think, after you try it?"),
         ("it writes what I said, what I want is the clean one", "It writes what I said. What you want is the clean one."),
         ("pick it up from the neighbor at number twelve oh five", "Pick it up from the neighbor at number 12:05."),
         ("she is in room four fifteen", "She is in room 4:15."),
+        ("I need 30 chairs. No, sorry, I can't come", "I can't come."),
     ])
     func peopleAndLabels(_ said: String, _ written: String) { #expect(refusal(said, written)) }
 
     @Test("The same number in digits is no doubt", arguments: [
         ("pick it up at number twelve oh five", "Pick it up at number 1205."), ("she is in room two oh six and he is in room two sixty", "She is in room 206 and he is in room 260."),
+        ("the recipe says two fifty grams of flour", "The recipe says 250 grams of flour."),
+        ("the default should be the last 30 days, no, sorry, the last 90 days", "The default should be the last 90 days."),
         ("you know, I mean, I was thinking you could come", "I was thinking you could come."),
         ("a hundred people came in nineteen eighty four", "100 people came in 1984."), ("we got a hundred and five dollars", "We have $105."),
         ("give me ten fifteen minutes", "Give me 10 to 15 minutes."), ("see you at ten fifteen", "See you at 10:15."), ("in twenty twenty seven", "In 2027."),
