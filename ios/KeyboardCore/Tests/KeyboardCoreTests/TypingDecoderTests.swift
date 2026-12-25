@@ -91,4 +91,21 @@ struct TypingDecoderTests {
         #expect(rank("tacotuesdayking", before: "his handle is ")?.confident != true)
         #expect(rank("thankyouverymuch")?.confident == true)
     }
+
+    @Test func savedAndLearnedWordsStayAndAreNeverPutIn() {
+        func rank(_ word: String, _ personal: Set<String>, _ level: CorrectionLevel) -> TapCorrection.Ranking? {
+            TapCorrection.ranked(for: word, before: "ask " + word, after: "", personalWords: personal, level: level,
+                                 isKnownWord: { TypingLexicon.frequency($0) != nil })
+        }
+        for level in CorrectionLevel.allCases {
+            // Saved or learned: it stays as typed, and nothing is offered instead of it.
+            #expect(rank("teh", ["teh"], level) == nil)
+            #expect(rank("wrold", ["wrold"], level) == nil)
+            // A slip that is closest to a saved word is not replaced, by that word or by the next best one.
+            let near = rank("gracr", ["grace"], level)
+            #expect(near?.confident != true && near?.words.contains("grace") != true)
+        }
+        #expect(rank("wrold", [], .balanced)?.words.first == "world")
+        #expect(rank("wrold", ["grace"], .balanced)?.confident == true)
+    }
 }

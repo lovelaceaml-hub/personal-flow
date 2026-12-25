@@ -95,12 +95,15 @@ enum TapCorrection {
         let previous = context.flatMap(previousWord(before: typed.count))
         let taps = TouchModel.taps(letters, evidence: evidence)
         let decoder = TypingDecoder(tree: .shared)
-        let readings = decoder.readings(taps, after: previous, limit: 6).filter { reading in
+        let found = decoder.readings(taps, after: previous, limit: 6).filter { reading in
             // An apostrophe that was typed stays, at most it moves.
             reading.text.lowercased() != source && (!source.contains("'") || onlyApostrophe(reading.text, source))
                 && reading.words.allSatisfy { TypingLexicon.frequency($0) != nil || isKnownWord($0) }
         }
-        guard let best = readings.first else { return nil }
+        // The bar offers a saved name by itself, with its own capitals. Never put it in without asking.
+        func isPersonal(_ text: String) -> Bool { personalWords.contains(TypingLexicon.normalized(text)) }
+        let readings = found.filter { !isPersonal($0.text) }
+        guard let best = readings.first, let likeliest = found.first else { return nil }
         // "Dont" and "alot": the letters are right and only the spelling is not.
         let apostrophe = !source.contains("'") && onlyApostrophe(best.text, source) || WordTree.slips.contains(source)
         let kind: TypingDecoder.Kind = decoder.tree.id(source) != nil ? .listed : WordTree.slips.contains(source) ? .unknown
@@ -117,7 +120,7 @@ enum TapCorrection {
                        kind: kind,
                        onlyApostrophe: apostrophe, chosenCapital: chosen,
                        mayReplace: (!chosen || (apostrophe && (starts || best.text.hasPrefix("I'")))) && !stretched(source, best.text)
-                           && !mayBeName && !handle)
+                           && !mayBeName && !handle && !isPersonal(likeliest.text))
     }
 
     /// The word before the one being typed, or nil at the start of a sentence or after other punctuation.
