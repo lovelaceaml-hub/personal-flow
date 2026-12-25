@@ -64,7 +64,7 @@ enum SpokenCorrection {
                 // The end right before the phrase closes the sentence that it takes back.
                 // "Friday, actually no, Saturday" says nothing about the sentence before.
                 let first = ns.substring(with: match.range).prefix(1).lowercased(), most = isSure && !["a", "w"].contains(first) ? 2 : 1
-                let sigh = ns.substring(with: NSRange(location: max(0, match.range.location - 3), length: min(3, match.range.location))).lowercased()
+                let sigh = most == 2 ? "" : ns.substring(with: NSRange(location: max(0, match.range.location - 3), length: min(3, match.range.location))).lowercased()
                 let place = match.range.location - (["oh ", "uh ", "um "].contains(sigh) ? 3 : 0)
                 let starts = ends.filter { $0 < place }.suffix(most)
                 let start = starts.count == most ? starts.first! : 0
@@ -102,20 +102,14 @@ enum SpokenCorrection {
         }
     }
 
-    /// Which of the words that `regex` finds ("not", "maybe") a correction excuses. The phrase that corrects brings its own "no". Any other
-    /// one may go only with what it belongs to: "I'm not going, sorry, I'm staying", or when that is said again: "do not call the hall,
-    /// I mean, call the hall". In "Dana is not coming on Friday, sorry, Saturday" only the day was taken back.
+    /// Which of the words that `regex` finds ("not", "maybe") a correction excuses. Only a sure phrase does: after "sorry" and the others
+    /// a lost "not" says the opposite too easily. The phrase brings its own "no". Any other one may go only with what it belongs to, or
+    /// when that is said again. In "Dana is not coming on Friday, no wait, Saturday" only the day was taken back.
     static func excused(_ regex: NSRegularExpression, in text: String, by candidate: String) -> [String] {
-        let ns = text as NSString, left = Set(words(candidate)), corrections = takenBack(in: text, by: candidate)
+        let ns = text as NSString, left = Set(words(candidate)), corrections = takenBack(in: text, by: candidate).filter(\.isSure)
         return regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).filter { match in
             corrections.contains { reach in
-                if NSIntersectionRange(match.range, reach.cue).length > 0 {
-                    // "12 chairs, no tables" and "No smoking inside" correct nothing. In "to Omar, no Lena" what stands right before it is gone.
-                    guard !reach.isSure, words(ns.substring(with: reach.cue)) == ["no"],
-                          ns.substring(from: NSMaxRange(reach.cue)).range(of: #"^\s+[\p{L}\p{N}$]"#, options: .regularExpression) != nil else { return true }
-                    let tried = NSRange(location: reach.range.location, length: reach.cue.location - reach.range.location)
-                    return words(ns.substring(with: tried)).suffix(2).contains { (saysSomething($0) || isNumber($0)) && !left.contains($0) }
-                }
+                if NSIntersectionRange(match.range, reach.cue).length > 0 { return true }
                 // "And delete the paragraph, actually no, not delete, just move it"
                 let gap = match.range.location - NSMaxRange(reach.cue)
                 if (0...3).contains(gap), !ns.substring(with: NSRange(location: NSMaxRange(reach.cue), length: gap)).contains(where: \.isLetter),
@@ -124,27 +118,18 @@ enum SpokenCorrection {
                     return !left.contains(denied) && words(ns.substring(with: reach.range)).contains(denied)
                 }
                 guard NSLocationInRange(match.range.location, reach.range) else { return false }
-                let from = NSMaxRange(match.range), rest = ns.substring(with: NSRange(location: NSMaxRange(reach.cue), length: min(300, ns.length - NSMaxRange(reach.cue))))
+                let from = NSMaxRange(match.range)
+                guard let next = words(ns.substring(with: NSRange(location: from, length: max(0, reach.cue.location - from)))).first(where: { !linking.contains($0) }) else { return true }
+                let rest = ns.substring(with: NSRange(location: NSMaxRange(reach.cue), length: min(300, ns.length - NSMaxRange(reach.cue))))
                     .replacingOccurrences(of: #"(?i)^\W*(?:(?:um+|uh+|er|well|like|you know)\b\W*)*"#, with: "", options: .regularExpression)
-                let after = words(String(rest.prefix { !".!?\n".contains($0) })), again = words(String(rest.prefix { !",;.!?\n".contains($0) })).prefix(5)
-                let tried = words(ns.substring(with: NSRange(location: reach.range.location, length: reach.cue.location - reach.range.location)))
-                // In "sorry, I'm staying" the sentence starts again. In "sorry, Ruben and his team" one part of it is replaced.
-                let startsAgain = after.count >= 2 && after.first.map { subjects.contains($0) || saysSomething($0) && tried.contains($0) } == true
-                guard let next = words(ns.substring(with: NSRange(location: from, length: max(0, reach.cue.location - from)))).first(where: { !linking.contains($0) })
-                else { return reach.isSure }
-                // Said again by the same person: "we can't meet Tuesday, sorry, we can meet Wednesday". "Sorry, can you come?" is something else.
-                func bare(_ word: String) -> Substring { word.prefix { $0 != "'" } }
-                let subject = words(ns.substring(with: NSRange(location: reach.range.location, length: match.range.location - reach.range.location)))
-                if again.contains(next), let first = again.first, first == next || reach.isSure || first == ns.substring(with: match.range).lowercased() || subject.contains(where: { bare($0) == bare(first) }) { return true }
+                if words(String(rest.prefix { !",;.!?\n".contains($0) })).prefix(5).contains(next) { return true }
                 if left.contains(next) { return false }
-                let isReplaced = isDay(next) && after.contains(where: isDay) || isNumber(next) && after.contains(where: isNumber)
-                // "I can't come, sorry, I have to work" takes nothing back. "It's not Tuesday, sorry, it's Wednesday" does.
-                return reach.isSure ? startsAgain || !isReplaced : startsAgain && isReplaced
+                let after = words(String(rest.prefix { !".!?\n".contains($0) }))
+                return !(isDay(next) && after.contains(where: isDay) || isNumber(next) && after.contains(where: isNumber))
             }
         }.map { ns.substring(with: $0.range) }
     }
 
-    private static let subjects: Set = ["i", "i'm", "i'll", "i've", "i'd", "we", "we'd", "we're", "we'll", "we've", "you", "you're", "he", "he's", "she", "she's", "it", "it's", "they", "they're", "that's", "there's", "let's"]
     private static let linking: Set = ["to", "the", "a", "an", "be", "been", "have", "at", "on", "in", "for", "of", "by", "that", "it", "um", "uh", "like", "really", "even", "i", "we", "you", "they", "he", "she", "is", "are"]
     private static func isDay(_ word: String) -> Bool { word == "may" || StyleGuard.isDay(word) }
 
