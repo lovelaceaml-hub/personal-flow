@@ -64,7 +64,7 @@ enum SpokenCorrection {
                 // The end right before the phrase closes the sentence that it takes back.
                 // "Friday, actually no, Saturday" says nothing about the sentence before.
                 let first = ns.substring(with: match.range).prefix(1).lowercased(), most = isSure && !["a", "w"].contains(first) ? 2 : 1
-                let sigh = ns.substring(with: NSRange(location: max(0, match.range.location - 3), length: min(3, match.range.location))).lowercased()
+                let sigh = most == 2 ? "" : ns.substring(with: NSRange(location: max(0, match.range.location - 3), length: min(3, match.range.location))).lowercased()
                 let place = match.range.location - (["oh ", "uh ", "um "].contains(sigh) ? 3 : 0)
                 let starts = ends.filter { $0 < place }.suffix(most)
                 let start = starts.count == most ? starts.first! : 0
@@ -95,9 +95,12 @@ enum SpokenCorrection {
             guard !reach.isSure else { return true }
             // "Do not call the hall. Actually, I will be late." takes nothing back, and all of its first sentence is still there.
             let tried = words(ns.substring(with: NSRange(location: reach.range.location, length: reach.cue.location - reach.range.location)))
-            // "12 chairs, no tables" and "No smoking inside" correct nothing. In "to Omar, no Lena" what stands right before it is gone.
-            if words(ns.substring(with: reach.cue)) == ["no"], ns.substring(from: NSMaxRange(reach.cue)).range(of: #"^\s+[\p{L}\p{N}$]"#, options: .regularExpression) != nil,
-               !tried.suffix(2).contains(where: { (saysSomething($0) || isNumber($0)) && !left.contains($0) }) { return false }
+            // "12 chairs, no tables" and "Alright, no class" correct nothing. "Friday, no Saturday" and "900, no 950" do.
+            let next = ns.substring(from: NSMaxRange(reach.cue)).prefix(60)
+            if words(ns.substring(with: reach.cue)) == ["no"], next.range(of: #"^\s+[\p{L}\p{N}$]"#, options: .regularExpression) != nil {
+                guard let old = tried.last, let new = words(String(next)).first else { return false }
+                return !left.contains(old) && (isDay(old) && isDay(new) || isNumber(old) && isNumber(new))
+            }
             let before = tried.filter(saysSomething), after = words(ns.substring(with: NSRange(location: NSMaxRange(reach.cue), length: min(300, ns.length - NSMaxRange(reach.cue)))))
             return before.contains { !left.contains($0) } || Set(before).intersection(after).count >= 2
                 // "The last 30 days, no, sorry, the last 90"
