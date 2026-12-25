@@ -78,16 +78,23 @@ enum SpokenCorrection {
             guard !phrase.isEmpty, words.count >= phrase.count else { return 0 }
             return (0...(words.count - phrase.count)).count { Array(words[$0..<($0 + phrase.count)]) == phrase }
         }
+        // Once for each phrase and number, however long the dictation is.
+        var isGone: [[String]: Bool] = [:]
+        func isFewer(_ phrase: [String]) -> Bool {
+            if let known = isGone[phrase] { return known }
+            let fewer = count(phrase, in: written) < count(phrase, in: said)
+            isGone[phrase] = fewer
+            return fewer
+        }
         return reaches(in: text).filter { reach in
-            let cue = words(ns.substring(with: reach.cue))
-            guard count(cue, in: written) < count(cue, in: said) else { return false }
+            guard isFewer(words(ns.substring(with: reach.cue))) else { return false }
             guard !reach.isSure else { return true }
             // "Do not call the hall. Actually, I will be late." takes nothing back, and all of its first sentence is still there.
             let tried = words(ns.substring(with: NSRange(location: reach.range.location, length: reach.cue.location - reach.range.location)))
-            let before = tried.filter(saysSomething), after = words(ns.substring(from: NSMaxRange(reach.cue)).prefix(300).description)
+            let before = tried.filter(saysSomething), after = words(ns.substring(with: NSRange(location: NSMaxRange(reach.cue), length: min(300, ns.length - NSMaxRange(reach.cue)))))
             return before.contains { !left.contains($0) } || Set(before).intersection(after).count >= 2
                 // "The last 30 days, no, sorry, the last 90"
-                || tried.contains { isNumber($0) && !left.contains($0) } && after.contains(where: isNumber)
+                || tried.contains { isNumber($0) && isFewer([$0]) } && after.contains(where: isNumber)
         }
     }
 
@@ -102,21 +109,28 @@ enum SpokenCorrection {
                 // "And delete the paragraph, actually no, not delete, just move it"
                 let gap = match.range.location - NSMaxRange(reach.cue)
                 if (0...3).contains(gap), !ns.substring(with: NSRange(location: NSMaxRange(reach.cue), length: gap)).contains(where: \.isLetter),
-                   let denied = words(ns.substring(from: NSMaxRange(match.range)).prefix(60).description).first, saysSomething(denied) {
-                    return words(ns.substring(with: reach.range)).contains(denied)
+                   let denied = words(ns.substring(with: NSRange(location: NSMaxRange(match.range), length: min(60, ns.length - NSMaxRange(match.range))))).first, saysSomething(denied) {
+                    // "Call the hall, sorry, don't call the hall" ends on "don't".
+                    return !left.contains(denied) && words(ns.substring(with: reach.range)).contains(denied)
                 }
                 guard NSLocationInRange(match.range.location, reach.range) else { return false }
-                let from = NSMaxRange(match.range), rest = ns.substring(from: NSMaxRange(reach.cue)).drop { !$0.isLetter && !$0.isNumber }
-                let after = words(String(rest.prefix { !".!?\n".contains($0) }))
+                let from = NSMaxRange(match.range), rest = ns.substring(with: NSRange(location: NSMaxRange(reach.cue), length: min(300, ns.length - NSMaxRange(reach.cue))))
+                    .replacingOccurrences(of: #"(?i)^\W*(?:(?:um+|uh+|er|well|like|you know)\b\W*)*"#, with: "", options: .regularExpression)
+                let after = words(String(rest.prefix { !".!?\n".contains($0) })), again = words(String(rest.prefix { !",;.!?\n".contains($0) })).prefix(5)
+                let tried = words(ns.substring(with: NSRange(location: reach.range.location, length: reach.cue.location - reach.range.location)))
+                // In "sorry, I'm staying" the sentence starts again. In "sorry, Ruben and his team" one part of it is replaced.
+                let startsAgain = after.count >= 2 && after.first.map { subjects.contains($0) || saysSomething($0) && tried.contains($0) } == true
                 guard let next = words(ns.substring(with: NSRange(location: from, length: max(0, reach.cue.location - from)))).first(where: { !linking.contains($0) })
-                else { return true }
-                if after.contains(next) { return true }
-                if left.contains(next) || isDay(next) && after.contains(where: isDay) || isNumber(next) && after.contains(where: isNumber) { return false }
-                return reach.isSure || after.count >= 3
+                else { return reach.isSure || startsAgain }
+                if again.contains(next) { return true }
+                if left.contains(next) { return false }
+                let isReplaced = isDay(next) && after.contains(where: isDay) || isNumber(next) && after.contains(where: isNumber)
+                return startsAgain || reach.isSure && !isReplaced
             }
         }.map { ns.substring(with: $0.range) }
     }
 
+    private static let subjects: Set = ["i", "i'm", "i'll", "i've", "i'd", "we", "we'd", "we're", "we'll", "we've", "you", "you're", "he", "he's", "she", "she's", "it", "it's", "they", "they're", "that's", "there's", "let's"]
     private static let linking: Set = ["to", "the", "a", "an", "be", "been", "have", "at", "on", "in", "for", "of", "by", "that", "it", "um", "uh", "like", "really", "even", "i", "we", "you", "they", "he", "she", "is", "are"]
     private static func isDay(_ word: String) -> Bool { word == "may" || StyleGuard.isDay(word) }
 
