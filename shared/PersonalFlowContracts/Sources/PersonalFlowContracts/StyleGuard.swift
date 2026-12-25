@@ -146,13 +146,16 @@ enum StyleGuard {
 
     /// The numbers of "the twenty third" and "third floor".
     static func ordinals(in text: String) -> Set<String> {
-        let small = [("(?<!\\ba )second", "2"), ("third", "3")]
-        return Set((ordinals + small).filter { text.range(of: "(?i)\\b\($0.0)\\b", options: .regularExpression) != nil }.map(\.1))
+        let small = [("(?<!\\ba )second", "2"), ("third", "3")], lower = text.lowercased()
+        // The last word of each is looked for first. Every dictation comes through here, and a long one would wait for 30 full searches.
+        return Set((ordinals + small).filter { lower.contains($0.0.split { !$0.isLetter }.last!) && text.range(of: "(?i)\\b\($0.0)\\b", options: .regularExpression) != nil }.map(\.1))
     }
 
     /// "Twenty to nine" is 8:40 when the other text says so.
     static func clock(_ text: String, beside other: String) -> String {
         var text = text
+        let lower = text.lowercased()
+        guard other.contains(where: \.isNumber), ["half", "past", " to "].contains(where: { lower.contains($0) }) else { return text }
         for (index, word) in ones.enumerated() {
             for (said, minutes) in [("half(?: past)?", 30), ("quarter past", 15), ("twenty[ -]five past", 25), ("twenty past", 20), ("ten past", 10), ("five past", 5),
                                     ("quarter to", -15), ("twenty[ -]five to", -25), ("twenty to", -20), ("ten to", -10), ("five to", -5)] {
