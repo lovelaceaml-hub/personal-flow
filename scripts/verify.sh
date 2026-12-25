@@ -289,8 +289,9 @@ if [ -n "$SIMULATOR" ]; then
       tail -12 "$LOG_DIR/sim-build.log" | cut -c1-300
     fi
   fi
-  # For looking at. A missing picture says nothing about the code, so it never fails the check.
-  if [ -n "${PF_KEYBOARD_PREVIEW_DIR:-}" ]; then
+  # For looking at, so only in a release run: pull requests wait for the same Macs. A missing picture says
+  # nothing about the code, so it never fails the check.
+  if [ "${PF_IOS_CONFIGURATION:-}" = Release ] && [ -n "${PF_KEYBOARD_PREVIEW_DIR:-}" ]; then
     python3 scripts/app-pictures.py "$SIMULATOR" "$PF_KEYBOARD_PREVIEW_DIR" 2>&1 | tail -20 | cut -c1-300 || true
   fi
 fi
