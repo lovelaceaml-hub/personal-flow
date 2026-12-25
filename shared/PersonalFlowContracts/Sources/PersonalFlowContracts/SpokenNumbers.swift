@@ -93,7 +93,7 @@ enum SpokenNumbers {
             let between = words(NSRange(location: NSMaxRange(reach.cue), length: second.location - NSMaxRange(reach.cue)))
             guard between.count <= 8, between.allSatisfy({ linking.contains($0) || tried.contains($0) }),
                   words(NSRange(location: first.location, length: reach.cue.location - first.location)).count <= 8 else { continue }
-            let one = kind(first, before: reach.cue.location), other = kind(second, before: ns.length)
+            let one = kind(first, before: reach.cue.location), other = kind(second, before: min(ns.length, second.location + 200))
             if one == nil || other == nil || one == other { taken.insert(first.location) }
         }
         return taken
