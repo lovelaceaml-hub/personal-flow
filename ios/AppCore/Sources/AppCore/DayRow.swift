@@ -20,6 +20,7 @@ struct DayRow<Menu: View>: View {
     @State private var showsCopied = false
 
     private var item: HistoryItem? { if case .dictation(let item) = record { item } else { nil } }
+    private var isNote: Bool { if case .note = record { true } else { false } }
     /// What a tap copies.
     private var copied: String? { item == nil ? nil : record.copyText }
 
@@ -31,7 +32,7 @@ struct DayRow<Menu: View>: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(record.title)
                         .fontWeight(record.isTitled ? .semibold : .regular)
-                        .lineLimit(record.isTitled && !typeSize.isAccessibilitySize ? 1 : 2)
+                        .lineLimit(isNote && !typeSize.isAccessibilitySize ? 1 : 2)
                     below.font(.footnote).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 }
                 .padding(.vertical, 8)

@@ -147,18 +147,22 @@ struct NotetakerTab: View {
         } else if records.meetingsLoaded, records.meetings.isEmpty {
             Section("Past") { Text("Your meetings appear here after you record them.").foregroundStyle(.secondary) }
         }
-        ForEach(DayGroup.groups(records.meetings, date: \.startedAt)) { day in
-            Section(day.name()) {
-                ForEach(day.items) { meeting in
-                    MeetingRow(meeting: meeting) { records.open(.meeting(meeting.id)) }
-                        .selectedRow(records.selection == .meeting(meeting.id) && arrangement != .single)
-                        .contextMenu { RecordMenu(model: records, record: .meeting(meeting)) { _ in deleting = meeting } }
-                        .swipeActions(edge: .trailing) {
-                            // It asks first, so the row must not slide away as if it were gone.
-                            Button("Delete", systemImage: "trash") { deleting = meeting }.tint(FlowTheme.deleteSwipe)
-                        }
-                }
+        ForEach(RecordList.byDay(records.meetings.map(FlowRecord.meeting))) { day in
+            Section(day.title) {
+                ForEach(day.records) { row($0, arrangement) }
             }
+        }
+    }
+
+    private func row(_ record: FlowRecord, _ arrangement: PaneArrangement) -> some View {
+        let delete = { if case .meeting(let meeting) = record { deleting = meeting } }
+        return DayRow(record: record, showsDay: false, isRetrying: false, open: { records.open(record.id) }, copy: { _ in }, retry: { _ in }) {
+            RecordMenu(model: records, record: record) { _ in delete() }
+        }
+        .selectedRow(records.selection == record.id && arrangement != .single)
+        .swipeActions(edge: .trailing) {
+            // It asks first, so the row must not slide away as if it were gone.
+            Button("Delete", systemImage: "trash", action: delete).tint(FlowTheme.deleteSwipe)
         }
     }
 
@@ -197,24 +201,6 @@ private struct EventRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityHint("Records a meeting with this title")
-    }
-}
-
-private struct MeetingRow: View {
-    let meeting: MeetingListing
-    let open: () -> Void
-
-    var body: some View {
-        Button(action: open) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(meeting.title).fontWeight(.medium).lineLimit(2)
-                Text("\(meeting.startedAt.formatted(date: .omitted, time: .shortened)) · \(meeting.detail)")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, minHeight: FlowTheme.target, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 }
 
