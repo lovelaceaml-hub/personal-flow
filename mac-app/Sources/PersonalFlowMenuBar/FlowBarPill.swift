@@ -19,7 +19,7 @@ final class FlowPillModel {
     var styles: [ToneProfile] = []
     var styleID = ToneProfile.automaticID
     var defaultStyleID = ToneProfile.automaticID
-    /// Set while Automatic is tuned to an app: the app, and the style that would go further there.
+    /// Set while Automatic is used in an app of a known kind: the app, and the style that would go further there.
     struct Tuned { let app, style: String }
     var tuned: Tuned?
     var liveTranscript: String = ""
@@ -215,7 +215,7 @@ struct FlowPillView: View {
     private func styleMenu(_ name: String) -> some View {
         Menu {
             if let tuned = model.tuned {
-                Section("Automatic is tuned for \(tuned.app)") {
+                Section("Automatic only cleans up") {
                     Button("Always use \(tuned.style) in \(tuned.app)") { model.onUseSuited?() }
                 }
             }

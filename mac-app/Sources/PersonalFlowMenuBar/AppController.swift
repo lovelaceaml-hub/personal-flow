@@ -1423,14 +1423,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             let current = mapping.map(database.styleID(of:))
             let inApp = submenu(current, none: ("Use the Default", .appDefault(own)), choice: choice)
-            // Automatic does not do what the suited style does, so say that it is tuned and offer the style.
+            // Automatic does not do what the suited style does, so say so and offer the style.
             if let kind = database.resolveTone(forBundleID: bundleID, overrideToneID: nil)?.tuning,
                let suited = database.listTones().first(where: { $0.id == kind }) {
                 let offer = NSMenuItem(title: "Always Use \(suited.name) in \(name)", action: #selector(chooseStyle(_:)), keyEquivalent: "")
                 offer.target = self
                 offer.representedObject = choice(kind)
                 offer.toolTip = suited.summary
-                inApp.insertItem(NSMenuItem.sectionHeader(title: "Automatic is tuned for \(name)"), at: 0)
+                inApp.insertItem(NSMenuItem.sectionHeader(title: "Automatic Only Cleans Up"), at: 0)
                 inApp.insertItem(offer, at: 1)
                 inApp.insertItem(.separator(), at: 2)
             }

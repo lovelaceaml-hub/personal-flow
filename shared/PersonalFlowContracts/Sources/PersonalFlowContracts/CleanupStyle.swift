@@ -55,7 +55,7 @@ extension ToneProfile {
 
     /// The time stamp of built-in text. It rises when the wording changes, so a style nobody edited gets
     /// the new text and an edited one, which is always newer, keeps its own.
-    static let builtInRevision = Date(timeIntervalSince1970: 5)
+    static let builtInRevision = Date(timeIntervalSince1970: 7)
 
     private static func builtIn(
         _ id: String, _ name: String, _ freedom: StyleFreedom, _ summary: String, before: String, after: String,
@@ -68,7 +68,7 @@ extension ToneProfile {
     /// In the order people see them. Ids from before styles existed are kept, so saved choices, app
     /// defaults and the other device keep working.
     private static let designs: [ToneProfile] = [
-        builtIn(automaticID, "Automatic", .light, "Cleans up what you said and suits the app you are in.",
+        builtIn(automaticID, "Automatic", .light, "Cleans up what you said, the same way in every app.",
                 before: "um can you send the the notes to Priya no wait to Omar by four",
                 after: "Can you send the notes to Omar by four?",
                 "Match the natural tone of the speaker and surrounding context."),
@@ -447,7 +447,9 @@ extension ToneProfile {
         }
         guard let earlier = Self.earlier[baseID] else { return name }
         let isUnnamed = name == Self.original(id: id)?.name && (id == Self.automaticID || instructions == earlier.instructions)
-        return isKept || tuning != nil || isUnnamed ? earlier.name : name
+        // The app changes nothing in the words of Automatic.
+        if tuning != nil, !isKept { return Self.earlier[Self.automaticID]?.name ?? name }
+        return isKept || isUnnamed ? earlier.name : name
     }
 
     /// The instructions, and the cleanup level of a kept style, which goes last in the request.
@@ -468,11 +470,12 @@ extension ToneProfile {
     /// Automatic, with or without a saved cleanup strength.
     var isAutomatic: Bool { id == Self.automaticID || (isKept && baseID == Self.automaticID) }
 
-    /// Automatic for a kind of app. It asks for the light cleanup that kind of app got before styles.
+    /// Automatic for a kind of app. The words are cleaned the same way in every app and on every device. The kind only decides
+    /// the lines of an email and which style is offered there. A saved cleanup strength asks for what it did before styles.
     func tuned(for kind: String?) -> ToneProfile {
         guard isAutomatic, let kind, let earlier = Self.earlier[kind] else { return self }
         var copy = self
-        copy.instructions = earlier.instructions + instructionsForWriting.level
+        if isKept { copy.instructions = earlier.instructions + instructionsForWriting.level }
         copy.freedom = .light
         copy.tuning = kind
         return copy

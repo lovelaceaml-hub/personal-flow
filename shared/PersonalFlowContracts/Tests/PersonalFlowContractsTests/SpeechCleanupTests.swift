@@ -229,6 +229,21 @@ struct SpeechCleanupTests {
         #expect(TextPipeline.shouldSkipPolish(said, tone: nil, isAsked: true) == nil)
     }
 
+    @Test("The check takes what the instruction shows")
+    func examplesPass() {
+        for example in TextPipeline.dictationFewShot {
+            let given = TextPipeline.formattedPass(example.user, vocab: [], smart: true, isForService: true)
+            #expect(TextPipeline.protectedWritingLiteralsIntact(source: given.text, candidate: example.assistant), "\(example.assistant)")
+            let verdict = TextPipeline.evaluatePolish(source: given.text, candidate: example.assistant, structured: given.structured, mayAddLists: false)
+            #expect(!verdict.triggered, "\(verdict.reason ?? "") \(example.assistant)")
+        }
+        #expect(!TextPipeline.dictationSystemPrompt.contains("—") && !TextPipeline.dictationFewShot.contains { $0.assistant.contains("—") })
+        for phrase in ["no wait", "sorry", "I mean", "actually", "make that", "scratch that"] {
+            #expect(TextPipeline.dictationSystemPrompt.contains("\"\(phrase)\""))
+            #expect(accepts("Do not come on Tuesday, \(phrase), do not come on Wednesday.", "Do not come on Wednesday."), "\(phrase)")
+        }
+    }
+
     @Test func aNameThatSoundsAlikeIsCleaned() {
         let names = [VocabEntry(wrong: "", correct: "Kieran")]
         #expect(TextPipeline.shouldSkipPolish("Ask Kieren.", tone: nil, vocab: names) == nil)
