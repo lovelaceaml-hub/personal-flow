@@ -25,6 +25,14 @@ public enum FlowLog {
     }
 
     /// Measurements only: durations, byte counts, item counts.
+    /// The Accessibility role that had the focus. Pass only `PasteTarget.loggedRole`, never text from an app.
+    public static func role(_ event: StaticString, requestID: UUID?, role: String) {
+        logger.notice("""
+        \(String(describing: event), privacy: .public) \
+        id=\(shortID(requestID), privacy: .public) role=\(role, privacy: .public)
+        """)
+    }
+
     public static func measurement(_ event: StaticString, requestID: UUID? = nil, value: Int) {
         logger.notice("""
         \(String(describing: event), privacy: .public) \

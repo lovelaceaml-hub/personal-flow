@@ -554,7 +554,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
         guard case .copyOnly(let reason) = decision.action else {
             soundCues.play(.pasted)
-            pill.hide()
+            if decision.noTextField {
+                pill.showToast("No text field found. Your words are on the clipboard.", duration: 5)
+            } else {
+                pill.hide()
+            }
             machine.handle(.pasted(requestID: requestID, at: now()))
             return true
         }
