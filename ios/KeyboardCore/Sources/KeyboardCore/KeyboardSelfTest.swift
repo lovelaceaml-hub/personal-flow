@@ -204,6 +204,11 @@ public enum KeyboardSelfTest {
                 "personalFlowTopThree": ranked, "personalFlowConfident": committed]
     }
 
+    /// What the last run measured: times in whole microseconds, and how many keys the typed paragraph
+    /// has. Numbers to compare before and after a change, not limits: the only timing rule is
+    /// `warmSwipeUnder100ms`. A time of -1 was not measured.
+    public private(set) static var measured: [String: Int] = [:]
+
     public static func run(in view: UIView) async -> [String: Bool] {
         var checks: [String: Bool] = [:]
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -1045,6 +1050,21 @@ public enum KeyboardSelfTest {
         input.testAction = .learnLocalWords(false)
         try? await Task.sleep(for: .milliseconds(160))
         await freshField()
+        // Ordinary words through the real key handlers, timed from the request until the field is seen to
+        // hold them all. The handlers run in one go, so this is their cost for the paragraph, not the
+        // delay somebody feels at one key.
+        let paragraph = "the quick brown fox jumps over the lazy dog and then the dog sleeps in the warm sun all day long for a week "
+        let typingStart = ProcessInfo.processInfo.systemUptime
+        input.testAction = .typeExample(paragraph)
+        var typedKeysMicroseconds = -1
+        for _ in 0..<1_500 {
+            if target.field.text.lowercased() == paragraph {
+                typedKeysMicroseconds = Int(1_000_000 * (ProcessInfo.processInfo.systemUptime - typingStart))
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(2))
+        }
+        await freshField()
         let cycle = ["hello", "world", "good", "morning"]
         var timings: [Double] = []
         var contiguous = true
@@ -1059,8 +1079,14 @@ public enum KeyboardSelfTest {
             try? await Task.sleep(for: .milliseconds(30))
         }
         checks["hundredSwipes"] = contiguous
-        let p95 = timings.sorted()[94]
+        let ordered = timings.sorted()
+        let p95 = ordered[94]
         checks["warmSwipeUnder100ms"] = p95 < 100
+        func microseconds(_ milliseconds: Double) -> Int { Int((milliseconds * 1000).rounded()) }
+        measured = ["swipeMedianMicroseconds": microseconds(ordered[ordered.count / 2 - 1]),
+                    "swipeP95Microseconds": microseconds(p95),
+                    "swipeSlowestMicroseconds": microseconds(ordered.last ?? -0.001),
+                    "typedKeys": paragraph.count, "typedKeysMicroseconds": typedKeysMicroseconds]
         let stable = target.field.text
         _ = replaySwipe("world", in: host.view, beforeLift: { target.documentID = nil })
         hostChanged()
