@@ -24,14 +24,14 @@ jobs:
           mkdir -p out
           U=$(xcrun simctl create PF-Engine com.apple.CoreSimulator.SimDeviceType.iPhone-17)
           xcrun simctl boot "$U"; xcrun simctl bootstatus "$U"
-          git fetch -q --depth 1 origin claude/typing-decoder:refs/remotes/origin/claude/typing-decoder
-          run() { python3 scripts/typing-simulation.py run --revision origin/claude/typing-decoder --simulator "$U" --set tune "$@"; }
-          for l in balanced conservative aggressive; do echo "== $l"; run --level $l | tee out/tune-$l.txt; done
-          echo "== first 80, normal"; run --speed normal --limit 80 | tee out/tune-first80.txt
-          # Every tuning word with the decoder's certainty, and today's engine with the same driver
-          run --save out/tune-weights.tsv > /dev/null
+          git fetch -q --depth 2 origin claude/typing-decoder:refs/remotes/origin/claude/typing-decoder
+          run() { python3 scripts/typing-simulation.py run --simulator "$U" --set tune "$@"; }
+          D=origin/claude/typing-decoder
+          echo "== before the last change, normal"; run --revision "$D~1" --speed normal --misses 400 | tee out/tune-before.txt | head -36
+          for l in balanced conservative aggressive; do echo "== $l"; run --revision $D --level $l --misses 700 | tee out/tune-$l.txt | grep -v " | "; done
+          echo "== first 80, normal"; run --revision $D --speed normal --limit 80 | tee out/tune-first80.txt
           git fetch -q --depth 1 origin main:refs/remotes/origin/main
-          echo "== today, main"; python3 scripts/typing-simulation.py run --revision origin/main --simulator "$U" --set tune | tee out/today-balanced.txt
+          echo "== today, main"; run --revision origin/main | tee out/today-balanced.txt
           xcrun simctl shutdown "$U"
       - name: The package's tests
         if: always()
