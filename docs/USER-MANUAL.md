@@ -157,7 +157,7 @@ A cancelled note of 3 seconds or more stays in Today with **Retry**, and its rec
 
 **Record a meeting:** the round button in **Notetaker**, or tap an event under **Coming up**. Ask everyone first. Write your own thoughts while it records, and pull the page down to use the rest of the app. [More on meetings](WRITING-AND-MEETINGS.md#meetings).
 
-**Settings**, behind the three lines, has live transcription, [distant voices](#where-things-are), smart formatting, the keyboard, the microphone, sync, **Set up from Mac** and the provider keys. It also says until when the app works. The Mac [renews it](SETUP-GUIDE.md#3-automated-7-day-renewal). Today warns when fewer than 48 hours are left.
+**Settings**, behind the three lines, has [continuous dictation](#keyboard-features), live transcription, [distant voices](#where-things-are), smart formatting, the keyboard, the microphone, sync, **Set up from Mac** and the provider keys. It also says until when the app works. The Mac [renews it](SETUP-GUIDE.md#3-automated-7-day-renewal). Today warns when fewer than 48 hours are left.
 
 ### Typing and swipe practice
 

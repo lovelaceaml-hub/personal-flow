@@ -20,13 +20,19 @@ struct SettingsTab: View {
         )) { arrangement in
             let open = arrangement == .single ? nil : host.settingsPage ?? .keyboard
             List {
-                Section("Dictation") {
+                Section {
+                    ContinuousSwitch(database: host.database, problem: $problem)
                     SettingsSwitch(title: "Live transcription", line: liveStatus, isOn: liveTranscription)
                     if host.config.realtimeStreamingEnabled, host.config.hasDeepgramKey {
                         SettingsSwitch(title: "Leave out distant voices", line: "Such as a video in the room", isOn: nearVoiceOnly)
                     }
                     WritingSwitches(database: host.database, problem: $problem)
+                } header: {
+                    Text("Dictation")
+                } footer: {
+                    Text("With Continuous dictation the microphone stays on after you leave the keyboard, and iPhone shows its orange dot. It stops by itself after just under 4 minutes. Open the keyboard again to stop it sooner.")
                 }
+                HiddenSoundSection(host: host)
                 Section {
                     row("Keyboard", host.appGroup.isUsable ? "Turn it on and try it" : "Not connected", page: .keyboard, open: open,
                         needsAttention: !host.appGroup.isUsable)
@@ -197,6 +203,26 @@ private struct SettingsSwitch: View {
     let isOn: Binding<Bool>
 
     var body: some View { Toggle(isOn: isOn) { SettingsWords(title: title, line: line) } }
+}
+
+/// Whether a recording goes on when its keyboard hides. The keyboard reads it at the start of each dictation.
+private struct ContinuousSwitch: View {
+    let database: FlowDatabase
+    @Binding var problem: String?
+    @State private var changes = 0
+
+    var body: some View {
+        let _ = changes // The saved value is the only one, so a change draws the row again.
+        SettingsSwitch(title: "Continuous dictation", line: "Keep talking while you change pages or apps.", isOn: Binding(
+            get: { database.getSettingBool(ContinuousDictation.enabledSetting, default: false) },
+            set: { enabled in
+                do { try database.setSettings([ContinuousDictation.enabledSetting: enabled ? "true" : "false"]) } catch {
+                    problem = "Continuous dictation could not be changed. Try again."
+                }
+                changes += 1
+            }
+        ))
+    }
 }
 
 /// How spoken layout is handled. Changes save themselves.

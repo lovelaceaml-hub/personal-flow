@@ -82,7 +82,7 @@ By hand:
 
 ### Continuous dictation
 
-Only a real iPhone can prove these. Use a build with the switch on, Notes, Safari and made-up sentences. Count aloud while you change apps: a missing number shows where sound was lost.
+Only a real iPhone can prove these. Switch on **Continuous dictation** in **Settings**. Use Notes, Safari and made-up sentences. Count aloud while you change apps: a missing number shows where sound was lost.
 
 In the keyboard. After steps 2 to 4 open Personal Flow and write down the newest line under **Sound while the keyboard was away**, for example `12 of 12 s`. The same number twice means that nothing was lost:
 

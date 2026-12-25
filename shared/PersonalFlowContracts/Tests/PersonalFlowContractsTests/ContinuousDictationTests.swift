@@ -182,7 +182,7 @@ struct ContinuousDictationTests {
             #expect(!keyboard.store.finish(id)) // The app has let go of the microphone.
             #expect(keyboard.store.claim(id) == nil)
             let news = try #require(keyboard.store.takeNews())
-            #expect(news.ending?.message(saved: news.isSaved).hasSuffix("Saved in Records.") == true)
+            #expect(news.ending?.message(saved: news.isSaved).hasSuffix("Saved in Today.") == true)
             #expect(keyboard.store.takeNews() == nil)
             // Retry sends the saved audio, wherever the cursor is by then.
             #expect(try await keyboard.coordinator.retryFailedItem(id: id).text.contains("lue notebook"))

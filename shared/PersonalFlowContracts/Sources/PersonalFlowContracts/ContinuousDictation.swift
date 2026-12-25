@@ -347,7 +347,7 @@ public struct ContinuousDictationStore: Sendable {
 }
 
 extension DictationCoordinator {
-    /// Puts the audio of a continuous dictation in Records before anybody transcribes it, so closing the app,
+    /// Puts the audio of a continuous dictation in Today before anybody transcribes it, so closing the app,
     /// losing the network or losing the keyboard cannot lose it. False when there is too little to be speech,
     /// and then the file is left alone.
     public func keepContinuousDictation(_ id: String, styleID: String? = nil,

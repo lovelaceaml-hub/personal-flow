@@ -17,7 +17,7 @@ Checked December 24, 2026 against the installed app and the signing receipt. Upd
 ## How a dictation stays safe
 
 - Recording starts before any lookup, and the audio is on disk before anything is sent.
-- A failed, interrupted or timed-out dictation stays in Records with **Retry**. Hiding the keyboard or taking a call saves the speech there too.
+- A failed, interrupted or timed-out dictation stays in Records on the Mac and in Today on the iPhone, with **Retry**. Hiding the keyboard or taking a call saves the speech there too.
 - **Continuous dictation** (iPhone, off by default): a recording goes on when the keyboard hides. There are two ways to start one.
   - **In the keyboard.** The keyboard records by itself, as always. When it hides, the recording can stay alive in the keyboard's process (`HiddenCapture`). How long iOS allows that is not known yet: [CHECKLISTS](CHECKLISTS.md#continuous-dictation) has the phone test. It ends at the keyboard's normal limit, 234 seconds. A keyboard cannot show a Live Activity, so without any keyboard on screen only the orange dot shows it, and there is no Stop. If no audio arrives for 2 seconds, or only silence without any noise for 10, it closes and saves. `hidden-sound.json` keeps the last 20 times away, as numbers only. If the microphone does not start within 3 seconds, or then gives no sound for 3 more, the keyboard offers to open the app, which then records.
   - **With the Dictate control** (Action Button, Control Center, Lock Screen). The app records in the background through an [`AudioRecordingIntent`](https://developer.apple.com/documentation/appintents/audiorecordingintent), which needs a Live Activity the whole time. A button in the keyboard cannot do this: iOS runs it in the keyboard's process.
