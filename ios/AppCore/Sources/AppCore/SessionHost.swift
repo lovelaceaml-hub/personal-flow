@@ -167,7 +167,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
 
     func go(to place: AppPlace) {
         showsSideMenu = false
-        notetaker.sheet = nil // It would lie over the place.
+        notetaker.leave()
         switch place {
         case .tab(let tab, let fromTop):
             sidePage = nil
@@ -409,7 +409,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         switch RecordingPolicy.outcome(of: captured) {
         case .transcribe:
             if let notice = reason.notice { messages.showNotice(notice, recordingID: requestID) }
-            transcribe(requestID, audioURL: audioURL, seconds: captured?.seconds ?? 0, streamer: streamer)
+            transcribe(requestID, audioURL: audioURL, seconds: captured?.seconds ?? 0, streamer: streamer, endedBecause: reason.notice)
             return
         case .keepForRetry(let code, let message):
             kept = keepForRetry(requestID, audioURL: audioURL, code: code, message: message)
@@ -442,7 +442,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     }
 
     private func transcribe(_ requestID: String, audioURL: URL, seconds: Double,
-                            streamer: (any RealtimeTranscriptionStreamer)?) {
+                            streamer: (any RealtimeTranscriptionStreamer)?, endedBecause: String?) {
         noteActivity.stopRecording(transcribing: true)
         let styleID = pickedStyle?.id, isNewNote = noteTargets.note(for: requestID) == nil
         updateLiveActivity(phase: "processing", statusText: "Transcribing…")
@@ -458,7 +458,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
             var tryAgain = true
             switch result {
             case .success(let done):
-                if let notice = coordinator.notice(for: done) { messages.showNotice(notice, recordingID: requestID) }
+                if let notice = coordinator.notice(for: done) { messages.showNotice(notice, after: endedBecause, recordingID: requestID) }
             case .failure(is CancellationError): break // Kept for Retry, which starts below.
             case .failure(let error):
                 messages.showProblem(error.localizedDescription, recordingID: requestID)
@@ -758,6 +758,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     }
 
     public func retryRecording(id: String) async -> RetryResult {
+        messages.retrying(id)
         let isNewNote = noteTargets.note(for: id) == nil
         let result = await finishInBackground(id) { [coordinator] in try await coordinator.retryFailedItem(id: id, savesNote: isNewNote) }
         reloadHistory()

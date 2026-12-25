@@ -27,7 +27,7 @@ PICTURES = (
     + [("pfPage", page, "light", "large") for page in OTHER_PAGES]
     + [("pfPage", page, "dark", "large") for page in ("today", "scratchpad", "sounds", "listening")]
     + [("pfPage", page, "light", VERY_LARGE) for page in ("today", "today-end", "scratchpad-end", "note", "settings", "sounds", "listening")]
-    + [("pfNotetaker", page, "light", VERY_LARGE) for page in ("place", "end")]
+    + [("pfNotetaker", page, "light", VERY_LARGE) for page in ("place", "end", "transcript")]
 )
 MEETINGS = [
     ("Garden committee", 0, 9, "South side is better. Ask about the water line before we dig.",

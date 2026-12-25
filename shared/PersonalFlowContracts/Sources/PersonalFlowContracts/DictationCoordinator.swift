@@ -87,7 +87,7 @@ public final class DictationCoordinator: Sendable {
     /// How long Retry waits for an attempt that is already running. Under the keyboard's own limit.
     private let claimWait: Duration
     /// Connects Deepgram's live stream.
-    private let liveFactory: any RealtimeWebSocketFactory
+    let liveFactory: any RealtimeWebSocketFactory
 
     public convenience init(
         database: FlowDatabase,
