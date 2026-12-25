@@ -86,4 +86,5 @@ Instructions for every assistant that works on Personal Flow, in every checkout.
 
 - Swipe prediction considers the text around it and the next swipe. Reconsider only the neighbouring automatic choice, keep choices made by hand, and make every change reversible. Keep learning on the device and resettable.
 - **Phrase counts:** `python3 scripts/keyboard-context.py /path/to/eng_sentences_CC0.tsv.bz2`, with the pinned [Tatoeba English CC0 export](https://downloads.tatoeba.org/exports/per_language/eng/). Before updating, verify the license and review the change of the input hash. The app reads only the counts and asks no network for suggestions.
+- **Typing correction:** [docs/TYPING.md](docs/TYPING.md) says how it works and names each word list with its source and licence. `scripts/keyboard-words.py` and `scripts/keyboard-pairs.py` rebuild its two lists.
 - **Emoji:** `python3 scripts/generate-emoji.py` checks pinned SHA-256 hashes of Unicode and CLDR. Keep the Unicode license beside the resource. When the data changes, review the oldest supported iOS version, adjust the availability checks and test counts, and run the simulator check.
