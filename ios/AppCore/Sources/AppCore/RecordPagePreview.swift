@@ -1,4 +1,4 @@
-#if DEBUG
+#if DEBUG && os(iOS)
 import KeyboardCore
 import PersonalFlowContracts
 import SwiftUI
