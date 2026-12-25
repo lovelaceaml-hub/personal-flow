@@ -133,7 +133,7 @@ struct CombinedTapCorrectionTests {
     }
 
     @Test func protectsPersonalWordsAndAmbiguousContexts() {
-        for word in ["still", "skill", "spill", "SSYILL", "sSyill", "hellox", "hell", "zzzzzz"] {
+        for word in ["still", "skill", "spill", "SSYILL", "sSyill", "hell", "zzzzzz"] {
             #expect(rank(word)?.confident != true)
         }
         for prefix in ["https://", "@", "user@", "foo_", "let code = ", "`"] {

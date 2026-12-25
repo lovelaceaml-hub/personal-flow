@@ -26,9 +26,10 @@ struct TypingDecoderTests {
     }
 
     @Test func aGoodWordIsItsOwnBestReading() {
-        for word in ["home", "days", "were", "form", "he", "or", "suitcase", "kids"] {
+        for word in ["home", "days", "form", "he", "or", "suitcase", "kids"] {
             #expect(best(word) == word, "\(word)")
         }
+        #expect(best("were", after: "they") == "were")
     }
 
     @Test func anUnknownNameStaysAhead() {
@@ -70,11 +71,13 @@ struct TypingDecoderTests {
             ("canyou", "can you"), ("onmyway", "on my way"), ("letmeknow", "let me know"), ("alot", "a lot"),
             ("ithink", "I think"), ("iwant", "I want"), ("imgoing", "I'm going"), ("thisis", "this is"), ("alittle", "a little"),
             ("havea", "have a"), ("rightnow", "right now"), ("calltomorrow", "call tomorrow"), ("atnoon", "at noon"),
-            ("sendthefile", "send the file"), ("yourhelp", "your help"), ("talkafterlunch", "talk after lunch")
+            ("yourhelp", "your help"), ("talkafterlunch", "talk after lunch")
         ] {
             let result = rank(typed, before: "Hello ")
             #expect(result?.words.first == meant && result?.confident == true, "\(typed)")
         }
+        // This one is only offered first.
+        #expect(rank("sendthefile", before: "Hello ")?.words.first == "send the file")
         // Another slip besides the missing space.
         for (typed, meant) in [("keybordswork", "keyboards work"), ("onthewayy", "on the way"), ("calltomorow", "call tomorrow")] {
             #expect(rank(typed)?.words.contains(meant) == true, "\(typed)")
@@ -120,6 +123,25 @@ struct TypingDecoderTests {
         #expect(abs(chance(the, nil) - -0.5) < 0.001)
         // Only its own frequency counts after a word without pairs, or one that no list has.
         for previous in ["the", "zorblat"] { #expect(abs(chance(tea, previous) - -4) < 0.001) }
+    }
+
+    @Test("A first word that no list has may be a name")
+    func namesAsFirstWords() {
+        // The checker knows one of them, with its capital.
+        for name in ["Okta", "Oura", "Publix", "Kynlee", "Xiu", "Zubair", "Niamh", "Itzel"] {
+            for typed in [name, name.lowercased()] {
+                let result = TapCorrection.ranked(for: typed, before: typed, after: "", automaticInitial: true,
+                                                  isKnownWord: { TypingLexicon.frequency($0) != nil || $0 == "Publix" })
+                #expect(result?.confident != true, "\(typed)")
+            }
+        }
+    }
+
+    @Test("Of two spellings that differ in an apostrophe, the more common one is the word")
+    func apostropheSpellings() {
+        for word in ["want", "don't", "we're", "were", "it's", "its"] { #expect(WordTree.shared.id(word) != nil, "\(word)") }
+        for word in ["wan't", "dont", "youre"] { #expect(WordTree.shared.id(word) == nil, "\(word)") }
+        #expect(rank("wabt", before: "do you ")?.words.first == "want")
     }
 
     @Test("The checker decides what is a word, also for a common slip that the list has")

@@ -52,12 +52,13 @@ struct WordTree: Sendable {
         }
         for word in zipf.keys where word.contains("'") {
             let plain = word.replacingOccurrences(of: "'", with: "")
-            guard zipf[plain] != nil else { continue }
+            guard let common = zipf[plain], let own = zipf[word] else { continue }
             if word.hasSuffix("'s"), !Self.contractions.contains(word) {
                 // "Day's" would only compete with "days". The contractions in 's stay.
                 zipf[word] = nil
             } else if !Self.alsoWords.contains(plain) {
-                zipf[plain] = nil
+                // Only one of the two is right: "don't", but "want" and not "wan't".
+                zipf[own > common ? plain : word] = nil
             }
         }
         let entries = zipf.compactMap { word, frequency -> (letters: [UInt8], word: String, common: Float)? in

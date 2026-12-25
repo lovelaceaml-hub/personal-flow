@@ -98,7 +98,7 @@ enum TapCorrection {
         let found = decoder.readings(taps, after: previous, limit: 6).filter { reading in
             // An apostrophe that was typed stays, at most it moves.
             reading.text.lowercased() != source && (!source.contains("'") || onlyApostrophe(reading.text, source))
-                && reading.words.allSatisfy { TypingLexicon.frequency($0) != nil || isKnownWord($0) }
+                && reading.words.allSatisfy { $0.count == 1 || TypingLexicon.frequency($0) != nil || isKnownWord($0) }
         }
         // The bar offers a saved name by itself, with its own capitals. Never put it in without asking.
         func isPersonal(_ text: String) -> Bool { personalWords.contains(TypingLexicon.normalized(text)) }

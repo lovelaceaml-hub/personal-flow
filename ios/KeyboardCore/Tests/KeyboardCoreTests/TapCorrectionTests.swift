@@ -4,7 +4,7 @@ import Testing
 
 @Suite("Conservative tap correction")
 struct TapCorrectionTests {
-    private let known: Set<String> = ["the", "don't", "good", "hello", "world", "morning", "address"]
+    private let known: Set<String> = ["the", "don't", "good", "hello", "hell", "world", "morning", "address"]
     private func isKnown(_ word: String) -> Bool { known.contains(word) }
 
     private func decide(_ typed: String, before: String? = nil, after: String? = nil,
@@ -25,17 +25,17 @@ struct TapCorrectionTests {
         #expect(decide("Teh", before: "Well Teh") == nil)
     }
 
-    @Test func acceptsOnlyUnambiguousKnownNearbyOrRepeatedKeyTypos() {
+    @Test func repairsSwappedDoubledAndNeighborKeys() {
         #expect(decide("wrold")?.replacement == "world")
         #expect(decide("helllo")?.replacement == "hello")
         #expect(decide("gppd")?.replacement == "good")
-        #expect(TapCorrection.decision(for: "hime", before: "hime", after: nil, isKnownWord: { ["home", "hike"].contains($0) }) == nil)
+        #expect(TapCorrection.decision(for: "hime", before: "hime", after: nil, isKnownWord: { ["home", "hike"].contains($0) })?.replacement == "home")
         #expect(TapCorrection.decision(for: "wrold", before: "wrold", after: nil, isKnownWord: { $0 == "wrold" }) == nil)
         #expect(decide("something") == nil)
     }
 
-    @Test func onlyTheEditedKeyMayJustifyARepeatCorrection() {
-        #expect(decide("hellox") == nil)
+    @Test func anExtraKeyIsRemovedAndARealWordStays() {
+        #expect(decide("hellox")?.replacement == "hello")
         #expect(decide("hell") == nil)
         // "Help" and "hello" are equally close, so both are offered.
         let either = TapCorrection.ranked(for: "helo", before: "helo", after: nil, isKnownWord: isKnown)?.words.prefix(2)

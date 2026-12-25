@@ -14,7 +14,7 @@ struct TypingDecoder: Sendable {
 
     /// Log of how often each slip happens. Assumptions, close to published counts of phone typing.
     enum Slip {
-        static let extra = Float(log(0.01)), missed = Float(log(0.008)), swapped = Float(log(0.006))
+        static let extra = Float(log(0.01)), missed = Float(log(0.008)), swapped = Float(log(0.008))
         /// By habit as well as by accident: one of two equal letters left out, and "ie" for "ei" or the other way.
         static let missedDouble = Float(log(0.05)), swappedIE = missedDouble
         static func swap(_ a: UInt8, _ b: UInt8) -> Float { min(a, b) == 4 && max(a, b) == 8 ? swappedIE : swapped }
@@ -183,10 +183,11 @@ struct TypingDecoder: Sendable {
     /// How often a person writes a word that no list has.
     private static let unseen = Float(log(0.01))
 
-    /// The same for a reading that only adds an apostrophe. "Were" is a word, so "we're" must be the better reading.
+    /// The same for a reading that only adds an apostrophe. "Were" and "hell" are words, so "we're" and "he'll" must
+    /// be clearly better.
     static func apostropheMargin(_ kind: Kind, _ level: CorrectionLevel) -> Float {
         let extra: Float = level == .conservative ? 2 : 0
-        return (kind == .listed ? 0 : -2) + extra
+        return (kind == .listed ? 1 : -2) + extra
     }
 
     /// How far the best reading must be ahead of what was typed. A word that the checker knows needs far more.

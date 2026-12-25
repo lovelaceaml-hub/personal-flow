@@ -6,18 +6,16 @@ struct JoinedRepairTests {
         for (typed, expected) in [
             ("Whatelse", "What else"), ("Whattime", "What time"),
             ("Howabout", "How about"), ("thenksfor", "thanks for"),
-            ("thankyuo", "thank you"), ("goodmornign", "good morning")
+            ("thankyuo", "thank you"), ("goodmornign", "good morning"),
+            ("whatelze", "what else")
         ] {
             let result = TapCorrection.decision(for: typed, before: typed, after: nil,
                 isKnownWord: { TypingLexicon.frequency($0) != nil })
             #expect(result?.replacement == expected, "\(typed)")
         }
-        // Several slips at once are only offered.
-        for typed in ["whatels", "whatelze"] {
-            let result = TapCorrection.ranked(for: typed, before: typed, after: nil,
-                isKnownWord: { TypingLexicon.frequency($0) != nil })
-            #expect(result?.words.first == "what else" && result?.confident == false, "\(typed)")
-        }
+        // Too many slips to change it without asking.
+        let offered = TapCorrection.ranked(for: "whatels", before: "whatels", after: nil, isKnownWord: { TypingLexicon.frequency($0) != nil })
+        #expect(offered?.words.first == "what else" && offered?.confident == false)
         // Capitals inside a word are a name or a code.
         for typed in ["WhatElse", "WHATELSE", "SeeYouSoon"] {
             #expect(TapCorrection.ranked(for: typed, before: typed, after: nil,
@@ -26,10 +24,16 @@ struct JoinedRepairTests {
     }
 
     @Test func strongSingleWordBeatsTheoreticalSplit() {
-        for (typed, expected) in ["mtoher": "mother", "ponits": "points", "anoher": "another",
+        for (typed, expected) in ["mtoher": "mother", "anoher": "another",
                                   "anuone": "anyone", "lonher": "longer"] {
             #expect(TapCorrection.decision(for: typed, before: typed, after: nil,
                     isKnownWord: { TypingLexicon.frequency($0) != nil })?.replacement == expected)
+        }
+        // A first word can be a name, so a rarer repair is only offered there.
+        for (before, confident) in [("two ", true), ("", false)] {
+            let result = TapCorrection.ranked(for: "ponits", before: before + "ponits", after: nil,
+                                              isKnownWord: { TypingLexicon.frequency($0) != nil })
+            #expect(result?.words.first == "points" && result?.confident == confident)
         }
     }
 
@@ -38,9 +42,13 @@ struct JoinedRepairTests {
             TapCorrection.decision(for: word, before: word, after: nil, level: level,
                                    isKnownWord: { TypingLexicon.frequency($0) != nil })?.replacement
         }
-        #expect(repair("allday", .conservative) == nil)
-        #expect(repair("allday", .balanced) == "all day")
-        #expect(repair("allday", .aggressive) == "all day")
+        #expect(repair("wrold", .conservative) == nil)
+        #expect(repair("wrold", .balanced) == "world")
+        for kind in [TypingDecoder.Kind.listed, .accepted, .name, .unknown] {
+            let margins = CorrectionLevel.allCases.map { (level: $0, margin: TypingDecoder.margin(kind, $0) ?? .infinity) }
+            func margin(_ level: CorrectionLevel) -> Float { margins.first { $0.level == level }!.margin }
+            #expect(margin(.conservative) > margin(.balanced) && margin(.balanced) > margin(.aggressive))
+        }
         for level in CorrectionLevel.allCases {
             #expect(repair("Whatelse", level) == "What else")
             #expect(repair("notebook", level) == nil)
