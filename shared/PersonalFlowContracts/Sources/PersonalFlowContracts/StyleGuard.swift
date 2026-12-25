@@ -57,7 +57,7 @@ enum StyleGuard {
         // One may end up in brackets.
         func bare(_ links: Set<String>) -> Set<String> { Set(links.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ")]>.,")) }) }
         // An address that was taken back may go: "to ann@example.com, no wait, joan@example.com".
-        guard bare(writtenLinks).isSubset(of: bare(links)),
+        guard bare(writtenLinks) == bare(links) || bare(writtenLinks).isSubset(of: bare(links)) &&
               bare(TextPipeline.separatingAddresses(withoutTakenBack(source)).addresses).isSubset(of: bare(writtenLinks)) else { return .link }
 
         let before = words(said), after = words(written), kept = withoutTakenBack(said)
@@ -69,7 +69,8 @@ enum StyleGuard {
         }
         guard shownNumbers.allSatisfy({ holds($0, spoken, before) }) else { return .number }
         // What the speaker took back may go, as in "at 3, sorry, at 4", and so may "three things", which only announces them.
-        let needed = numbers(in: kept.replacing(#/\b\w+ (?=(?:things|points|reasons)\b)/#.ignoresCase(), with: ""), beside: written)
+        let counted = kept.replacing(#/\b\w+ (?=(?:things|points|reasons)\b)/#.ignoresCase(), with: "")
+        let needed = counted == said ? spoken : numbers(in: counted, beside: written)
         guard needed.joined() == shownNumbers.joined() || needed.allSatisfy({ holds($0, shownNumbers, after) }) else { return .number }
 
         // A misheard "wensday" or a short "thurs" is the day that begins the same way.
@@ -103,13 +104,14 @@ enum StyleGuard {
     private static func withoutTakenBack(_ said: String) -> String {
         var text = said
         for match in said.matches(of: correction).reversed() {
-            let cue = match.range.lowerBound
+            // Only the words nearby, however long the text is.
+            let cue = match.range.lowerBound, before = said[..<cue].suffix(400)
             // "I can't wait" and "Wait for Omar" correct nothing.
-            if said[..<cue].range(of: #"(?i)\bcan(?:no|')t\s*$"#, options: .regularExpression) != nil
-                || said[cue...].range(of: #"^(?i)wait\s+(?:for|until|till|here)\b"#, options: .regularExpression) != nil { continue }
+            if before.range(of: #"(?i)\bcan(?:no|')t\s*$"#, options: .regularExpression) != nil
+                || said[cue...].prefix(40).range(of: #"^(?i)wait\s+(?:for|until|till|here)\b"#, options: .regularExpression) != nil { continue }
             // In "45, uh, 55" the second number stays.
             let end = said[match.range].range(of: #"(?<=\D)\d[\d:]*(?:st|nd|rd|th)?$"#, options: .regularExpression)?.lowerBound ?? match.range.upperBound
-            let words = said[..<cue].matches(of: /\S+/)
+            let words = before.matches(of: /\S+/)
             var start = words.suffix(15).first?.range.lowerBound ?? said.startIndex
             // The end right before "Sorry." closes the sentence that it takes back.
             if let close = words.dropLast().suffix(14).last(where: { $0.output.last.map { ".!?".contains($0) } == true })?.range.upperBound { start = max(start, close) }

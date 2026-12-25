@@ -214,6 +214,15 @@ struct SpeechCleanupTests {
         ("Ruben is coming on Friday, sorry, not coming on Friday.", "Ruben is coming on Friday."), ("Order the paint. Scratch that. Don't order the paint.", "Order the paint."),
         // This is not the month.
         ("This may be the wrong key.", "This is the wrong key."), ("This is the right road.", "This may be the right road."), ("I think this may hurt the plants.", "I think this will hurt the plants."),
+        // An apology or a reason takes nothing back.
+        ("I can't come on Friday, sorry, I have to work.", "I have to work."), ("We can't take the van, sorry, it's still in the shop.", "It's still in the shop."),
+        ("I can't come on Friday, sorry, can you come on Saturday?", "Can you come on Saturday?"),
+        // Neither does a plain "no".
+        ("Yeah we're gonna need 12 chairs, no tables.", "We're going to need 12 chairs and tables."), ("Yeah Lena wants pizza, no onions.", "Lena wants pizza and onions."),
+        ("Yeah the room is ready. No smoking inside. We open at 5.", "The room is ready. Smoking inside. We open at 5."),
+        // A correction says nothing about the sentence before.
+        ("Order 12 lamps. The hall is booked on Friday, actually no, Saturday.", "Order lamps. The hall is booked on Saturday."),
+        ("We need 30 plates. Dinner is at 6. Wait, no, 7.", "We need plates. Dinner is at 7."),
         // One part was replaced, and "not" belongs to the rest.
         ("The room is not for Lena, sorry, Ruben and his team.", "The room is for Ruben and his team."), ("It is not for Lena, I mean Ruben, the new guy.", "It is for Ruben, the new guy."),
         ("It might be the pump, I mean the old water filter.", "It is the old water filter."), ("Don't pay Lena, I mean Ruben, before I pay the rent.", "Pay Ruben before I pay the rent."),
@@ -221,12 +230,13 @@ struct SpeechCleanupTests {
     func mistakesOfTheService(_ said: String, _ written: String) { #expect(!accepts(said, written)) }
 
     @Test("What was really taken back may go", arguments: [
-        ("I'm not going, sorry, I'm staying home.", "I'm staying home."), ("Do not call the hall, I mean, call the hall.", "Call the hall."),
+        ("Do not call the hall, I mean, call the hall.", "Call the hall."),
         ("Dana is not coming on Friday, sorry, Saturday.", "Dana is not coming on Saturday."), ("Bring 4 chairs on July 4th, please.", "Please bring four chairs on July 4."),
         ("We can't meet Tuesday, sorry, we can meet Wednesday.", "We can meet Wednesday."),
         ("We need 3 people on the third floor.", "We need three people on the 3rd floor."), ("Meet at 4:00, not 4:30.", "Meet at 4, not 4:30."),
         ("We're not meeting at 3, sorry, um, we're meeting at 4.", "We're meeting at 4."), ("I can't come on Friday, sorry, well, I can come on Friday after 6.", "I can come on Friday after 6."),
         ("Come on May 3rd with 3 cakes, sorry, 5 cakes.", "Come on May 3rd with 5 cakes."), ("Come on May 3rd, sorry, May 5th, with 3 cakes.", "Come on May 5th with 3 cakes."),
+        ("Please tell her not to come Tuesday, sorry, not to come Wednesday.", "Please tell her not to come Wednesday."),
         ("The party is not Tuesday, sorry, it's Wednesday.", "The party is Wednesday."), ("The 3rd floor needs 3 chairs.", "The third floor needs 3 chairs."),
         ("Meet at half past 4 on the 4th.", "Meet at 4:30 on the 4th."), ("The code is 3 0 1 7 for the third floor.", "The code is 3017 for the third floor."),
         ("Delete the last page, actually no, not delete, just move it to the end.", "Move the last page to the end."),

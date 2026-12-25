@@ -62,8 +62,12 @@ enum SpokenCorrection {
         func found(_ regex: NSRegularExpression, isSure: Bool) -> [Reach] {
             regex.matches(in: text, range: whole).map { match in
                 // The end right before the phrase closes the sentence that it takes back.
-                let starts = ends.filter { $0 < match.range.location }.suffix(isSure ? 2 : 1)
-                let start = starts.count == (isSure ? 2 : 1) ? starts.first! : 0
+                // "Friday, actually no, Saturday" says nothing about the sentence before.
+                let first = ns.substring(with: match.range).prefix(1).lowercased(), most = isSure && !["a", "w"].contains(first) ? 2 : 1
+                let sigh = ns.substring(with: NSRange(location: max(0, match.range.location - 3), length: min(3, match.range.location))).lowercased()
+                let place = match.range.location - (["oh ", "uh ", "um "].contains(sigh) ? 3 : 0)
+                let starts = ends.filter { $0 < place }.suffix(most)
+                let start = starts.count == most ? starts.first! : 0
                 return Reach(range: NSRange(location: start, length: NSMaxRange(match.range) - start), cue: match.range, isSure: isSure)
             }
         }
@@ -91,6 +95,9 @@ enum SpokenCorrection {
             guard !reach.isSure else { return true }
             // "Do not call the hall. Actually, I will be late." takes nothing back, and all of its first sentence is still there.
             let tried = words(ns.substring(with: NSRange(location: reach.range.location, length: reach.cue.location - reach.range.location)))
+            // "12 chairs, no tables" and "No smoking inside" correct nothing. In "to Omar, no Lena" what stands right before it is gone.
+            if words(ns.substring(with: reach.cue)) == ["no"], ns.substring(from: NSMaxRange(reach.cue)).range(of: #"^\s+[\p{L}\p{N}$]"#, options: .regularExpression) != nil,
+               !tried.suffix(2).contains(where: { (saysSomething($0) || isNumber($0)) && !left.contains($0) }) { return false }
             let before = tried.filter(saysSomething), after = words(ns.substring(with: NSRange(location: NSMaxRange(reach.cue), length: min(300, ns.length - NSMaxRange(reach.cue)))))
             return before.contains { !left.contains($0) } || Set(before).intersection(after).count >= 2
                 // "The last 30 days, no, sorry, the last 90"
@@ -123,11 +130,15 @@ enum SpokenCorrection {
                 // In "sorry, I'm staying" the sentence starts again. In "sorry, Ruben and his team" one part of it is replaced.
                 let startsAgain = after.count >= 2 && after.first.map { subjects.contains($0) || saysSomething($0) && tried.contains($0) } == true
                 guard let next = words(ns.substring(with: NSRange(location: from, length: max(0, reach.cue.location - from)))).first(where: { !linking.contains($0) })
-                else { return reach.isSure || startsAgain }
-                if again.contains(next) { return true }
+                else { return reach.isSure }
+                // Said again by the same person: "we can't meet Tuesday, sorry, we can meet Wednesday". "Sorry, can you come?" is something else.
+                func bare(_ word: String) -> Substring { word.prefix { $0 != "'" } }
+                let subject = words(ns.substring(with: NSRange(location: reach.range.location, length: match.range.location - reach.range.location)))
+                if again.contains(next), let first = again.first, first == next || reach.isSure || first == ns.substring(with: match.range).lowercased() || subject.contains(where: { bare($0) == bare(first) }) { return true }
                 if left.contains(next) { return false }
                 let isReplaced = isDay(next) && after.contains(where: isDay) || isNumber(next) && after.contains(where: isNumber)
-                return startsAgain || reach.isSure && !isReplaced
+                // "I can't come, sorry, I have to work" takes nothing back. "It's not Tuesday, sorry, it's Wednesday" does.
+                return reach.isSure ? startsAgain || !isReplaced : startsAgain && isReplaced
             }
         }.map { ns.substring(with: $0.range) }
     }
