@@ -57,6 +57,7 @@ Choose other keys under **Settings → Dictation → Keys**. A mouse button or s
 - **Backtrack** works after dictating and after pasting the last dictation. If the text already is what you said, or you are in another app or field, the double-tap pastes the last dictation again. If the app cannot confirm its last paste, it copies your original words: press **⌘V**.
 - **Changing selected text by voice** keeps no recording. If it fails or you press `Esc`, your text stays as it was, so say it again.
 - **On the desktop, with no text field:** the text is saved as a note in **Records** and copied to the clipboard.
+- **On a button or another control, not in a text field:** the Mac still pastes, because some apps pass a paste on to their text box. It then says **No text field found. Your words are on the clipboard.** and does not put the earlier clipboard back, so **⌘V** in the right place gives you the words. This only happens when the app clearly names a control; in every other case the paste works as always.
 - **In another app, if nothing appears:** click into a text field and double-tap **Right Option**, or copy the text from **Records**.
 - **You switched to another app:** if more than 5 seconds have passed since you stopped speaking, the text goes to the clipboard and not into that app. The same happens in a password field.
 - **Learn a word:** correct a word right after it was pasted, and the app may ask **Learn “…” → “…”?** for 6 seconds. Click **Learn** to have it spelled that way from then on.

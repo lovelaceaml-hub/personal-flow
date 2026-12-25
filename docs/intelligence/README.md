@@ -26,14 +26,14 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 [RECORD.md](RECORD.md) holds what is not listed here:
 
-- Made, not yet verified: 32, each still waiting for someone to see the real result
+- Made, not yet verified: 34, each still waiting for someone to see the real result
 - Lessons: 21
 - Opportunities: 23
 - Verified or closed: 1
 
 ## Systems, privacy, cost and jobs
 
-47 findings, 37 not yet verified or closed. [All findings](FINDINGS.md)
+49 findings, 39 not yet verified or closed. [All findings](FINDINGS.md)
 
 ## Work
 
@@ -130,3 +130,4 @@ flowchart LR
 - **C-9** Professional, Email and AI prompt rewrite on the Mac, and a request about the text may be followed. Anthony answered “Yes, all approved” on December 24, 2026, to this question: “Should the styles follow instructions about the text itself, such as ‘make that shorter’, and may I then switch on Professional, Email and AI prompt on your Mac?” The result of the sixth measurement was known then, so the rule was changed after the run and not before it. By the rule as it was fixed, none of the three passed (W-11). It covers neither the iPhone nor another style. A request to somebody, such as “tell him” or “write her a letter”, is still only written down.
 - **C-13** Cancel in the iPhone keyboard keeps a recording of 3 seconds or more. Anthony said yes on December 24, 2026. It stays 14 days with Retry, as on the Mac and in Quick Notes (D-17), and nothing sends it unasked. A shorter one is deleted.
 - **C-12** The loose check also holds for Automatic. On December 24, 2026 Anthony asked to find the other checks that throw away good cleanups, and the outdated instructions. Their words from the same day, "The check needs to be dramatically loosened" (C-8), were about the rewriting styles. The coordinating session applies them to Automatic too, with the same cleanup on the Mac and the iPhone. Still protected: a changed number, amount, day, name or link, a lost "not", an answer in place of the words, and a text that is cut off.
+- **C-14** The old cleanup strengths and the import from the first database version stay until old copies have a limit. Audit findings CODE-5 and CODE-9 called both leftover. The coordinating session decided on December 24, 2026 to keep them: 0 style ids starting with "kept-" were counted among 19 styles in the Mac's database and in both copies made before that day's installs, but the iPhone was not counted, the oldest copy in Drive was from October 2 when last read on December 23, which is before the second database version of November 30, and Anthony has not yet set a limit for old copies (G-20). The "structure prompt:" path (CODE-8) also stays until AI prompt is released on the iPhone.

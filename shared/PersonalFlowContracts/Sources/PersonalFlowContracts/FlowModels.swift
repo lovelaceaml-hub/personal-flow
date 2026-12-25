@@ -380,6 +380,15 @@ public struct TransformSpec: Codable, Sendable, Identifiable, Equatable {
         self.deletedAt = deletedAt
     }
 
+    /// One of the four built-in ones as the app itself put it there: same text, and the date they all shipped with.
+    /// One that a person saved again carries a newer date, and may have to win over an edit on another device.
+    var isUntouchedBuiltIn: Bool {
+        deletedAt == nil && Self.builtInDefaults.contains {
+            $0.id == id && $0.name == name && $0.instruction == instruction && $0.isExpanding == isExpanding
+                && updatedAt <= $0.updatedAt
+        }
+    }
+
     public static let builtInDefaults: [TransformSpec] = [
         TransformSpec(
             id: "prompt-engineer",

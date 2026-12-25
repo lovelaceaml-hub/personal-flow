@@ -47,16 +47,46 @@ public enum PasteAction: Equatable, Sendable {
     case copyOnly(CopyOnlyReason)
 }
 
+/// What had the keyboard when the paste was sent, as far as Accessibility says.
+public enum PasteTarget {
+    /// Plain controls. Nothing typed goes into one. The list is short on purpose: a web area, a group, a table,
+    /// an unknown role or no answer is not on it, because apps that take a paste describe themselves that way
+    /// (a browser, a spreadsheet, a canvas editor), and those must keep working exactly as before.
+    public static let rolesWithoutText: Set<String> = [
+        "AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXSlider",
+    ]
+    /// Not judged, only counted in the log, to see how often they occur before the list above grows.
+    public static let rolesCounted: Set<String> = [
+        "AXList", "AXTable", "AXOutline", "AXRow", "AXCell", "AXGroup", "AXWebArea", "AXScrollArea", "AXWindow",
+        // A browser may call a drawing surface an image, and some of those take a paste.
+        "AXImage",
+    ]
+
+    public static func isClearlyNotText(role: String?) -> Bool {
+        role.map(rolesWithoutText.contains) ?? false
+    }
+
+    /// The role as it may be written to the log: one from the two lists, or nothing. An app chooses its own
+    /// role names, so any other string is never logged.
+    public static func loggedRole(_ role: String?) -> String? {
+        role.flatMap { rolesWithoutText.contains($0) || rolesCounted.contains($0) ? $0 : nil }
+    }
+}
+
 public struct PasteDecision: Equatable, Sendable {
     public let action: PasteAction
     /// The frontmost app changed between starting the recording and pasting. Not a veto —
     /// the app in front NOW is the one he is looking at — but it is logged (bundle id only)
     /// because "it pasted into the wrong window" is otherwise impossible to diagnose.
     public let frontmostAppChanged: Bool
+    /// ⌘V was sent, but Accessibility named a focus that takes no text (`PasteTarget`). The words may have
+    /// gone nowhere, so they stay on the clipboard and the person is told.
+    public let noTextField: Bool
 
-    public init(action: PasteAction, frontmostAppChanged: Bool) {
+    public init(action: PasteAction, frontmostAppChanged: Bool, noTextField: Bool = false) {
         self.action = action
         self.frontmostAppChanged = frontmostAppChanged
+        self.noTextField = noTextField
     }
 
     public var shouldPaste: Bool { action == .paste }

@@ -50,6 +50,7 @@ The live check sends one fixed, computer-spoken sentence to the providers you ha
 By hand:
 
 - Dictate into Notes, a browser and an app that changes pasted text. The text arrives once, and what was on the clipboard comes back.
+- Dictate with the focus on a button, for example after a click on a toolbar button. The Mac says **No text field found. Your words are on the clipboard.**, and **⌘V** in a text field gives the words. In a chat app that sends a paste to its message box, the words still arrive.
 - Try hold to dictate, hands-free, cancel, paste last and Backtrack. A password field gets no dictated text.
 - Backtrack right after a dictation replaces it and adds no second copy. Where Undo is disabled there is no double text either. Switch fields, also just after the Undo: nothing is replaced there. A switch before Backtrack pastes the last dictation, and a switch just after the Undo leaves the original words on the clipboard.
 - **Click to dictate**, with the middle button over a link and over a browser tab: click, speak, click. The text arrives once, and the link and the tab stay as they were. Hold and release, a double click, `Esc`, and **Option** with a click, which does open the link. Then the same with the shortcut from Logi Options+, and compare with **Test** in Settings.
