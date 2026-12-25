@@ -22,6 +22,8 @@ A missing apostrophe has its own, smaller margin. "Were" is a word, so "we're" m
 
 These are never replaced: saved names and learned words, short forms of chat, codes, addresses, words with capitals inside, and fields that switch correction off. A saved name is not put in without asking either. After a word left as typed, the bar offers its likely repairs.
 
+A word in the middle of a text gets the same answer as one at its end. Space, punctuation, Return and a closing quote or bracket start the search. A word may begin after a space, an opening quote or bracket, a dash, three dots behind a word or an emoji. After a comma, hyphen, slash, colon, single period, digit, `#`, `@` or `*` it stays as typed, because codes and addresses look like that. Apple corrects after some of these.
+
 `TapCorrection` holds these rules. `SentenceCorrection` holds the few that need the words around, such as "their" and "there".
 
 ## What Apple keeps for itself
