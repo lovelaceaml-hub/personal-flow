@@ -380,6 +380,13 @@ public struct TransformSpec: Codable, Sendable, Identifiable, Equatable {
         self.deletedAt = deletedAt
     }
 
+    /// One of the four built-in ones exactly as shipped, and not removed.
+    var isUntouchedBuiltIn: Bool {
+        deletedAt == nil && Self.builtInDefaults.contains {
+            $0.id == id && $0.name == name && $0.instruction == instruction && $0.isExpanding == isExpanding
+        }
+    }
+
     public static let builtInDefaults: [TransformSpec] = [
         TransformSpec(
             id: "prompt-engineer",
