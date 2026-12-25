@@ -146,7 +146,7 @@ public enum WebMicSelfTest {
             out[name] = passed
         }
         out["spellingReference"] = KeyboardSelfTest.spellingReference()
-        out["measuredMS"] = KeyboardSelfTest.measuredMS
+        out["measured"] = KeyboardSelfTest.measured
         out["practicePreviews"] = await practicePreviews(in: view, directory: docs)
         out["quickNoteAudio"] = (try? checkNoteWriter(in: docs)) == true
         out["routeSettings"] = await checkRoute(.settings, tab: .settings)

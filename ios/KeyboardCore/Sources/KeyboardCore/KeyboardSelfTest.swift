@@ -33,9 +33,10 @@ public enum KeyboardSelfTest {
                 "personalFlowTopThree": ranked, "personalFlowConfident": committed]
     }
 
-    /// What the last run measured, in milliseconds. Numbers to compare before and after a change, not
-    /// limits: the only timing rule is `warmSwipeUnder100ms`. A value of -1 was not measured.
-    public private(set) static var measuredMS: [String: Double] = [:]
+    /// What the last run measured: times in whole microseconds, and how many keys the typed paragraph
+    /// has. Numbers to compare before and after a change, not limits: the only timing rule is
+    /// `warmSwipeUnder100ms`. A time of -1 was not measured.
+    public private(set) static var measured: [String: Int] = [:]
 
     public static func run(in view: UIView) async -> [String: Bool] {
         var checks: [String: Bool] = [:]
@@ -798,14 +799,16 @@ public enum KeyboardSelfTest {
         input.testAction = .learnLocalWords(false)
         try? await Task.sleep(for: .milliseconds(160))
         await freshField()
-        // Ordinary words through the real key handlers, timed from the request to the last key in the field.
-        let typed = "the quick brown fox jumps over the lazy dog and then the dog sleeps in the warm sun all day long for a week "
+        // Ordinary words through the real key handlers, timed from the request until the field is seen to
+        // hold them all. The handlers run in one go, so this is their cost for the paragraph, not the
+        // delay somebody feels at one key.
+        let paragraph = "the quick brown fox jumps over the lazy dog and then the dog sleeps in the warm sun all day long for a week "
         let typingStart = ProcessInfo.processInfo.systemUptime
-        input.testAction = .typeExample(typed)
-        var typedKeysMS = -1.0
+        input.testAction = .typeExample(paragraph)
+        var typedKeysMicroseconds = -1
         for _ in 0..<1_500 {
-            if target.field.text.lowercased() == typed {
-                typedKeysMS = 1000 * (ProcessInfo.processInfo.systemUptime - typingStart)
+            if target.field.text.lowercased() == paragraph {
+                typedKeysMicroseconds = Int(1_000_000 * (ProcessInfo.processInfo.systemUptime - typingStart))
                 break
             }
             try? await Task.sleep(for: .milliseconds(2))
@@ -828,9 +831,11 @@ public enum KeyboardSelfTest {
         let ordered = timings.sorted()
         let p95 = ordered[94]
         checks["warmSwipeUnder100ms"] = p95 < 100
-        func tenths(_ value: Double) -> Double { value < 0 ? value : (value * 10).rounded() / 10 }
-        measuredMS = ["swipeMedian": tenths(ordered[49]), "swipeP95": tenths(p95), "swipeSlowest": tenths(ordered[99]),
-                      "typedKeys": Double(typed.count), "typedKeysTotal": tenths(typedKeysMS)]
+        func microseconds(_ milliseconds: Double) -> Int { Int((milliseconds * 1000).rounded()) }
+        measured = ["swipeMedianMicroseconds": microseconds(ordered[ordered.count / 2 - 1]),
+                    "swipeP95Microseconds": microseconds(p95),
+                    "swipeSlowestMicroseconds": microseconds(ordered.last ?? -0.001),
+                    "typedKeys": paragraph.count, "typedKeysMicroseconds": typedKeysMicroseconds]
         let stable = target.field.text
         _ = replaySwipe("world", in: host.view, beforeLift: { target.documentID = nil })
         hostChanged()
