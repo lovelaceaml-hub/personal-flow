@@ -175,7 +175,9 @@ struct TypingDecoder: Sendable {
     func literal(_ word: String, _ taps: [TouchModel.Tap], after previous: String?, known: Bool = false) -> Float {
         let landed = taps.reduce(Float(0)) { $0 + TouchModel.likelihoods($1)[Int($1.key)] }
         if let id = tree.id(word) { return landed + tree.likelihood(id, after: tree.place(after: previous)) }
-        return landed + Self.unseen + Spelling.shared.likelihood(taps.map(\.key), known: known)
+        let looks = Self.unseen + Spelling.shared.likelihood(taps.map(\.key), known: known)
+        // A word that the checker knows is at least as likely as the rarest one in the list.
+        return landed + (known ? max(looks, tree.rarest) : looks)
     }
     /// How often a person writes a word that no list has.
     private static let unseen = Float(log(0.01))
@@ -194,12 +196,10 @@ struct TypingDecoder: Sendable {
         case (.conservative, _): nil
         case (.balanced, .unknown): 0
         case (.balanced, .name): 3
-        case (.balanced, .accepted): 3
-        case (.balanced, .listed): 5
+        case (.balanced, _): 5
         case (.aggressive, .unknown): -0.3
         case (.aggressive, .name): 2
-        case (.aggressive, .accepted): 2
-        case (.aggressive, .listed): 3.5
+        case (.aggressive, _): 3.5
         }
     }
 }

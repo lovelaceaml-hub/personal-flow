@@ -131,4 +131,25 @@ struct TypingDecoderTests {
         #expect(replacement(knows: ["the"]) == "the")
         #expect(replacement(knows: ["the", "te"]) == nil)
     }
+
+    @Test("A word that the checker knows and no list has needs as much proof as a listed one")
+    func knownButUnlisted() {
+        let word = "unsubscribes", before = "my inbox is full of " + word
+        #expect(TypingLexicon.frequency(word) == nil)
+        for level in CorrectionLevel.allCases {
+            let result = TapCorrection.ranked(for: word, before: before, after: "", level: level,
+                                              isKnownWord: { $0 == word || TypingLexicon.frequency($0) != nil })
+            #expect(result?.confident != true, "\(level)")
+        }
+    }
+
+    @Test("A checker that knows IM as a name does not keep the apostrophe out of I'm")
+    func apostropheBeforeName() {
+        let knows: (String) -> Bool = { ["Im", "Ive", "Kim"].contains($0) || (TypingLexicon.frequency($0) != nil && !["im", "ive", "kim"].contains($0)) }
+        for (typed, meant) in [("Im", "I'm"), ("Ive", "I've")] {
+            let result = TapCorrection.ranked(for: typed, before: typed, after: "", automaticInitial: true, isKnownWord: knows)
+            #expect(result?.words.first == meant && result?.confident == true, "\(typed)")
+        }
+        #expect(TapCorrection.ranked(for: "Kim", before: "Kim", after: "", automaticInitial: true, isKnownWord: knows)?.confident != true)
+    }
 }

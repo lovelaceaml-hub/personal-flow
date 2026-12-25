@@ -142,9 +142,8 @@ struct SwipeTouchSurface: UIViewRepresentable {
 
         private func typeLetter(_ stroke: SwipeStroke) {
             guard let surface else { return }
-            let evidence = surface.calibration == nil || stroke.overlapped ? nil :
-                TapCalibration.touchEvidence(letter: stroke.letter, point: stroke.points[0], grid: surface.grid,
-                                             layout: surface.typingLayout)
+            let evidence = TapCalibration.touchEvidence(letter: stroke.letter, point: stroke.points[0], grid: surface.grid,
+                                                        layout: surface.typingLayout)
             surface.onTap(stroke.letter, evidence, stroke.document)
         }
 

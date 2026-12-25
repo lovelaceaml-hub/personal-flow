@@ -109,8 +109,8 @@ enum TapCorrection {
         // The checker decides what is a word. The list has common slips too, such as "te", and only says how common.
         let kind: TypingDecoder.Kind = WordTree.slips.contains(source) ? .unknown
             : isKnownWord(source) ? (decoder.tree.id(source) != nil ? .listed : .accepted) : isKnownWord(capital) ? .name : .unknown
-        // The checker knows it with the capital it was typed with.
-        if title && kind == .name { return nil }
+        // The checker knows it with the capital it was typed with. "Im" is still "I'm".
+        if title && kind == .name && !apostrophe { return nil }
         // A short first word can be a name or slang that no checker knows, such as Kye or Heyy. Only a very common
         // word replaces it.
         let mayBeName = title && kind == .unknown && source.count < 5 && !apostrophe

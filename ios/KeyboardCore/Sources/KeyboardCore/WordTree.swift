@@ -13,6 +13,7 @@ struct WordTree: Sendable {
     private(set) var words: [String] = []
     /// Natural log of how often a word is written.
     private(set) var common: [Float] = []
+    private(set) var rarest: Float = 0
     /// The best `common` at or below a node, so that a promising start is kept.
     private(set) var ahead: [Float] = []
     /// The pairs that start with word n are `firstPair[n]..<firstPair[n + 1]`, by their second word.
@@ -88,6 +89,7 @@ struct WordTree: Sendable {
         }
         firstChild.append(Int32(level.count))
         firstWord.append(Int32(words.count))
+        rarest = common.min() ?? 0
         ahead = level.map { $0.entries.reduce(-.infinity) { max($0, entries[$1].common) } }
 
         read(pairs)

@@ -1157,6 +1157,7 @@ public enum KeyboardSelfTest {
             return target.typedOverOlderText ? true : nil
         }
         // A word may stay as typed in such an app, but no letter may be lost.
+        let blindBefore = target.blindDeletions
         var lettersKept = true
         for pause in [60, 90, 150] {
             await freshField()
@@ -1169,7 +1170,7 @@ public enum KeyboardSelfTest {
             }
             target.showsOlderTextAfter = nil
         }
-        checks["olderTextWords"] = lettersKept && target.blindDeletions == 0
+        checks["olderTextWords"] = lettersKept && target.blindDeletions == blindBefore
         hostChanged()
         // An app that refuses letters never shows them, so nothing before them may be deleted.
         await freshField()

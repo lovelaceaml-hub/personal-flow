@@ -957,7 +957,7 @@ public struct KeyboardRootView: View {
             .onChange(of: geo.size, initial: true) { _, size in dictation.testGridSize = size }
             #endif
             .overlay {
-                if plane == .letters && (preferences.swipeTypingEnabled || personalizingTaps) {
+                if plane == .letters && (preferences.swipeTypingEnabled || preferences.automaticCorrection || personalizingTaps) {
                     let landscape = sizeClass == .compact || geo.size.width > 600
                     let geometry = SwipeGeometry(grid, landscape: landscape,
                                                  profile: calibrating ? calibration : nil)
