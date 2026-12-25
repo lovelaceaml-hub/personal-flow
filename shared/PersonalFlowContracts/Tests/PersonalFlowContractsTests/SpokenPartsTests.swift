@@ -74,6 +74,32 @@ import Testing
         ("Our kids are three and five. They don't eat fish.", "Our kids are 3 and 5. They eat fish.", "Our kids are 3 and 5. They don't eat fish."),
         ("why didn't you call me I was home all day", "Why did you call me? I was home all day.", "Why didn't you call me? I was home all day."),
         ("ask me first what I think after you try it", "Ask me first. What do you think? After you try it.", "Ask me first. What I think. After you try it."),
+        // Its own first words also stand in the next one.
+        ("I know. It costs 15 dollars. I know Omar can pay.", "I know it costs $50. I know Omar can pay.", "I know. It costs 15 dollars. I know Omar can pay."),
+        // What cleanup left out at the end of the sentence before would stand alone, so that one goes back too.
+        ("We need the big table for the party or something like that I guess. Bring 15 chairs.", "We need the big table for the party. Bring 50 chairs.",
+         "We need the big table for the party or something like that I guess. Bring 15 chairs."),
+        ("We have to go now. We can't wait for him.", "We have to go. We can wait for him.", "We have to go now. We can't wait for him."),
+        ("He's 6 and a half. He can't read yet.", "He's 6. He can read yet.", "He's 6 and a half. He can't read yet."),
+        ("Don't talk to him. It costs 15 dollars.", "Don't talk. It costs $50 to him.", "Don't talk to him. It costs 15 dollars."),
+        ("I can't, and you can't either. It costs 15 dollars.", "I can't. It costs $50.", "I can't, and you can't either. It costs 15 dollars."),
+        // A whole sentence comes back.
+        ("You're not late. You're early. Sit down.", "You're late. Sit down.", "You're not late. You're early. Sit down."),
+        ("We need the chairs tomorrow night. Take 15 of them.", "We need the chairs tomorrow. Bring 50 of them.", "We need the chairs tomorrow night. Take 15 of them."),
+        // One end is enough, and a question stays one.
+        (#"He said "bring 15 chairs." Then he left."#, #"He said "Bring 50 chairs." Then he left."#, #"He said "bring 15 chairs." Then he left."#),
+        (#"he said "we need 15 chairs""#, #"He said "We need 50 chairs.""#, #"He said "we need 15 chairs.""#),
+        ("we need more chairs (about 15)", "We need more chairs (about 50).", "We need more chairs (about 15)."),
+        ("can't you bring the chairs", "Can you bring the chairs?", "Can't you bring the chairs?"),
+        ("won't you need the chairs", "Will you need the chairs?", "Won't you need the chairs?"),
+        ("can't come today", "Can you come today?", "Can't come today."),
+        ("it's not raining is it", "It's raining, is it?", "It's not raining is it?"),
+        // The unit goes back with its number.
+        ("Dinner is 30 dollars, the bus is 5 dollars.", "Dinner is 30 euros, the bus is 5 euros.", "Dinner is 30 dollars, the bus is 5 dollars."),
+        ("is that like 15 dollars", "Is it $50?", "Is that like 15 dollars?"),
+        // Its words stand in a longer sentence too, and it says something else.
+        ("The hall is free. Bring 15 chairs. The hall is free if Lena pays.", "Bring 50 chairs. The hall is free if Lena pays.",
+         "The hall is free. Bring 15 chairs. The hall is free if Lena pays."),
     ])
     func neighbors(_ said: String, _ written: String, _ kept: String) {
         #expect(refusal(said, written))
@@ -85,8 +111,6 @@ import Testing
         ("Call Lena. She doesn't know yet. The party starts at 7. Bring 2 cakes.", "The party starts at 7. Bring 2 cakes. Call Lena. She knows."),
         ("Bring the towels. Oh, and bug spray, not the green one, I always forget the bug spray.", "- Towels\n- Bug spray\n\nBring the green one."),
         ("Lena can go on Friday. You can't. We need 2 cars.", "You and Lena can go on Friday. We need 2 cars."),
-        // The end of the sentence before was dropped too, and would be missing.
-        ("He's 6 and a half. He can't read yet.", "He's 6. He can read yet."),
         // Two items of a list would become one.
         ("Don't buy milk, don't buy eggs, and maybe get bread.", "- Buy milk\n- Buy eggs\n- Get bread"),
     ])
@@ -150,7 +174,9 @@ import Testing
     func sameNumber(_ said: String, _ written: String) { #expect(!refusal(said, written)) }
 
     @Test func aDoubtSaidTwiceMayBeWrittenOnce() {
-        #expect(TextPipeline.changedDoubts(source: "It wasn't, the light wasn't on, I don't know, maybe it broke", written: "The light wasn't on. Maybe it broke.").isEmpty)
+        #expect(TextPipeline.changedDoubts(source: "The light wasn't on, I don't know, maybe it broke", written: "The light wasn't on. Maybe it broke.").isEmpty)
+        // It may break off and start again, or say two things. In doubt it stays as spoken.
+        #expect(TextPipeline.changedDoubts(source: "It wasn't, the light wasn't on", written: "The light wasn't on.") == ["not"])
         #expect(TextPipeline.changedDoubts(source: "We can't, we can't get the van, and maybe, maybe Monday", written: "We can't get the van. Maybe Monday.").isEmpty)
         // An answer, which the rest of the sentence does not give.
         #expect(TextPipeline.changedDoubts(source: "No, we can go", written: "We can go.") == ["no"])
@@ -162,6 +188,21 @@ import Testing
         #expect(TextPipeline.changedDoubts(source: "There's no class on Monday, actually no, on Tuesday.", written: "There's class on Tuesday.") == ["no"])
         #expect(TextPipeline.changedDoubts(source: "We have no milk. We leave at 6, wait, no, at 7.", written: "We have milk. We leave at 7.") == ["no"])
         #expect(TextPipeline.changedDoubts(source: "We leave at 6, actually no, at 7. Lena said no.", written: "We leave at 7. Lena said no.").isEmpty)
+        // With the comma it may be one thing or two, so a right cleanup is refused here too.
+        #expect(TextPipeline.changedDoubts(source: "I can't, and Omar can't either, um, so ask Lena.", written: "I can't and Omar can't either, so ask Lena.") == ["not"])
+        #expect(TextPipeline.changedDoubts(source: "I can't, and I just can't. Omar can drive you home.", written: "I just can't and Omar can't drive you home.") == ["not"])
+        #expect(TextPipeline.changedDoubts(source: "Omar can't, Lena can't and Ruben can.", written: "Omar can, Lena can't and Ruben can't.") == ["not"])
+        #expect(TextPipeline.changedDoubts(source: "I can't, and Omar can't come.", written: "I can't and Omar can come.") == ["not"])
+        // One "can't" that goes makes no room for another.
+        #expect(TextPipeline.changedDoubts(source: "I can't, and I can't come. Omar can.", written: "I can't come. Omar can't.") == ["not"])
+        #expect(TextPipeline.changedDoubts(source: "No, but no dogs please. Cats are fine.", written: "No dogs please. No cats are fine.") == ["no"])
+        #expect(TextPipeline.changedDoubts(source: "Never mind, call Lena.", written: "Never call Lena.") == ["never"])
+        // A comma alone makes no stutter either, and a real one still goes.
+        #expect(TextPipeline.changedDoubts(source: "I can't, Omar can.", written: "I can't, Omar can't.") == ["not"])
+        #expect(TextPipeline.changedDoubts(source: "I can't, Omar can't.", written: "I can, Omar can't.") == ["not"])
+        #expect(TextPipeline.changedDoubts(source: "No, we have no milk.", written: "No, we have milk.") == ["no"])
+        #expect(TextPipeline.changedDoubts(source: "We can't, um, we can't go.", written: "We can't go.").isEmpty)
+        #expect(TextPipeline.changedDoubts(source: "The kids can't, can't. Two can.", written: "The kids can't. Two can't.") == ["not"])
         // A stutter makes no room for another one.
         #expect(TextPipeline.changedDoubts(source: "We can't, we can't get the van, but Omar can drive us.", written: "We can't get the van, but Omar can't drive us.") == ["not"])
         #expect(TextPipeline.changedDoubts(source: "There's, you know, room for two more people.", written: "There's no room for two more people.") == ["no"])

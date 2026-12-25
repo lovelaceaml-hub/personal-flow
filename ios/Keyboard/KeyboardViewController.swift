@@ -16,6 +16,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     var enableInputClicksWhenVisible: Bool { true }
 
     private var dictation: KeyboardDictation?
+    private var keyboard: KeyboardHost?
     /// Tells the keyboard view when iPhone Duo opens, folds or turns.
     private let posture = KeyboardPosture()
     private(set) var documentRevision = 0
@@ -24,6 +25,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     /// iOS first lays this view out as tall as the screen. Without a limit that stretches the keys for a moment.
     private var hostHeightLimit: NSLayoutConstraint?
     private var isOnScreen = false
+
+    /// Does nothing when the keyboard has hidden before. Otherwise a recording that is still running is kept here.
+    isolated deinit { dictation?.keyboardDidHide() }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -50,10 +54,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     }
 
     private func installKeyboardHost(for dictation: KeyboardDictation) {
-        let root = UIHostingController(
-            rootView: KeyboardRootView(dictation: dictation, target: self, posture: posture)
-        )
-        root.view.backgroundColor = .clear
+        let keyboard = KeyboardHost(KeyboardRootView(dictation: dictation, target: self, posture: posture))
+        self.keyboard = keyboard
+        let root = keyboard.controller
         addChild(root)
         view.addSubview(root.view)
         root.view.translatesAutoresizingMaskIntoConstraints = false
