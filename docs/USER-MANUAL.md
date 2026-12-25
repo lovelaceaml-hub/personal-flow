@@ -18,7 +18,7 @@ The Mac window and the iPhone app have the same five places.
 - **Insights:** words, time saved and how dictation is going, for 7 or 30 days.
 - **Settings.**
 
-**Open a record** to read or change it. Its page has **Copy**, **Play**, **Original**, **Retry**, **Retry with every voice**, **Rewrite**, **Teach word**, **Save as note**, **Pin** and **Delete**, whichever apply. On iPhone, swipe a row right to copy or left to delete, and hold it for the rest. On the Mac, right-click it.
+**Open a record** to read or change it. Its page has **Copy**, **Play**, **Original**, **Retry**, **Bring back**, **Rewrite**, **Teach word**, **Save as note**, **Pin** and **Delete**, whichever apply. On iPhone, swipe a row right to copy or left to delete, and hold it for the rest. On the Mac, right-click it.
 
 **A row says something only when a recording is unfinished or needs a look,** such as **In progress**, **Cancelled**, **No words heard** or **Not transcribed** with **Retry**. Recordings that wait for you are also under **Needs attention** on Home.
 
@@ -30,7 +30,7 @@ The Mac window and the iPhone app have the same five places.
 - It only acts while voices or music play on in your pauses. In a quiet room, or with only a fan or traffic, your words stay, and normally so does someone who joins in.
 - When in doubt it keeps the words, so some background words still get in. While you speak, background words can show for a few seconds and then disappear.
 - It can still leave out your own words, most likely when you turn away, whisper or speak much more softly while a video or music plays, or when someone beside you does.
-- The recording keeps everything. The record says how many words were left out, and **Retry with every voice** brings them back for as long as the recording is kept. A note you edited stays as it is, and you find them under **Original**.
+- The recording keeps everything. The record says how many words were left out, and **Bring back** transcribes the recording again with every voice, for as long as the recording is kept. A note you edited stays as it is, and you find them under **Original**.
 - It works on the live words from Deepgram. When those fail, and in **Retry**, meetings and changing selected text by voice, every voice is used.
 
 **How long things stay:** dictations 30 days, their recordings 14 days. A recording that failed stays until you retry or delete it. A cancelled one stays 14 days. Notes and meetings stay until you delete them.

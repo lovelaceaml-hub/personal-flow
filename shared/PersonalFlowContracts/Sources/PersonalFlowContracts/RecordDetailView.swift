@@ -103,7 +103,7 @@ private struct LeftOutLine: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Button(isRetrying ? "Retrying…" : "Retry with every voice") { Task { await model.retry(item) } }
+                Button(isRetrying ? "Listening…" : "Bring back") { Task { await model.retry(item) } }
                     .recordAction()
                     .disabled(isRetrying || isEdited)
             }
