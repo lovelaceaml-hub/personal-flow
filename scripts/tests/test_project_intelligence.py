@@ -26,6 +26,21 @@ class RegisterTests(unittest.TestCase):
         self.assertEqual(tool.problems([{**RISK, "status": "gone"}]), ["R-9: closed without a result"])
         self.assertEqual(tool.problems([{**RISK, "status": "gone", "result": "Moved"}]), [])
 
+    def test_an_assumption_that_can_no_longer_be_tested_is_gone(self):
+        guess = {"id": "A-9", "type": "assumption", "title": "The second look helps", "status": "untested",
+                 "confidence": "low", "evidence": "x", "if_wrong": "x", "test": "x", "review_by": "2027-01-15",
+                 "added": "2026-12-23"}
+        day = datetime.date(2027, 1, 15)
+        self.assertEqual(tool.problems([guess]), [])
+        self.assertIn("| A-9 | The second look helps | untested |", tool.render([guess]))
+        self.assertEqual(tool.due([guess], day), [guess])
+        gone = {**guess, "status": "gone"}
+        self.assertEqual(tool.problems([gone]), [])
+        # What it was about no longer exists, so it leaves the status page and is never due again.
+        self.assertNotIn("A-9", tool.render([gone]))
+        self.assertEqual(tool.due([gone], day), [])
+        self.assertEqual(tool.problems([{**guess, "status": "retired"}]), ["A-9: a assumption cannot be retired"])
+
     def test_catches_duplicates_bad_links_and_missing_evidence(self):
         found = tool.problems([RISK, {**RISK, "evidence": "", "serves": "O-404"}])
         self.assertIn("R-9: used more than once", found)
