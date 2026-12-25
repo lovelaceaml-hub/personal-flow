@@ -420,7 +420,8 @@ struct NearVoiceStreamTests {
 
     /// The whole way of a dictation, with a live service that heard the person and a video, and a saved
     /// recording in which every word is heard.
-    private func withCoordinator(on: Bool, whileListening: @escaping @Sendable () throws -> Void = {}, _ body: (DictationCoordinator, Speaker, URL) async throws -> Void) async throws {
+    private func withCoordinator(on: Bool, whileListening: @escaping @Sendable () throws -> Void = {},
+                                 isolation: isolated (any Actor)? = #isolation, _ body: (DictationCoordinator, Speaker, URL) async throws -> Void) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("pf-near-voice-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         var scene = Scene(playing: -54)
@@ -510,6 +511,44 @@ struct NearVoiceStreamTests {
             #expect(result.styleNotice?.contains("under Original") == true)
             #expect(database.listNotes().first?.body == "Pay it on Monday.")
             #expect(database.historyItem(id: "n")?.rawText == "Pay $80 on Friday. Welcome back to the show.")
+        }
+    }
+
+    @MainActor private final class Actions: RecordActions {
+        let coordinator: DictationCoordinator
+        var playingHistoryID: String?
+        init(_ coordinator: DictationCoordinator) { self.coordinator = coordinator }
+        func togglePlayback(for item: HistoryItem) -> String? { nil }
+        func copyText(_ text: String) {}
+        func retryRecording(id: String) async -> RetryResult {
+            do { return .done(notice: try await coordinator.retryFailedItem(id: id).styleNotice) } catch { return .failed(error.localizedDescription) }
+        }
+    }
+
+    @Test("what the wand made of a voice note stays when every voice comes back, and Undo still works")
+    @MainActor func everyVoiceAfterTheWand() async throws {
+        try await withCoordinator(on: true) { coordinator, speaker, wav in
+            let streamer = try await speaker.speak(into: coordinator.startStreamingSession())
+            _ = try await coordinator.processRecording(requestID: "n", audioURL: wav, source: .iPhoneNote, durationMS: 2_000,
+                                                       saveToNotes: true, activeStreamer: streamer)
+            #expect(coordinator.database.historyItem(id: "n")?.isAsWritten == true)
+            let model = RecordsModel(coordinator: coordinator, archive: MeetingArchive(directory: coordinator.database.rootDirectory, profileID: UUID()),
+                                     autosaveDelay: .seconds(600), undoTime: .seconds(600))
+            let actions = Actions(coordinator)
+            model.actions = actions
+            model.cleaner = { _, _ in "The bill is due on Friday." }
+            model.reload()
+            model.open(.note("n"))
+            let record = FlowRecord.note(try #require(model.notes.first)), said = model.words(of: record)
+            await model.cleanUp(record)
+            let item = try #require(coordinator.database.historyItem(id: "n"))
+            #expect(item.deliveredText == "The bill is due on Friday." && item.canRetryWithEveryVoice && !item.isAsWritten)
+
+            await model.retry(item)
+            #expect(model.notes.first?.body == "The bill is due on Friday." && model.problem?.contains("under Original") == true)
+            #expect(model.openedRecording?.rawText == "Pay $80 on Friday. Welcome back to the show.")
+            model.undoWand(record)
+            #expect(model.words(of: record) == said && said != "The bill is due on Friday.")
         }
     }
 

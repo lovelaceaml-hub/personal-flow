@@ -915,7 +915,7 @@ public final class DictationCoordinator: Sendable {
         triggerBackgroundSync()
         var notice = styled.refusal?.notice(style: styled.style?.name ?? "Cleanup")
         if !hasNote, database.listNotes().contains(where: { $0.id == item.id }) {
-            notice = "You edited this note, so it stays as it is. Every voice is under Original."
+            notice = "This note keeps its text. Every voice is under Original."
         }
         return DictationPipelineResult(item: item, text: styled.text, rawText: heard.text, polished: styled.polished,
                                        styleNotice: notice, refusal: styled.refusal)
