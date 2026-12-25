@@ -183,6 +183,15 @@ public struct HistoryItem: Codable, Sendable, Identifiable, Equatable {
         (asrModel ?? "").split(separator: "+").lazy.compactMap { $0.hasPrefix("near") ? Int($0.dropFirst(4)) : nil }.first ?? 0
     }
 
+    /// Says so in a few words, or nil when every word is there.
+    var leftOutNotice: String? {
+        switch leftOutWords {
+        case 0: nil
+        case 1: "1 word of a distant voice left out"
+        default: "\(leftOutWords) words of distant voices left out"
+        }
+    }
+
     /// The text is still what the app wrote for the recording. The wand's own instructions, Clean up and styles for
     /// finished text change only what is delivered. After a refused style this says no, so nothing is written over.
     var isAsWritten: Bool {

@@ -60,7 +60,7 @@ By hand:
 - The list never opens after a double tap, a hold, a special character typed with Right Option, a click or scrolling with the key, in a password field, or with nothing selected. Double tap and hold are as fast as before.
 - Click the wand on the bar while changing text by voice: the list opens, also when you then let go of the key.
 - Dictate with no text field open: the note is saved.
-- **Distant voices:** switch **Leave out distant voices** on and play a video across the room. Dictate three sentences and wait 5 seconds after each: all of yours arrive, and most of the video's words do not. In the record, **Bring back** gets the video's words back. Stop the video, say one sentence much more softly and let someone beside you add one: both are there. Switch it off and repeat with the video: its words are back. Repeat with AirPods.
+- **Distant voices:** switch **Leave out distant voices** on and play a video across the room. Dictate three sentences and wait 5 seconds after each: all of yours arrive, and most of the video's words do not, and a short message says how many words were left out. In the record, **Bring back** gets the video's words back. Stop the video, say one sentence much more softly and let someone beside you add one: both are there. Switch it off and repeat with the video: its words are back. Repeat with AirPods.
 - Speak the moment the key goes down and stop as it comes up. The first and last words are there.
 - During a dictation connect or disconnect AirPods, quit the app, and close the lid. Each time the speech is in Records with **Retry**.
 - Tap another key while dictating hands-free. The recording goes on.

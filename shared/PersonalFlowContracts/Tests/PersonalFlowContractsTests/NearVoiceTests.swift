@@ -490,6 +490,7 @@ struct NearVoiceStreamTests {
             #expect(first.rawText == "Pay $80 on Friday.")
             let saved = try #require(coordinator.database.historyItem(id: "n"))
             #expect(saved.leftOutWords == 5 && saved.canRetryWithEveryVoice && !saved.canRetry && !saved.needsAttention)
+            #expect(coordinator.notice(for: first) == "5 words of distant voices left out")
 
             let again = try await coordinator.retryFailedItem(id: "n")
             #expect(again.rawText == "Pay $80 on Friday. Welcome back to the show.")
@@ -497,6 +498,36 @@ struct NearVoiceStreamTests {
             #expect(item.rawText == again.rawText && item.deliveredText == again.text && item.state == .savedToNotes)
             #expect(item.leftOutWords == 0 && !item.canRetryWithEveryVoice)
             #expect(coordinator.database.listNotes().first?.body == again.text)
+            #expect(coordinator.notice(for: again) == nil)
+        }
+    }
+
+    @Test("left-out words are said beside a refused style or news that is told once, and never in place of them")
+    func leftOutNotice() async throws {
+        try await withCoordinator(on: true) { coordinator, _, _ in
+            let database = coordinator.database
+            func said(_ near: String, _ notice: String? = nil) -> String? {
+                let item = HistoryItem(id: "a", source: .macDictation, state: .delivered, rawText: "Pay $80.", deliveredText: "Pay $80.",
+                                       asrModel: "deepgram-nova-3\(near)+realtime")
+                return coordinator.notice(for: DictationPipelineResult(item: item, text: "Pay $80.", rawText: "Pay $80.", polished: false,
+                                                                       styleNotice: notice))
+            }
+            #expect(said("") == nil && said("+near0") == nil)
+            #expect(said("+near1") == "1 word of a distant voice left out")
+            let refused = "Kept your words. Professional was not available."
+            #expect(said("", refused) == refused)
+            #expect(said("+near5", refused) == refused + "\n5 words of distant voices left out")
+            // A default style was deleted on the other device.
+            var mine = ToneProfile(id: "mine", name: "Mine", instructions: "Plain words.", updatedAt: Date(), freedom: .light)
+            try database.upsertTone(mine)
+            for place in StylePlace.allCases { try database.setDefaultStyle("mine", for: place) }
+            mine.deletedAt = Date()
+            mine.updatedAt = Date().addingTimeInterval(1)
+            var arriving = EncryptedGistSync().exportLocalSnapshot(from: database)
+            arriving.tones = [mine]
+            try database.importSnapshot(arriving)
+            #expect(said("+near5") == "“Mine” was deleted, so Automatic is used instead.\n5 words of distant voices left out")
+            #expect(said("+near5") == "5 words of distant voices left out", "The news is told once, the words every time")
         }
     }
 
