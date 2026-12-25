@@ -1359,15 +1359,11 @@ struct CleanupStyleTests {
         }
     }
 
-    @Test("With nothing released, apps that came with a tone and saved strengths send what they did, and selected text keeps every rewrite", .noStylesReleased)
+    @Test("With nothing released, every app gets the same cleanup, saved strengths send what they did, and selected text keeps every rewrite", .noStylesReleased)
     func restIsUnchanged() async throws {
         for migrated in [false, true] {
             try await automaticIsUnchanged(migrated: migrated)
-            for app in [("com.apple.mail", "Email", "Format as polished email prose with clear paragraph breaks."),
-                        ("com.microsoft.teams2", "Work & Direct", "Write clearly, concisely, and professionally without unnecessary fluff."),
-                        ("com.apple.MobileSMS", "Casual", "Keep it relaxed and natural for quick texting; light punctuation.")] {
-                try await shippedAppsAreUnchanged(app: app, migrated: migrated)
-            }
+            for app in ["com.apple.mail", "com.microsoft.teams2", "com.apple.MobileSMS"] { try await everyAppIsCleanedAlike(bundle: app, migrated: migrated) }
         }
         for strength in [CleanupStrength.light, .concise] { try await strengthIsUnchanged(strength: strength) }
         try await withRoot { root in
