@@ -165,7 +165,8 @@ enum WebMicScripts {
         if (stale()) { teardown(s); return; }
 
         live = s;
-        post({kind:'started', gen: gen, text: 'rate=' + s.ctx.sampleRate + ' state=' + s.ctx.state});
+        post({kind:'started', gen: gen, text: 'rate=' + s.ctx.sampleRate + ' state=' + s.ctx.state,
+              mic: (s.stream.getAudioTracks()[0] || {}).label || ''});
       } catch(e) {
         teardown(s);
         if (!stale()) post({kind:'error', gen: gen, text: e.name + ': ' + e.message});

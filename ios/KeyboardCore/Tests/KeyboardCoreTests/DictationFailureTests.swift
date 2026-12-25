@@ -8,8 +8,8 @@ struct DictationFailureTests {
     @Test("A failed dictation is shown whatever else the bar could show")
     func failureFirst() {
         let flags: [WritableKeyPath<TopBar.Conditions, Bool>] = [
-            \.blocked, \.editing, \.editMessage, \.selection, \.editUndo, \.replacementUndo, \.correction,
-            \.swipeMissed, \.swipeChoices, \.finishedMessage, \.emoji, \.typingMessage, \.dictationUndo
+            \.blocked, \.editing, \.editMessage, \.editUndo, \.replacementUndo, \.correction,
+            \.swipeMissed, \.swipeChoices, \.emoji, \.hasWork, \.dictationUndo
         ]
         for flag in flags {
             var now = TopBar.Conditions()
@@ -25,8 +25,9 @@ struct DictationFailureTests {
     func order() {
         var now = TopBar.Conditions()
         #expect(TopBar.showing(now) == .suggestions)
-        now.finishedMessage = true
-        #expect(TopBar.showing(now) == .finishedMessage)
+        // Text in the field changes nothing: the words stay, and the wand is always beside them.
+        now.hasWork = true
+        #expect(TopBar.showing(now) == .suggestions)
         now.dictationUndo = true
         #expect(TopBar.showing(now) == .dictationUndo)
         now.correction = true
@@ -35,14 +36,14 @@ struct DictationFailureTests {
         #expect(TopBar.showing(now) == .swipeChoices)
         now.editUndo = true
         #expect(TopBar.showing(now) == .editUndo)
-        now.selection = true
-        #expect(TopBar.showing(now) == .selection)
+        now.editMessage = true
+        #expect(TopBar.showing(now) == .editMessage)
 
         now = TopBar.Conditions(typing: false, processing: true, swipeChoices: true)
         #expect(TopBar.showing(now) == .processing)
-        now = TopBar.Conditions(blocked: true, typingMessage: true)
+        now = TopBar.Conditions(blocked: true, hasWork: true)
         #expect(TopBar.showing(now) == .blockedTyping)
-        now.typingMessage = false
+        now.hasWork = false
         #expect(TopBar.showing(now) == .blocked)
     }
 

@@ -39,14 +39,12 @@ private func engage(
 @Suite("The hold gesture")
 struct HoldGestureTests {
 
-    @Test("saved transforms enter sending without submitting the voice recording")
-    func savedTransformLeavesTheMicrophoneFlow() {
+    @Test("the wand on the pill drops the recording, and letting go of the key then changes nothing")
+    func wandLeavesTheMicrophoneFlow() {
         var machine = makeMachine()
         engage(&machine)
-        #expect(machine.handle(.savedTransformChosen(requestID: fixedID)) == [.showPill(.working)])
-        #expect(machine.handle(.keyUp(at: 1)).isEmpty)
-        let effects = machine.handle(.responseReceived(requestID: fixedID, response: response(), at: 2))
-        #expect(effects.contains(.pasteReplacement(requestID: fixedID, text: rewritten)))
+        #expect(machine.handle(.escPressed(at: 1)) == [.hidePill, .deleteRecording(requestID: fixedID)])
+        #expect(!machine.isBusy && machine.handle(.keyUp(at: 2)).isEmpty)
     }
 
     @Test("a keyboard shortcut cancels the command hold")
