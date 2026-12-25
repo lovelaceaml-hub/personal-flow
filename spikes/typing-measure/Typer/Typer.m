@@ -24,9 +24,11 @@
 @implementation Typer
 - (NSString *)env:(NSString *)k or:(NSString *)d { return NSProcessInfo.processInfo.environment[k] ?: d; }
 
-- (void)walk:(id<XCUIElementSnapshot>)s into:(NSMutableDictionary *)m raw:(NSMutableArray *)raw {
+// Inside another app's keyboard the frames count from the keyboard's own corner: its first view is as large as the
+// view that holds it, but sits at 0,0. `by` is that corner on the screen.
+- (void)walk:(id<XCUIElementSnapshot>)s by:(CGPoint)by into:(NSMutableDictionary *)m raw:(NSMutableArray *)raw {
     if (s.elementType == XCUIElementTypeKey || s.elementType == XCUIElementTypeButton || s.elementType == XCUIElementTypeOther || s.elementType == XCUIElementTypeStaticText) {
-        CGRect f = s.frame; NSString *l = s.label.length ? s.label : @"", *i = s.identifier ?: @"";
+        CGRect f = CGRectOffset(s.frame, by.x, by.y); NSString *l = s.label.length ? s.label : @"", *i = s.identifier ?: @"";
         [raw addObject:@{@"type": @(s.elementType), @"label": l, @"id": i, @"frame": @[@(f.origin.x), @(f.origin.y), @(f.size.width), @(f.size.height)]}];
         if (s.elementType == XCUIElementTypeKey || s.elementType == XCUIElementTypeButton) {
             NSString *k = (i.length ? i : l).lowercaseString;
@@ -34,13 +36,17 @@
             if (k.length && f.size.width > 1) m[k] = [NSValue valueWithCGRect:f];
         }
     }
-    for (id<XCUIElementSnapshot> c in s.children) [self walk:c into:m raw:raw];
+    for (id<XCUIElementSnapshot> c in s.children) {
+        CGRect a = s.frame, b = c.frame;
+        BOOL moved = CGSizeEqualToSize(a.size, b.size) && CGPointEqualToPoint(b.origin, CGPointZero) && !CGPointEqualToPoint(a.origin, CGPointZero);
+        [self walk:c by:moved ? CGPointMake(by.x + a.origin.x, by.y + a.origin.y) : by into:m raw:raw];
+    }
 }
 - (NSMutableDictionary *)readKeys:(XCUIApplication *)app raw:(NSMutableArray *)raw {
     NSMutableDictionary *m = [NSMutableDictionary dictionary]; NSError *e;
     BOOL ours = [[self env:@"PFT_OURS" or:@"0"] boolValue];
     id<XCUIElementSnapshot> s = [(ours ? (XCUIElement *)app : app.keyboards.firstMatch) snapshotWithError:&e];
-    XCTAssertNotNil(s, @"%@", e); [self walk:s into:m raw:raw];
+    XCTAssertNotNil(s, @"%@", e); [self walk:s by:CGPointZero into:m raw:raw];
     if (ours) for (NSArray *n in @[@[@"backspace", @"delete"], @[@"123", @"more"], @[@"abc", @"more"]]) if (m[n[0]] && !m[n[1]]) m[n[1]] = m[n[0]];
     return m;
 }

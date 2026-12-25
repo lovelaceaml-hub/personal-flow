@@ -31,5 +31,6 @@ for ms in 300 150 90; do
     -collect-test-diagnostics never > "$OUT/test-$ms.log" 2>&1; echo "$ms ms: exit $?"
   grep -E "error:" "$OUT/test-$ms.log" | head -3
   [ -s "$OUT/ours-$ms.jsonl" ] || { echo "nothing typed"; exit 1; }
+  grep -qv '"text":""' "$OUT/ours-$ms.jsonl" || { echo "every text is empty: the taps missed the keyboard"; exit 1; }
   python3 "$ROOT/scripts/typing-simulation.py" score "$OUT/ours-$ms.jsonl" --speed normal --limit 50 | grep -A8 "One plain"
 done
