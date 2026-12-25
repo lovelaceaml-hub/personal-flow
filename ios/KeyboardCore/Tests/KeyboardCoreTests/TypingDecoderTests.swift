@@ -71,13 +71,18 @@ struct TypingDecoderTests {
             ("canyou", "can you"), ("onmyway", "on my way"), ("letmeknow", "let me know"), ("alot", "a lot"),
             ("ithink", "I think"), ("iwant", "I want"), ("imgoing", "I'm going"), ("thisis", "this is"), ("alittle", "a little"),
             ("havea", "have a"), ("rightnow", "right now"), ("calltomorrow", "call tomorrow"), ("atnoon", "at noon"),
-            ("yourhelp", "your help"), ("talkafterlunch", "talk after lunch")
+            ("yourhelp", "your help"), ("talkafterlunch", "talk after lunch"),
+            ("iwould", "I would"), ("ilove", "I love"), ("iam", "I am"), ("needto", "need to"), ("afew", "a few"), ("witha", "with a"),
+            ("allday", "all day")
         ] {
             let result = rank(typed, before: "Hello ")
             #expect(result?.words.first == meant && result?.confident == true, "\(typed)")
         }
-        // This one is only offered first.
-        #expect(rank("sendthefile", before: "Hello ")?.words.first == "send the file")
+        // Offered first, whether or not Space puts it in.
+        for (typed, meant) in [("sendthefile", "send the file"), ("theupdatedfile", "the updated file"), ("keyboardswork", "keyboards work"),
+                               ("leaveearly", "leave early"), ("ontheway", "on the way"), ("worktoday", "work today")] {
+            #expect(rank(typed, before: "Hello ")?.words.first == meant, "\(typed)")
+        }
         // Another slip besides the missing space.
         for (typed, meant) in [("keybordswork", "keyboards work"), ("onthewayy", "on the way"), ("calltomorow", "call tomorrow")] {
             #expect(rank(typed)?.words.contains(meant) == true, "\(typed)")

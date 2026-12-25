@@ -18,7 +18,7 @@ Apple's spelling checker decides what is a word, and the list only says how comm
 | Balanced | the best reading wins | needs a clear lead | needs a large lead |
 | Aggressive | also when it is close | needs a lead | needs a clear lead |
 
-A missing apostrophe has its own, smaller margin. "Were" is a word, so "we're" must still be the better reading.
+A missing apostrophe has its own, smaller margin. "Were" is a word, so "we're" must be clearly better.
 
 These are never replaced: saved names and learned words, short forms of chat, codes, addresses, words with capitals inside, and fields that switch correction off. A saved name is not put in without asking either. After a word left as typed, the bar offers its likely repairs.
 
