@@ -217,6 +217,18 @@ struct SpeechCleanupTests {
         ("Alright, no class on Friday.", "Class on Friday."), ("Hey everyone, no meeting today, see you on Monday.", "Meeting today, see you on Monday."),
         ("Yeah, no rain on Saturday.", "Rain on Saturday."), ("Lena's place is kinda small, no pets allowed.", "Lena's place is small, pets allowed."),
         ("Dinner's at seven, no gifts.", "Dinner is at 7, gifts."),
+        // What a second reader found, each with "no", "not" or "maybe" lost.
+        ("Okay guys, no phones at the table tonight.", "Phones at the table tonight."), ("Alright, no need to call me back.", "Need to call me back."),
+        ("We need 12 chair, no table.", "We need 12 chairs, table."), ("I wanna order the soup, no cream, and 2 salads.", "I want to order the soup, cream, and 2 salads."),
+        ("He's gonna drive us home, no charge.", "He's going to drive us home and charge."), ("Hey I'm gonna come by tomorrow, no need to cook.", "I'm going to come by tomorrow, need to cook."),
+        ("The class is Wednesdays, no Friday class in July.", "The class is on Wednesday, Friday class in July."), ("Trash goes out Tuesday, no Thursday pickup.", "Trash goes out on Tuesdays, Thursday pickup."),
+        ("The table seats six, no eight year olds please.", "The table seats 6, 8 year olds please."), ("It's ten dollars, no five dollar bills please.", "It's $10, $5 bills please."),
+        ("We need 12 chairs, no 14.", "We need chairs, 14."), ("I don't have the keys, sorry, I left them with Omar.", "I left them with Omar."),
+        ("You don't need to come early, actually, you can come at 7.", "You can come at 7."), ("I don't know if Lena is free, I mean, she works on Friday.", "She works on Friday."),
+        ("Don't wait for me, sorry, I'm running late.", "I'm running late."), ("I can't Friday, sorry, I'm in Reno until Sunday.", "I'm in Reno until Sunday."),
+        ("I didn't call Omar, sorry, I will call him tonight.", "I will call him tonight."), ("We're not open on Sunday, sorry, we open again on Monday at 9.", "We open again on Monday at 9."),
+        ("I don't drink coffee, sorry, I only drink tea.", "I only drink tea."), ("Maybe I'll paint it, I mean, I'll paint the door for sure.", "I'll paint the door for sure."),
+        ("Bring 4 cakes. Lena is coming at 6, wait no, at 7.", "Bring cakes. Lena is coming at 7."), ("Don't call Lena. Call Omar at 5. Oh never mind, I'll call him.", "Call Lena. I'll call Omar."),
         // Good ones, and refused all the same: only "no wait", "make that" and their like excuse a lost "no" or "not".
         // The spoken words are pasted then. After "sorry", one mistake would say the opposite.
         ("Send it to Omar. No, sorry, to Lena.", "Send it to Lena."), ("I can't come on Monday, sorry, I can't come on Tuesday.", "I can't come on Tuesday."),
