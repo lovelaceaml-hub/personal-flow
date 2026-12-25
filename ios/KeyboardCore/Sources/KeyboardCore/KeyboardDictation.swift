@@ -112,6 +112,7 @@ public final class KeyboardDictation {
     private var continuous: ContinuousDictationStore? { database.map(ContinuousDictationStore.init(database:)) }
     private var continuousWatch: Task<Void, Never>?
     private var requestExpiry: Task<Void, Never>?
+    private var cancelledOffer: Task<Void, Never>?
     private weak var target: (any KeyboardTextTarget)?
 
     private(set) var swipeWords: [String] = []
@@ -321,6 +322,8 @@ public final class KeyboardDictation {
     public func keyboardDidHide() {
         appLaunch.reset()
         clearFailure()
+        cancelledOffer?.cancel() // It is in Records. An old message would greet the next app.
+        cancelledOffer = nil
         continuousWatch?.cancel()
         continuousWatch = nil
         requestExpiry?.cancel() // The app is opening.
@@ -574,6 +577,8 @@ public final class KeyboardDictation {
 
     func startDictation(context: FieldContext? = nil) {
         guard !phase.isBusy else { return }
+        cancelledOffer?.cancel()
+        cancelledOffer = nil
         if blocker != nil { refreshFromHost() }
         guard blocker == nil, hasFullAccess else { return }
         // An undelivered result stays visible until the user inserts or dismisses it.
@@ -873,10 +878,10 @@ public final class KeyboardDictation {
 
     /// The app or an earlier keyboard records this one, and saves it a moment after Cancel.
     private func offerCancelled(_ id: String) {
-        Task { @MainActor [weak self] in
+        cancelledOffer = Task { @MainActor [weak self] in
             for _ in 0..<30 {
                 do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
-                guard let self, self.phase == .warmIdle else { return }
+                guard let self, !Task.isCancelled, self.phase == .warmIdle else { return }
                 guard let item = self.database?.historyItem(id: id), item.state == .cancelled, item.canRetry else { continue }
                 if let message = DictationFailure.cancelled(.kept, id: id) { self.phase = .failed(message) }
                 return
@@ -887,8 +892,9 @@ public final class KeyboardDictation {
     /// Ends whatever is running and deletes a recording that is still open.
     func cancelDictation() {
         unregister()
-        if let continuousID, let continuous, !continuous.cancel(continuousID), let taken = continuous.claim(continuousID) {
-            // It had just been closed and saved. Nothing may send it now.
+        if let continuousID, let continuous, !continuous.cancel(continuousID),
+           let taken = continuous.claim(continuousID) ?? (continuous.current?.id == continuousID ? continuous.takeNews() : nil) {
+            // It had just been saved, or ended by a call or the limit. Nothing may send it now.
             coordinator?.dropContinuousDictation(taken.id, seconds: taken.seconds, styleID: taken.styleID)
         }
         continuousID = nil

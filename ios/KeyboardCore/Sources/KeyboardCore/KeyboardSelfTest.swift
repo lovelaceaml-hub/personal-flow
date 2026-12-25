@@ -132,7 +132,7 @@ public enum KeyboardSelfTest {
         input.startDictation()
         checks["inPlaceCancelKeeps"] = false
         if await waitFor({ input.isMicrophoneReady || !input.phase.isBusy }), input.isMicrophoneReady, let own = app.current?.id {
-            try? await Task.sleep(for: .milliseconds(3_000))
+            try? await Task.sleep(for: .milliseconds(4_000))
             input.keyboardDidHide()
             input.refreshFromHost()
             try? await Task.sleep(for: .milliseconds(500))
