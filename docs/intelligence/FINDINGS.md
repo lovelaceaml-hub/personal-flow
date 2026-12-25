@@ -9,7 +9,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | [G-3](#g-3) | Publish a clean history | High | Planned | 2026-12-29 |
 | [G-8](#g-8) | Build files of finished work filled the Mac's disk | High | Verified | 2026-12-23 |
 | [G-12](#g-12) | The scheduled iPhone renewal failed four times in a row | High | Implemented | 2026-12-27 |
-| [G-13](#g-13) | The family app has no record here, and its renewal runs unmerged code | High | Identified | 2026-12-26 |
+| [G-13](#g-13) | The family app has no record here, and its renewal runs unmerged code | High | Identified | 2026-12-31 |
 | [G-18](#g-18) | Heavy builds ran on the Mac while GitHub ran the same check | High | Implemented | 2027-01-04 |
 | [G-27](#g-27) | No governance register, job list or measurements, and no word for made but not checked | High | Implemented | 2027-01-04 |
 | [G-17](#g-17) | The Mac check ran more than it needed to | Medium | Implemented | 2027-01-06 |
@@ -120,23 +120,23 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Cause: Xcode did not return a longer profile, and the old script had no way to make it
 - Action: Renewal fixes merged in pull request 29
 - Owner: Coordinating session. Due: 2026-12-27. Blocked by: None
-- Expected: The phone app never stops opening. Measured: The profile of iPhone 3.15 ends January 1, 2027 at 8:00 AM
+- Expected: The phone app never stops opening. Measured: The profile of iPhone 3.16 ends January 1, 2027 at 1:32 PM
 - Check: A scheduled run logs a later profile expiry and the receipt changes at that time. Result: December 25, 2026, 8:02 AM: the scheduled run built and installed iPhone 3.15 by itself, the phone confirmed the version, and the receipt changed to a profile about 10 hours longer. That was a new version, not a renewal that was due
-- Next: Read the job's log and receipt after 11:30 PM on December 26 and 8:00 AM on December 27: the first run with fewer than 126 hours left should renew. By hand: bash scripts/resign-iphone.sh --force with the phone unlocked. Last review: 2026-12-25
+- Next: Read the job's log and receipt after 8:00 AM on December 27: the first run with fewer than 126 hours left should renew. By hand: bash scripts/resign-iphone.sh --force with the phone unlocked. Last review: 2026-12-25
 
 ## G-13
 
 **The family app has no record here, and its renewal runs unmerged code**
 
 - Found: 2026-12-23. Where: Branch codex/family-signing-refresh, pull request 23 and Mac job app.personalflow.family.renew
-- Evidence: 1 branch, 20 commits ahead and 263 behind main, with draft pull request 23. It holds the work of the older family branches. The job writes no log or heartbeat and lacks the December 23 renewal fixes. The profile ends December 28, 2026 at 4:05 PM
+- Evidence: 1 branch, 20 commits ahead and 263 behind main, with draft pull request 23. It holds the work of the older family branches. The job writes no log or heartbeat and lacks the December 23 renewal fixes. On December 25, 2026 the job renewed it: the profile ends January 1, 2027 at 8:05 AM
 - Severity High, priority 1. Status: **Identified**
 - Cause: The work was never merged
 - Action: Bring the renewal fixes over, add a log, then merge the family app or record why it stays apart. Write down what is kept about its user
-- Owner: Codex family thread, with Anthony. Due: 2026-12-26. Blocked by: The family phone must be near the Mac
+- Owner: Codex family thread, with Anthony. Due: 2026-12-31. Blocked by: The family phone must be near the Mac
 - Expected: The family phone keeps working and gets the lost-recording fixes. Measured: 1 of 3 Mac jobs has no log
-- Check: The receipt shows an expiry after December 28, and the branch is merged or has a written reason. Result: Read December 23, 2026
-- Next: Read the receipt after 11:35 PM on December 24. Anthony asked for a renewal every other day, so its window is 126 hours too. Last review: 2026-12-24
+- Check: The receipt shows an expiry after December 28, and the branch is merged or has a written reason. Result: Receipt read December 25, 2026. A merge with main has 93 conflicts
+- Next: Anthony wants the new version on this phone too. That needs the family connection and its own library brought into main first, as a piece of work of its own. Last review: 2026-12-25
 
 ## G-18
 
@@ -425,7 +425,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Action: Correct the table, and let the install script ask for it each time
 - Owner: Governance thread. Due: 2027-01-10. Blocked by: None
 - Expected: The first page someone opens is right. Measured: 8 corrections on December 23. On December 24 the Mac line was four versions behind again
-- Check: The table matches the app's version and the signing receipt. Result: December 25, 2026: the table was compared with the installed Mac app, 2.20 build 35, and with the signing receipt of the phone, 3.15 build 44, right after both installs
+- Check: The table matches the app's version and the signing receipt. Result: December 25, 2026: the table was compared with the installed Mac app, 2.21 build 36, and with the signing receipt of the phone, 3.16 build 45, right after both installs
 - Next: Do the same after the next release. Last review: 2026-12-25
 
 ## G-29
