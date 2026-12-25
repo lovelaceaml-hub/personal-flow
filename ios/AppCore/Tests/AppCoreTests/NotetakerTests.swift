@@ -111,6 +111,28 @@ struct NotetakerTests {
         #expect(pages.open == nil, "Closed by hand it stays closed")
     }
 
+    @Test func anotherPlaceKeepsTheTitleAndNothingOpensByItself() {
+        var pages = NotetakerPages(open: .recording)
+        pages.leave(isPreparing: true)
+        #expect(pages.open == nil && pages.isSetAside, "The title waits for Record meeting")
+        pages.comeBack()
+        #expect(pages.open == nil, "A later note does not bring it back over the place")
+        pages.showRecording()
+        #expect(!pages.isSetAside)
+
+        var waiting = NotetakerPages(open: .recording)
+        waiting.makeRoom(isPreparing: true)
+        waiting.leave(isPreparing: true)
+        waiting.comeBack()
+        #expect(waiting.open == .recording, "Looking around during a note changes nothing")
+
+        for sheet in [NotetakerPages.Sheet.search, .ask] {
+            var other = NotetakerPages(open: sheet)
+            other.leave(isPreparing: true)
+            #expect(other.open == nil && !other.isSetAside)
+        }
+    }
+
     @Test func aMeetingThatStopsIsShownInsteadOfTheSearch() {
         for (before, after) in [(NotetakerPages.Sheet.search, NotetakerPages.Sheet.recording), (.ask, .recording), (.recording, .recording)] {
             var pages = NotetakerPages(open: before)

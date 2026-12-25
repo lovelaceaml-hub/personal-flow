@@ -68,8 +68,15 @@ struct RecordingSheet: View {
     private var start: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                Toggle("Transcript while recording", isOn: $notetaker.wantsLive).frame(minHeight: 44)
+                    .disabled(!notetaker.wantsLive && !notetaker.host.config.hasDeepgramKey)
+                Text((notetaker.host.config.hasDeepgramKey ? "" : "Add a Deepgram key in Settings first. ") + "The sound of the meeting, with everyone’s voices, goes to Deepgram while you record. This costs about 30 US cents an hour, on top of the transcript after you stop. Deepgram is asked not to keep it or learn from it.")
+                    .font(.footnote).foregroundStyle(.secondary)
                 Toggle("Everyone has agreed to recording", isOn: $notetaker.hasConsent).frame(minHeight: 44)
-                Text("Tell the others what will be recorded. The recording stays on this iPhone until you stop. Then its audio goes to your transcription service, and is deleted here once the transcript is saved.")
+                    .padding(.top, 8)
+                Text(notetaker.sendsLive
+                     ? "Tell the others what will be recorded, and that the sound goes to Deepgram during the meeting. When you stop, the recording on this iPhone goes to your transcription service, and is deleted here once the transcript is saved."
+                     : "Tell the others what will be recorded. The recording stays on this iPhone until you stop. Then its audio goes to your transcription service, and is deleted here once the transcript is saved.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 20)
@@ -93,7 +100,8 @@ struct RecordingSheet: View {
             }
             switch notetaker.page {
             case .thoughts: thoughts
-            case .transcript: waiting("The transcript comes when you stop", "text.quote", "Until then nothing is sent. Every word is being recorded on this iPhone.")
+            case .transcript:
+                if let live = capture.live { LiveTranscriptPage(live: live, isSaving: capture.saving != nil) } else { waiting("The transcript comes when you stop", "text.quote", "Until then nothing is sent. Every word is being recorded on this iPhone.") }
             case .summary: waiting("The summary comes when you stop", "list.bullet", "Decisions and action items are picked out on this iPhone. An AI summary is made only when you ask for one.")
             }
         }
@@ -153,6 +161,76 @@ struct RecordingSheet: View {
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
         .background(Color(.systemBackground))
+    }
+}
+
+/// What was heard so far. A preview: the transcript that is saved comes from the recording.
+private struct LiveTranscriptPage: View {
+    let live: MeetingLiveTranscript
+    let isSaving: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(status).font(.footnote).foregroundStyle(needsAttention ? AnyShapeStyle(FlowTheme.attention) : AnyShapeStyle(.secondary))
+                if maySend {
+                    Button { live.stop() } label: { Text("Stop sending").frame(minHeight: 30) }.buttonStyle(.bordered)
+                        .accessibilityHint("Ends the preview. The recording goes on.")
+                }
+            }
+            .padding(.horizontal, 20)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    ForEach(live.words.lines) { line in
+                        switch line.content {
+                        case .words(let words): row(words, at: line.start)
+                        case .missing(let end): Text(missing(from: line.start, until: end)).font(.footnote).foregroundStyle(FlowTheme.attention)
+                        }
+                    }
+                    if !live.words.current.isEmpty { Text(live.words.current).foregroundStyle(.secondary) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 12)
+            }
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(.bottom, for: .sizeChanges)
+        }
+    }
+
+    private func row(_ words: String, at start: TimeInterval) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(RecordingBarState.timer(start)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+            Text(words)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func missing(from start: TimeInterval, until end: TimeInterval?) -> String {
+        let gap = end.map { "from \(RecordingBarState.timer(start)) to \(RecordingBarState.timer($0))" } ?? "since \(RecordingBarState.timer(start))"
+        return "No connection \(gap). The final transcript has these words."
+    }
+
+    private var maySend: Bool {
+        switch live.status {
+        case .connecting, .listening, .paused, .noConnection: !isSaving
+        case .refused, .ended, .stopped: false
+        }
+    }
+
+    private var needsAttention: Bool { !isSaving && (live.status == .noConnection || live.status == .refused) }
+
+    private var status: String {
+        if isSaving { return "Preview. The transcript from the recording is on its way." }
+        return switch live.status {
+        case .connecting: "Connecting. The sound goes to Deepgram as soon as there is a connection."
+        case .listening: live.words.lines.isEmpty && live.words.current.isEmpty ? "Listening. The words appear here." : "Preview. The final transcript comes when you stop."
+        case .paused: "Paused. Nothing is sent."
+        case .noConnection: "No connection, or Low Data Mode is on. The recording goes on, and the missing words come when you stop."
+        case .refused: "Deepgram refused the connection. Check its key in Settings and your credit at Deepgram. The recording goes on, and the transcript comes when you stop."
+        case .ended: "This preview ends after \(MeetingLiveTranscript.maxHours) hours to limit its cost. The recording goes on, and the transcript comes when you stop."
+        case .stopped: "You ended the preview. No more sound is sent while you record, and the transcript comes when you stop."
+        }
     }
 }
 

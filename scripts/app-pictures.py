@@ -17,8 +17,8 @@ from pathlib import Path
 
 APP = "com.anthony.personalflow"
 PROFILE = "AFD8B936-502C-4E50-AC29-9C5C0D4D6E80"  # MeetingArchive.defaultProfileID
-PAGES = ["place", "end", "meeting", "start", "recording", "bar", "keep", "search", "ask"]
-PICTURES = [(page, "light") for page in PAGES] + [(page, "dark") for page in ("place", "recording", "ask")]
+PAGES = ["place", "end", "meeting", "start", "recording", "transcript", "bar", "keep", "search", "ask"]
+PICTURES = [(page, "light") for page in PAGES] + [(page, "dark") for page in ("place", "recording", "transcript", "ask")]
 MEETINGS = [
     ("Garden committee", 0, 9, "South side is better. Ask about the water line before we dig.",
      ["We looked at three quotes for the shed.", "We decided to take the cedar shed from the second quote.",
@@ -93,6 +93,32 @@ def simctl(*words: str, seconds: int = 40) -> str:
     return subprocess.run(["xcrun", "simctl", *words], check=True, capture_output=True, text=True, timeout=seconds).stdout.strip()
 
 
+def photograph(device: str, picture: Path) -> None:
+    """On a phone with two screens "internal" can fit both. Then the one with the most to see is kept, because a
+    screen that is off gives a black picture."""
+    try:
+        simctl("io", device, "screenshot", "--display=internal", str(picture))
+        return
+    except subprocess.CalledProcessError as error:
+        if "display" not in error.stderr:
+            raise
+        refused = error
+    seen = []
+    for screen in range(1, 5):
+        one = picture.with_name(f"{picture.stem}-screen{screen}.png")
+        try:
+            simctl("io", device, "screenshot", f"--display={screen}", str(one))
+            seen.append(one)
+        except subprocess.CalledProcessError:
+            one.unlink(missing_ok=True)
+    if not seen:
+        raise refused
+    seen.sort(key=lambda one: one.stat().st_size)
+    seen.pop().replace(picture)
+    for one in seen:
+        one.unlink()
+
+
 def library(device: str) -> Path:
     """Where the app keeps its records: the shared group if it has one, or else its own folder."""
     folders = [Path(simctl("get_app_container", device, APP, "data")) / "Library/Application Support/PersonalFlow"]
@@ -139,11 +165,13 @@ def main() -> int:
             simctl("ui", device, "appearance", look)
             simctl("launch", "--terminate-running-process", device, APP, "-pfNotetaker", page, "-pfCalendar", "sample")
             time.sleep(6)
-            # On a phone with two screens, "internal" is the one that is on.
-            simctl("io", device, "screenshot", "--display=internal", str(folder / picture))
+            photograph(device, folder / picture)
             taken += 1
         except subprocess.SubprocessError as error:
-            print(f"No {picture}: {(getattr(error, 'stderr', '') or str(error)).strip()[:200]}")
+            # simctl names the file type first, also when all goes well. The reason comes after it, on more lines.
+            lines = (getattr(error, "stderr", "") or str(error)).splitlines()
+            why = " ".join(line.strip() for line in lines if line.strip() and not line.startswith("Detected file type"))
+            print(f"No {picture}: {why[:300]}")
     simctl("ui", device, "appearance", "light")
     print(f"{taken} of {len(PICTURES)} pictures of Notetaker")
     return 0 if taken else 1

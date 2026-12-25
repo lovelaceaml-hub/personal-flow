@@ -17,7 +17,7 @@ Anthony's own dictation app for Mac and iPhone. Speak, and clean text appears wh
 
 ## Where the words go
 
-Audio is saved on the device first. With a Deepgram key and live transcription switched on, it also goes to Deepgram while you speak, for live words. Otherwise, or if the live stream fails, the saved audio goes to Groq, OpenAI or Deepgram after you stop. Typing and swiping are recognized on the phone. Notes, words and recent dictations are encrypted before they sync through a private GitHub gist. Provider keys stay in Keychain.
+Audio is saved on the device first. With a Deepgram key and live transcription switched on, it also goes to Deepgram while you speak, for live words. Otherwise, or if the live stream fails, the saved audio goes to Groq, OpenAI or Deepgram after you stop. A meeting is sent only after you stop, unless you turn on **Transcript while recording** on the iPhone. Typing and swiping are recognized on the phone. Notes, words and recent dictations are encrypted before they sync through a private GitHub gist. Provider keys stay in Keychain.
 
 ## Build and check
 

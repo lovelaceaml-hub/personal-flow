@@ -41,7 +41,24 @@ final class NotetakerModel {
     var page = Page.thoughts
     var title = "" { didSet { if title != oldValue { writeSoon() } } }
     var thoughts = "" { didSet { if thoughts != oldValue { writeSoon() } } }
-    var hasConsent = false
+    /// The others agreed to what the page says at that moment. With a key that arrives later it says something else.
+    var hasConsent: Bool {
+        get { agreedToLive == sendsLive }
+        set { agreedToLive = newValue ? sendsLive : nil }
+    }
+    private var agreedToLive: Bool?
+    /// The transcript appears while a meeting is being recorded, and the sound goes to Deepgram for it.
+    var wantsLive: Bool {
+        didSet {
+            guard wantsLive != oldValue else { return }
+            hasConsent = false // The others agreed to something else.
+            do { try host.database.setSettings([MeetingLiveTranscript.enabledSetting: wantsLive ? "true" : "false"]) } catch {
+                problem = "This choice could not be saved. Check available storage."
+            }
+        }
+    }
+    /// Only Deepgram does this, so without its key nothing is sent.
+    var sendsLive: Bool { wantsLive && host.config.hasDeepgramKey }
     /// A very short recording was stopped, and the person has not said yet whether it stays.
     var asksToKeep = false
     /// Closing the search keeps its words.
@@ -56,6 +73,7 @@ final class NotetakerModel {
 
     init(host: SessionHost) {
         self.host = host
+        wantsLive = host.database.getSettingBool(MeetingLiveTranscript.enabledSetting, default: false)
         #if DEBUG
         calendar = CalendarModel(source: SampleCalendar.requested ?? SystemCalendar())
         #else
@@ -80,7 +98,7 @@ final class NotetakerModel {
         case .processing: return problem = "Your last note is still being transcribed. Try again in a moment."
         case .idle: break
         }
-        // A title typed before a note or dictation came in between is still there.
+        // A title typed before a note, a dictation or another place came in between is still there.
         let kept = title.isEmpty && pages.isSetAside ? self.title : title
         (self.title, thoughts, page, hasConsent, ending) = (kept, "", .thoughts, false, nil)
         isPreparing = true
@@ -90,11 +108,12 @@ final class NotetakerModel {
     func start() async {
         guard hasConsent, !isStarting, !isRecording else { return }
         guard host.beginMeetingCapture() else { return problem = "Finish your note or dictation first. Then you can record a meeting." }
+        let saidLive = sendsLive
         isStarting = true
         ownsMicrophone = true
         defer { isStarting = false }
         do {
-            try await capture.start(title: named)
+            try await capture.start(title: named, live: saidLive ? host.coordinator.meetingLiveTranscript() : nil)
             isPreparing = false
             pages.meetingStarted()
             write()
@@ -221,6 +240,9 @@ final class NotetakerModel {
 
     /// A note or dictation needs the screen, for its timer and Done.
     func makeRoom() { pages.makeRoom(isPreparing: isPreparing) }
+
+    /// Another place is shown, for example from a link or a widget.
+    func leave() { pages.leave(isPreparing: isPreparing) }
 
     /// It is over. The page to start a meeting comes back with its title.
     func comeBack() { if isPreparing { pages.comeBack() } }
