@@ -58,7 +58,7 @@ final class OpenAITranscriber: Sendable {
         }
         if config.hasASRKey || !config.hasDeepgramKey && attempts.isEmpty {
             attempts.append(("OpenAI", {
-                try await self.transcribe(audioURL: audioURL, apiKey: config.openAIKey, model: config.openAIFileASRModel, silence: $0)
+                try await self.transcribe(audioURL: audioURL, apiKey: config.openAIKey, model: config.openAIASRModel, silence: $0)
             }))
         }
         if config.hasDeepgramKey {

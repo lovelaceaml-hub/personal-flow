@@ -6,6 +6,7 @@ final class V2MacHotkeyTests: XCTestCase {
     func testDefaultBindingsAreFnAndRightOption() {
         let b = HotkeyBindings.default
         XCTAssertEqual(b.dictate, .fnGlobe)
+        XCTAssertNil(b.clickToDictate)
         XCTAssertEqual(b.commandAndPaste, .rightOption)
         XCTAssertTrue(b.dictate.matchesKeyCode(KeyCodes.fnGlobe))
         XCTAssertTrue(b.dictate.matchesKeyCode(KeyCodes.fnGlobeAppleSilicon))

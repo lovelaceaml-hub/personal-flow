@@ -39,7 +39,9 @@ final class ScriptedTransport: CloudHTTPTransport, @unchecked Sendable {
     }
 }
 
-func testWAV(seconds: Double, finished: Bool = true, level: UInt8 = 1) -> Data {
+/// A made-up recording at one steady level. The default is loud enough to hold speech. Level 1 is below
+/// what a voice reaches, for tests about silence.
+func testWAV(seconds: Double, finished: Bool = true, level: UInt8 = 8) -> Data {
     let bytes = Int(seconds * 32_000)
     func u32(_ v: Int) -> Data { withUnsafeBytes(of: UInt32(v).littleEndian) { Data($0) } }
     func u16(_ v: Int) -> Data { withUnsafeBytes(of: UInt16(v).littleEndian) { Data($0) } }
@@ -230,6 +232,116 @@ struct StabilityTests {
         }
     }
 
+    @Test("Cancel in the keyboard keeps 3 seconds or more, sends nothing unasked, and Retry works")
+    func keyboardCancel() async throws {
+        let transport = ScriptedTransport { _ in HTTPResponse(statusCode: 200, data: Self.deepgramReply) }
+        try await withCoordinator(CloudConfig(deepgramKey: "d"), transport: transport) { coordinator, db, _ in
+            func cancel(_ id: String, _ seconds: Double) throws -> (DictationCoordinator.CancelledRecording, URL) {
+                let url = db.recordingsDirectory.appendingPathComponent("\(id).wav")
+                try testWAV(seconds: seconds).write(to: url)
+                return (coordinator.cancelRecording(requestID: id, audioURL: url, seconds: seconds, source: .iPhoneKeyboard), url)
+            }
+            let (short, shortURL) = try cancel("short", 2.9)
+            #expect(short == .dropped)
+            #expect(db.historyItem(id: "short") == nil)
+            #expect(!FileManager.default.fileExists(atPath: shortURL.path))
+
+            let (long, longURL) = try cancel("long", 3)
+            #expect(long == .kept)
+            let item = try #require(db.historyItem(id: "long"))
+            #expect(item.state == .cancelled && item.source == .iPhoneKeyboard && item.durationMS == 3000)
+            #expect(item.canRetry && !item.needsRetry)
+            #expect(item.errorMessage?.contains("The iPhone keeps the recording for 14 days") == true)
+            #expect(FileManager.default.fileExists(atPath: longURL.path))
+            #expect(coordinator.automaticRetryItems().isEmpty)
+            #expect(transport.requests.isEmpty)
+
+            let result = try await coordinator.retryFailedItem(id: "long")
+            #expect(result.item.state == .delivered && result.item.errorCode == nil)
+        }
+    }
+
+    @Test("Cancel after a failed attempt stops the app from sending it again")
+    func cancelAfterFailure() async throws {
+        let transport = ScriptedTransport { _ in HTTPResponse(statusCode: 500, data: Data()) }
+        try await withCoordinator(CloudConfig(), transport: transport) { coordinator, db, audio in
+            _ = try coordinator.saveForRetry(requestID: "f", audioURL: audio, source: .iPhoneKeyboard, code: "interrupted", message: "")
+            _ = try coordinator.saveForRetry(requestID: "s", audioURL: audio, source: .iPhoneKeyboard, code: "interrupted", message: "")
+            #expect(Set(coordinator.automaticRetryItems().map(\.id)) == ["f", "s"])
+            #expect(coordinator.cancelRecording(requestID: "f", audioURL: audio, seconds: 3, source: .iPhoneKeyboard) == .kept)
+            #expect(coordinator.cancelRecording(requestID: "s", audioURL: audio, seconds: 2, source: .iPhoneKeyboard) == .dropped)
+            for id in ["f", "s"] {
+                let item = try #require(db.historyItem(id: id))
+                #expect(item.state == .cancelled && item.canRetry && !item.needsRetry)
+            }
+            // Late enough for the next try of anything that is still waiting for one.
+            #expect(coordinator.automaticRetryItems(now: Date(timeIntervalSinceNow: 3600)).isEmpty)
+        }
+    }
+
+    @Test("Cancel wins over a failure that arrives a moment later, and Retry still works", .timeLimit(.minutes(1)))
+    func cancelBeforeFailure() async throws {
+        let answers = Answers()
+        let transport = ScriptedTransport { _ in
+            while !answers.mayFail { try await Task.sleep(for: .milliseconds(5)) }
+            return answers.works ? HTTPResponse(statusCode: 200, data: Self.deepgramReply) : HTTPResponse(statusCode: 500, data: Data())
+        }
+        try await withCoordinator(CloudConfig(deepgramKey: "d"), transport: transport) { coordinator, db, audio in
+            let work = Task {
+                try await coordinator.processRecording(requestID: "late", audioURL: audio, source: .iPhoneKeyboard, durationMS: 3000)
+            }
+            while transport.requests.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(coordinator.cancelRecording(requestID: "late", audioURL: audio, seconds: 3, source: .iPhoneKeyboard) == .kept)
+            answers.mayFail = true
+            await #expect(throws: CancellationError.self) { try await work.value }
+            let item = try #require(db.historyItem(id: "late"))
+            #expect(item.state == .cancelled && item.canRetry && !item.needsRetry)
+            #expect(coordinator.automaticRetryItems().isEmpty)
+
+            answers.works = true
+            #expect(try await coordinator.retryFailedItem(id: "late").item.state == .delivered)
+        }
+    }
+
+    @Test("What stopped one attempt does not stop the next one")
+    func oldReasonIsForgotten() async throws {
+        let transport = ScriptedTransport { _ in HTTPResponse(statusCode: 200, data: Self.deepgramReply) }
+        try await withCoordinator(CloudConfig(deepgramKey: "d"), transport: transport) { coordinator, _, audio in
+            coordinator.interrupt(requestID: "again") // Its attempt had just ended, or had not begun.
+            let result = try await coordinator.processRecording(requestID: "again", audioURL: audio, source: .macDictation, durationMS: 2000)
+            #expect(result.item.state == .delivered)
+        }
+    }
+
+    private final class Answers: @unchecked Sendable {
+        private let lock = NSLock()
+        private var state = (mayFail: false, works: false)
+        var mayFail: Bool {
+            get { lock.withLock { state.mayFail } }
+            set { lock.withLock { state.mayFail = newValue } }
+        }
+        var works: Bool {
+            get { lock.withLock { state.works } }
+            set { lock.withLock { state.works = newValue } }
+        }
+    }
+
+    @Test("A cancelled recording is deleted after 14 days")
+    func cancelledAudioExpires() async throws {
+        try await withDatabase { db in
+            for (id, days) in [("older", 15.0), ("newer", 13.0)] {
+                try testWAV(seconds: 3).write(to: db.recordingsDirectory.appendingPathComponent("\(id).wav"))
+                try db.upsertHistory(HistoryItem(id: id, source: .iPhoneKeyboard, state: .cancelled, audioRelPath: "\(id).wav",
+                                                 errorCode: HistoryItem.cancelledCode, createdAt: Date(timeIntervalSinceNow: -days * 86400)))
+            }
+            try db.runRetentionSweep()
+            #expect(db.historyItem(id: "older")?.canRetry == false)
+            #expect(db.historyItem(id: "newer")?.canRetry == true)
+            let left = try FileManager.default.contentsOfDirectory(atPath: db.recordingsDirectory.path).filter { $0.hasSuffix(".wav") }
+            #expect(left == ["newer.wav"])
+        }
+    }
+
     @Test("A capture that failed partway is saved for Retry, header and all")
     func partialCaptureIsSaved() async throws {
         let transport = ScriptedTransport { _ in HTTPResponse(statusCode: 500, data: Data()) }
@@ -341,6 +453,7 @@ struct StabilityTests {
     func secondOpinionOnSilence() async throws {
         let transport = ScriptedTransport { _ in HTTPResponse(statusCode: 200, data: Self.deepgramReply) }
         try await withCoordinator(CloudConfig(deepgramKey: "d"), transport: transport) { coordinator, db, audio in
+            try testWAV(seconds: 2, level: 1).write(to: audio)
             await #expect(throws: CloudError.self) {
                 try await coordinator.processRecording(requestID: "quiet", audioURL: audio, source: .macDictation,
                                                        durationMS: 2000, activeStreamer: EndedStream("no_speech"))
@@ -348,7 +461,7 @@ struct StabilityTests {
             #expect(transport.requests.isEmpty)
             #expect(db.historyItem(id: "quiet")?.state == .cancelled)
 
-            try testWAV(seconds: 2, level: 8).write(to: audio)
+            try testWAV(seconds: 2).write(to: audio)
             let heard = try await coordinator.processRecording(requestID: "loud", audioURL: audio, source: .macDictation,
                                                                durationMS: 2000, activeStreamer: EndedStream("no_speech"))
             #expect(heard.text == "Call Sam.")
@@ -409,6 +522,22 @@ struct StabilityTests {
         #expect(transport.bodies(host: "api.groq.com").count == 1)
         #expect(await polish(CloudConfig(groqKey: "g")) == "provider_unavailable")
         #expect(transport.bodies(host: "api.groq.com").count == 2)
+    }
+
+    @Test("A busy Claude is not asked first again for a while, and a refused text changes nothing", arguments: [(429, 1), (503, 1), (400, 2)])
+    func claudePause(status: Int, asked: Int) async throws {
+        let transport = ScriptedTransport { request in
+            request.url?.host() == "api.anthropic.com"
+                ? HTTPResponse(statusCode: status, data: Data())
+                : HTTPResponse(statusCode: 200, data: Data(#"{"choices":[{"message":{"content":"Hi."},"finish_reason":"stop"}]}"#.utf8))
+        }
+        let polisher = AnthropicPolisher(transport: transport)
+        for _ in 0..<2 {
+            let answer = try await polisher.polishDictation(text: "um hi", tone: nil, vocabularyHint: "", context: nil,
+                                                            config: CloudConfig(openAIKey: "o", anthropicKey: "a"))
+            #expect(answer.text == "Hi.")
+        }
+        #expect(transport.bodies(host: "api.anthropic.com").count == asked)
     }
 
     // MARK: History and sync

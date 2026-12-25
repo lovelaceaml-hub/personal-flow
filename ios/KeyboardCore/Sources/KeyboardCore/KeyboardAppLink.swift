@@ -6,6 +6,8 @@ import PersonalFlowContracts
 /// identifier as the containing app's scheme. No text or user ID goes in a link.
 public enum KeyboardAppRoute: String, CaseIterable, Sendable {
     case home, settings, setup
+    /// Starts the dictation the keyboard has just asked for in the shared storage.
+    case dictate
 
     public static let scheme = String(AppGroup.identifier.split(separator: ".").last ?? "")
 
@@ -74,7 +76,7 @@ struct KeyboardAppLink: View {
         }
         .buttonStyle(LaunchStyle(dictation: dictation))
         .accessibilityLabel("Open App")
-        .accessibilityHint("Opens Personal Flow at Home without changing your draft")
+        .accessibilityHint("Opens Personal Flow at Today without changing your draft")
         .accessibilityIdentifier("keyboard.open.home")
     }
 
@@ -88,6 +90,49 @@ struct KeyboardAppLink: View {
                     if pressed {
                         dictation.appLaunch.requested(fullAccess: dictation.hasFullAccess)
                     }
+                }
+        }
+    }
+}
+
+/// Beside the message that the keyboard got no sound: the app opens and records this dictation instead.
+/// It is a Link for the reason given above.
+struct KeyboardRecordLink: View {
+    let dictation: KeyboardDictation
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+
+    var body: some View {
+        if voiceOver {
+            // VoiceOver opens a link without pressing it.
+            link.environment(\.openURL, OpenURLAction { _ in
+                request()
+                return .systemAction
+            })
+        } else {
+            link
+        }
+    }
+
+    private var link: some View {
+        Link(destination: KeyboardAppRoute.dictate.url) {
+            Text("Open App").font(.caption.weight(.semibold)).lineLimit(1)
+                .frame(minWidth: 64, minHeight: 44).contentShape(Rectangle())
+        }
+            .buttonStyle(PressStyle(request: request))
+            .accessibilityHint("Personal Flow starts listening. Then go back to this app and keep talking.")
+            .accessibilityIdentifier("keyboard.dictate.continuous")
+    }
+
+    private func request() { dictation.requestContinuousDictation() }
+
+    private struct PressStyle: ButtonStyle {
+        let request: () -> Void
+
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .opacity(configuration.isPressed ? 0.5 : 1)
+                .onChange(of: configuration.isPressed) { _, pressed in
+                    if pressed { request() }
                 }
         }
     }

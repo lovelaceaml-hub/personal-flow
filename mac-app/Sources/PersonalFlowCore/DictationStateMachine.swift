@@ -32,6 +32,8 @@ public enum DictationState: Equatable, Sendable {
 /// Everything the OS shell must do. The machine decides; the shell obeys and reports back.
 public enum DictationEffect: Equatable, Sendable {
     case startRecording(requestID: UUID)
+    /// A double click: listen for one command for the Mac. The dictation it began is gone already.
+    case startControl(at: Timestamp)
     /// Arm a timer that will feed `.maxDurationReached`, the stop at `maxRecordingSeconds`.
     case armMaxDuration(requestID: UUID, deadline: Timestamp)
     /// Arm the tap-tap window; feed `.tapWindowExpired` when it passes.
@@ -60,6 +62,11 @@ public enum DictationEvent: Sendable {
     case quickNoteRequested(at: Timestamp)
     case hotkeyDown(at: Timestamp)
     case hotkeyUp(at: Timestamp)
+    /// The mouse button or mapped shortcut of `HotkeyBindings.clickToDictate`.
+    case clickDown(at: Timestamp)
+    case clickUp(at: Timestamp)
+    /// macOS did not report events for a while, and the button is no longer down.
+    case clickReleaseMissed(at: Timestamp)
     /// Another key went down while the dictation key was held.
     case triggerUsedInShortcut(at: Timestamp)
     case escPressed(at: Timestamp)
@@ -130,8 +137,19 @@ public struct DictationTiming: Sendable, Equatable {
     /// Esc is pressed for many other reasons. From this length on, a cancelled recording is kept in
     /// History instead of deleted.
     public static let keepOnCancel = DictationCoordinator.keepOnCancel
+    /// A click trigger released sooner was a click and leaves the recording on. Longer than for the key,
+    /// because a wheel is stiff, and a slow click taken for a hold would end the recording at once.
+    public var clickHoldThreshold: TimeInterval
+    /// Two presses that begin this close together are a double click. The same as macOS uses by default.
+    public var doubleClickWindow: TimeInterval
+    /// Presses without a release between them are key repeat, unless they are further apart than the
+    /// slowest repeat macOS offers. Then the release was lost.
+    static let slowestRepeat: TimeInterval = 2
 
-    public init(holdThreshold: TimeInterval = 0.22, tapWindow: TimeInterval = 0.36, maxRecordingSeconds: TimeInterval = 1200) {
+    public init(holdThreshold: TimeInterval = 0.22, tapWindow: TimeInterval = 0.36, maxRecordingSeconds: TimeInterval = 1200,
+                clickHoldThreshold: TimeInterval = 0.4, doubleClickWindow: TimeInterval = 0.5) {
+        self.clickHoldThreshold = clickHoldThreshold
+        self.doubleClickWindow = doubleClickWindow
         self.holdThreshold = holdThreshold
         self.tapWindow = tapWindow
         self.maxRecordingSeconds = maxRecordingSeconds
@@ -151,6 +169,10 @@ public struct DictationTiming: Sendable, Equatable {
 /// key is released and recording continues until a later single tap stops it. No second tap
 /// means a stray brush of the key, and the recording is silently discarded — deliberately
 /// not submitted, because sending 200 ms of room tone would paste garbage.
+///
+/// The click trigger, a mouse button or a mapped shortcut, has gestures of its own: a click starts and
+/// the next one stops, holding records until the release, and a double click drops the recording that its
+/// first click began. A mapping may send only a short pulse, so nothing depends on the key staying down.
 public struct DictationStateMachine: Sendable {
     public private(set) var state: DictationState = .idle
     public private(set) var permissions: PermissionState
@@ -167,6 +189,13 @@ public struct DictationStateMachine: Sendable {
     /// half of a tap-tap, or the tap that stops hands-free) and must not be acted on again.
     private var ignoreNextHotkeyUp = false
     private let makeRequestID: @Sendable () -> UUID
+
+    /// The last press of the click trigger that began this recording and was not released yet.
+    private var clickDownAt: Timestamp?
+    /// When a click began this recording. Nil when the key did.
+    private var clickStartedAt: Timestamp?
+    /// Presses before this belong to a gesture that is already over.
+    private var clicksIgnoredUntil: Timestamp = -.infinity
 
     private var backtrackWindow = BacktrackWindow()
 
@@ -234,6 +263,9 @@ public struct DictationStateMachine: Sendable {
             return effects
         case .hotkeyDown(let now): return hotkeyDown(now)
         case .hotkeyUp(let now): return hotkeyUp(now)
+        case .clickDown(let now): return clickDown(now)
+        case .clickUp(let now): return clickUp(now)
+        case .clickReleaseMissed: return clickReleaseMissed()
         case .triggerUsedInShortcut(let now):
             guard case .recording(_, .hold, _) = state, let keyDownAt,
                   now - keyDownAt < DictationTiming.shortcutWindow else { return [] }
@@ -274,6 +306,8 @@ public struct DictationStateMachine: Sendable {
             let requestID = makeRequestID()
             state = .recording(requestID: requestID, mode: .hold, awaitingSecondTap: false)
             keyDownAt = now
+            clickDownAt = nil
+            clickStartedAt = nil
             recordingStartedAt = now
             ignoreNextHotkeyUp = false
             return [
@@ -327,6 +361,79 @@ public struct DictationStateMachine: Sendable {
         state = .recording(requestID: requestID, mode: .hold, awaitingSecondTap: true)
         let deadline = now + timing.tapWindow
         return [.armTapWindow(requestID: requestID, deadline: deadline)]
+    }
+
+    // MARK: - Click trigger
+
+    private mutating func clickDown(_ now: Timestamp) -> [DictationEffect] {
+        guard now >= clicksIgnoredUntil else {
+            // Some mappings repeat the whole press while the button is down. A burst counts once.
+            clicksIgnoredUntil = now + timing.doubleClickWindow
+            return []
+        }
+        switch state {
+        case .idle, .error:
+            let effects = hotkeyDown(now)
+            guard case .recording = state else { return effects }
+            // The key did not begin this, so its release must not end it.
+            keyDownAt = nil
+            clickDownAt = now
+            clickStartedAt = now
+            return effects
+
+        case .recording(let requestID, let mode, let awaitingSecondTap):
+            if let downAt = clickDownAt {
+                clickDownAt = now
+                guard now - downAt > DictationTiming.slowestRepeat else { return [] }
+                return finishByClick(requestID, now)
+            }
+            if let clickStartedAt, now - clickStartedAt <= timing.doubleClickWindow {
+                state = .idle
+                clicksIgnoredUntil = now + timing.doubleClickWindow
+                return [.deleteRecording(requestID: requestID), .startControl(at: now)]
+            }
+            if awaitingSecondTap {
+                // The key was tapped just before. The click settles that the recording stays on.
+                state = .recording(requestID: requestID, mode: .handsFree, awaitingSecondTap: false)
+                keyDownAt = nil
+                return [.modeEngaged(requestID: requestID, mode: .handsFree)]
+            }
+            // While the key is held, the key decides.
+            return mode == .hold ? [] : finishByClick(requestID, now)
+
+        case .finalizing, .transcribing:
+            return [.notify(Self.busyMessage)]
+        }
+    }
+
+    private mutating func finishByClick(_ requestID: UUID, _ now: Timestamp) -> [DictationEffect] {
+        state = .finalizing(requestID: requestID)
+        keyDownAt = nil
+        clickDownAt = nil
+        // A double click to stop must not begin the next recording.
+        clicksIgnoredUntil = now + timing.doubleClickWindow
+        return [.finalizeRecording(requestID: requestID)]
+    }
+
+    private mutating func clickUp(_ now: Timestamp) -> [DictationEffect] {
+        guard clickDownAt != nil else { return [] }
+        clickDownAt = nil
+        guard case .recording(let requestID, .hold, _) = state, let clickStartedAt else { return [] }
+        if now - clickStartedAt >= timing.clickHoldThreshold {
+            state = .finalizing(requestID: requestID)
+            return [.finalizeRecording(requestID: requestID)]
+        }
+        state = .recording(requestID: requestID, mode: .handsFree, awaitingSecondTap: false)
+        return [.modeEngaged(requestID: requestID, mode: .handsFree)]
+    }
+
+    /// Nobody knows how long it was held. The recording stays on until the next click, so no word is cut off.
+    private mutating func clickReleaseMissed() -> [DictationEffect] {
+        guard clickDownAt != nil else { return [] }
+        clickDownAt = nil
+        guard case .recording(let requestID, .hold, _) = state else { return [] }
+        state = .recording(requestID: requestID, mode: .handsFree, awaitingSecondTap: false)
+        return [.modeEngaged(requestID: requestID, mode: .handsFree)]
     }
 
     private mutating func tapWindowExpired(_ requestID: UUID) -> [DictationEffect] {

@@ -36,8 +36,9 @@ public enum AppGroup {
         }
     }
 
-    public static func probe(identifier: String = AppGroup.identifier) -> Probe {
-        guard let container = containerURL(identifier: identifier) else {
+    /// `container` is for tests: the simulator app is not signed, so it has no shared folder of its own.
+    public static func probe(identifier: String = AppGroup.identifier, container: URL? = nil) -> Probe {
+        guard let container = container ?? containerURL(identifier: identifier) else {
             return Probe(
                 identifier: identifier, availability: .containerMissing, containerPath: nil,
                 detail: "containerURL(forSecurityApplicationGroupIdentifier:) returned nil — the App Group entitlement is not present in the running binary's profile."

@@ -16,7 +16,7 @@ struct StyleGuardTests {
                 #expect(refusal == nil, "\(style.name) \(refusal?.rawValue ?? ""): \(example.after)")
             }
         }
-        for style in ToneProfile.builtInDefaults where ["auto", "casual"].contains(style.id) {
+        for style in ToneProfile.builtInDefaults where ["auto", "casual", "technical"].contains(style.id) {
             let before = style.exampleBefore ?? "", after = style.exampleAfter ?? ""
             #expect(TextPipeline.protectedWritingLiteralsIntact(source: before, candidate: after), "\(style.name)")
             #expect(!TextPipeline.evaluatePolish(source: before, candidate: after, structured: false).triggered, "\(style.name)")
@@ -58,6 +58,31 @@ struct StyleGuardTests {
     ])
     func honestRewritesPass(_ said: String, _ written: String) {
         #expect(check(said, written) == nil)
+    }
+
+    @Test("A word such as actually excuses only what stands before it", arguments: [
+        ("We actually need 12 chairs for Omar on Friday.", "We need chairs on Friday.", StyleRefusal.number),
+        ("We actually need chairs for Omar on Friday.", "We need chairs on Friday.", .name),
+        ("Meet at 3, sorry, at 4. Bring 40 plates.", "Meet at 4. Bring plates.", .number),
+        ("Bring 40 plates. Wait for Omar at the gate.", "Bring plates. Wait for Omar at the gate.", .number),
+    ])
+    func oneCorrection(_ said: String, _ written: String, _ reason: StyleRefusal) { #expect(check(said, written) == reason) }
+
+    @Test("Years, around the clock and a greeting", arguments: [
+        ("we start in twenty twenty six", "We start in 2026."), ("they are open twenty four seven", "They are open 24/7."),
+        ("hi Dana could you call me", "Hi Dana, Could you call me?"),
+    ])
+    func otherForms(_ said: String, _ written: String) { #expect(check(said, written) == nil, "\(check(said, written)?.rawValue ?? "")") }
+
+    @Test("A spoken edit says when it changed a fact nobody asked about", arguments: [
+        ("We need 15 chairs on Friday.", "make this more formal", "We require 50 chairs on Friday.", "The edit changed a number. Check it."),
+        ("Tell Omar we need 15 chairs.", "make this more formal", "Please inform Omer that we need 15 chairs.", "The edit changed a name. Check it."),
+        ("We need 3 chairs.", "change 3 to 4", "We need 4 chairs.", ""), ("We need 3 chairs.", "make this more formal", "We require 3 chairs.", ""),
+        ("Omar booked the hall for March 9 and will open it at 8, and Rosa brings 40 plates and the big pot.", "summarize this in a few words", "The hall is booked and food is coming.", ""),
+    ])
+    func spokenEdits(_ text: String, _ asked: String, _ written: String, _ notice: String) {
+        let said = DictationCoordinator.sideEffect(selection: text, instruction: asked, output: written, vocab: [])
+        #expect((said ?? "") == notice, "\(said ?? "nil")")
     }
 
     @Test("What is plainly another message is refused with its reason", arguments: [
@@ -128,16 +153,27 @@ struct StyleGuardTests {
         #expect(good.count > 200 && refused.count * 100 <= good.count, "\(refused.map(\.wrote))")
     }
 
-    @Test("A very long text is checked quickly", .timeLimit(.minutes(1)))
+    /// The fastest of several tries. A busy machine makes some of them slow, and never one fast.
+    private func seconds(_ body: () -> Void) -> Double {
+        (0..<5).map { _ in ContinuousClock().measure(body) / .seconds(1) }.min()!
+    }
+
+    @Test("A very long text is checked in time that grows with its length", .timeLimit(.minutes(5)))
     func longTexts() {
         let said = String(repeating: "We need to order 12 chairs by Friday but Sam isn't sure about the price. Can you ask Priya if she could call the shop at half past 3? ", count: 40)
         #expect(check(said, said) == nil && check(said, said + "And 13.") == .number)
-        // One endless number took over 15 seconds.
-        let digits = String(repeating: "7", count: 5_000)
-        var refusal: StyleRefusal?
-        let took = ContinuousClock().measure { refusal = check("the code is " + digits, "The code is " + digits + ".") }
-        #expect(refusal == nil && took < .seconds(3))
-        for run in ["um ", "no wait ", "sorry, ", "ten to "] { _ = check(String(repeating: run, count: 2_000), "We need 12 chairs.") }
+        // Every machine has its own speed, so half the text is timed on the same one. Reading all of it again at every step would take four times as long.
+        func grows(_ name: String, _ count: Int, _ body: (Int) -> Void) {
+            let half = seconds { body(count / 2) }, full = seconds { body(count) }
+            #expect(full < 15 && full < max(0.05, half * 3), "\(name): \(half) and \(full) seconds")
+        }
+        func digits(_ count: Int) -> StyleRefusal? {
+            let digits = String(repeating: "7", count: count)
+            return check("the code is " + digits, "The code is " + digits + ".")
+        }
+        #expect(digits(5_000) == nil)
+        grows("digits", 5_000) { _ = digits($0) }
+        for run in ["um ", "no wait ", "sorry, ", "ten to "] { grows(run, 2_000) { _ = check(String(repeating: run, count: $0), "We need 12 chairs.") } }
     }
 
     @Test("Every refusal has one short sentence")

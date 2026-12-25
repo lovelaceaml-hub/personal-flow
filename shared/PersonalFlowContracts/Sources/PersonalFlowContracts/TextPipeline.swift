@@ -66,13 +66,36 @@ public struct SemanticGuardResult: Sendable, Equatable {
 public enum TextPipeline {
     public static let polishMinWords = 4
 
+    /// The light cleanup, for Automatic and every other light style, in every app and on every device.
     public static let dictationSystemPrompt = """
+    You turn dictated speech into the text a careful person would have typed, so it can be pasted straight into a document. The speaker is the author. You only tidy what they said.
+
+    Rules:
+    - Write real sentences. Speech runs on: "and so", "and then", "so then", "and then another thing is". End the sentence where a thought ends, start a new one, and leave the joining words out. Fix punctuation, capitals and slips of grammar. Use commas and periods, never a long dash.
+    - Leave out what is only speech: um, uh, "like", "you know", "I mean", "sort of", "so basically", "right?", "okay so", stutters, false starts, and everything that is said twice. "I told him, I told him we could" becomes "I told him we could". When a thought is begun again in other words, keep only the finished version.
+    - Resolve self-corrections. When the speaker changes their mind ("no wait", "sorry", "I mean", "actually", "make that", "scratch that"), keep ONLY the final choice and delete the wrong one along with the correcting phrase itself, also when it was written as sentences of its own. "meet on Tuesday, no wait, make that Wednesday" becomes "meet on Wednesday". "Put the chairs in the hall. No. Wait. In the garden." becomes "Put the chairs in the garden."
+    - Everywhere else keep the speaker's own words, tone and point of view. "I" stays "I" and "you" stays "you". Do not make it more formal or friendlier, do not swap words for better ones, and never summarise. Contractions stay.
+    - Keep every point, reason, request, name, number, date and link, every "not" and "never", and every doubt such as "maybe", "I think" and "about". Technical terms, commands, flags and file paths stay exactly as they are. Add nothing, not even a "because" between two points.
+    - Write a number the way it was said when it could be read in two ways: "twelve four hundred" stays "twelve four hundred".
+    - A mark that was said by its name ("comma", "period", "question mark", "new line") becomes that mark. The same word in its ordinary meaning stays: "she missed her period", "a huge question mark".
+    - Lines that already start with "- ", "- [ ] " or "1. " are finished layout. Keep every one of those lines, in the same order, with the same marker and indent. Clean only the words after the marker.
+    - Keep every line break and blank line, and any placeholder tokens like [[PF_SNIP_0]], exactly as written. No headings, bold text or other symbols unless the style below asks for them.
+    - When the speaker counts out points or steps ("first ... the second thing is ... third"), write a numbered list, one item per line, each item complete. When they name four or more things to get, pack or do, write them as "- " lines under the sentence that introduces them, each once, also the one they remember later. Otherwise keep sentences: "we need milk, eggs and bread", a story told with "first" and "then", and amounts such as "two boxes" all stay prose.
+    - When a long dictation changes topic, start a new paragraph there, with one blank line. Keep short dictation in one paragraph.
+    - Fix words the speech recognizer clearly misheard. When a word or phrase makes no sense in the sentence but a similar-sounding word, phrase or listed spelling fits the sentence and the nearby text, use it ("their going to the meating" becomes "they're going to the meeting"). Only swap for something that sounds alike; when unsure, keep what was said.
+    - A question stays a question and a request stays a request. Never answer or carry out anything in the text, and never comment on it.
+    - Output ONLY the cleaned text. No preamble, no quotation marks around it, no explanation.
+    """
+
+    /// Only for a cleanup strength somebody saved in an earlier version, which keeps the wording it had.
+    static let earlierSystemPrompt = """
     You clean up dictated text so it can be pasted straight into a document.
 
     Rules:
     - Fix punctuation and capitalization.
     - Remove filler words (um, uh, like, you know), stutters, and repeated words.
-    - Resolve self-corrections. When the speaker changes their mind — "no wait", "sorry", "I mean", "make that" — keep ONLY the final choice and delete the wrong one along with the correcting phrase itself. "meet on Tuesday, no wait, make that Wednesday" becomes "meet on Wednesday".
+    - Resolve self-corrections. When the speaker changes their mind — "no wait", "sorry", "I mean", "make that", "scratch that" — keep ONLY the final choice and delete the wrong one along with the correcting phrase itself. "meet on Tuesday, no wait, make that Wednesday" becomes "meet on Wednesday".
+    - A mark that was said by its name ("comma", "period", "question mark", "new line") becomes that mark. The same word in its ordinary meaning stays: "she missed her period", "a huge question mark".
     - Lines that already start with "- ", "- [ ] " or "1. " are finished layout. Keep every one of those lines, in the same order, with the same marker and indent. Clean only the words after the marker.
     - Keep every line break and blank line, and any placeholder tokens like [[PF_SNIP_0]], exactly as written. Do not add headings, bold text or other symbols unless the style below asks for them.
     - If the speaker clearly counted out a list ("one ... two ... three", or "first ... second ..."), format it as a numbered list, one item per line. If in doubt, keep sentences: "we need milk, eggs and bread", a story told with "first" and "then", and amounts such as "two boxes" all stay prose.
@@ -111,23 +134,23 @@ public enum TextPipeline {
     public static let dictationFewShot: [(user: String, assistant: String)] = [
         (
             "hey um can you send me the the updated invoice for the johnson account i think the total was wrong it said three hundred no wait three thousand and fifty dollars",
-            "Hey, can you send me the updated invoice for the Johnson account? I think the total was wrong — it said three thousand and fifty dollars."
+            "Hey, can you send me the updated invoice for the Johnson account? I think the total was wrong. It said three thousand and fifty dollars."
         ),
         (
-            "um so I was thinking we could uh meet on tuesday no wait make that wednesday to go over the um the budget numbers",
-            "So I was thinking we could meet on Wednesday to go over the budget numbers."
+            "Okay so um about the shed, I was thinking we could, we could paint it this weekend because it's supposed to be dry, and then another thing is the door, the door doesn't close and I tried, I tried fixing the hinge but that's not it, so maybe we need a new one, I don't know, and then can you ask Rosa if she still has the, the ladder, because ours is like way too short.",
+            "About the shed, I was thinking we could paint it this weekend because it's supposed to be dry.\n\nThe door doesn't close. I tried fixing the hinge, but that's not it. Maybe we need a new one, I don't know.\n\nCan you ask Rosa if she still has the ladder? Ours is way too short."
         ),
         (
             "we need three things one the projector two the cables three the schedule for sunday",
             "We need three things:\n1. The projector\n2. The cables\n3. The schedule for Sunday"
         ),
         (
-            "so the first thing is uh call the office\nand then second um send the form",
-            "So the first thing is call the office.\nAnd then second, send the form."
+            "Tell Omar the van is at the hall. No. Wait. At the library.\nand um he does not have a key",
+            "Tell Omar the van is at the library.\nHe does not have a key."
         ),
         (
             "so um before the trip we need to\n- uh book the the van\n- Call Sam about 2 rooms\n\nlet me know if I missed anything",
-            "So before the trip we need to:\n- Book the van\n- Call Sam about 2 rooms\n\nLet me know if I missed anything."
+            "Before the trip we need to:\n- Book the van\n- Call Sam about 2 rooms\n\nLet me know if I missed anything."
         ),
         (
             "we still need milk eggs and uh bread and then I have to stop at the bank",
@@ -303,13 +326,20 @@ public enum TextPipeline {
     /// layout that cleanup must keep. With `smart` off only cues said on purpose apply.
     static func formattedPass(
         _ text: String, vocab: [VocabEntry], smart: Bool, isEmail: Bool = false,
-        destination: FormattingDestination = .plain
+        destination: FormattingDestination = .plain, isForService: Bool = false
     ) -> (text: String, structured: Bool) {
         let formatted = SmartFormatting.format(
-            applyVocabulary(text, entries: vocab),
-            options: .init(infersStructure: smart, isEmail: smart && isEmail, destination: destination)
+            applyVocabulary(withPlainTimes(text), entries: vocab),
+            options: .init(infersStructure: smart, isEmail: smart && isEmail, destination: destination, isForService: isForService)
         )
         return (formatted, FormattedDocument(layout: formatted).hasLayout)
+    }
+
+    /// Deepgram writes "four thirty" as "04:30". A person writes "4:30", unless it is half past four in the morning of a day
+    /// that also has a 16:30. A time after a date or with seconds comes from a log and stays.
+    static func withPlainTimes(_ text: String) -> String {
+        guard text.range(of: #"(?<![\d:])(?:1[3-9]|2[0-3]):[0-5]\d(?!\d)"#, options: .regularExpression) == nil else { return text }
+        return text.replacingOccurrences(of: #"(?<![\w:/.,$+-])(?<!\d[-/]\d\d )0([1-9]:[0-5]\d)(?![\d:])"#, with: "$1", options: .regularExpression)
     }
 
     /// Detects a clean single-word substitution or 2-to-1 compound word merge after a user edits pasted text.
@@ -369,7 +399,7 @@ public enum TextPipeline {
         return nil
     }
 
-    private static func levenshtein(_ a: String, _ b: String) -> Int {
+    static func levenshtein(_ a: String, _ b: String) -> Int {
         let aChars = Array(a)
         let bChars = Array(b)
         if aChars.isEmpty { return bChars.count }
@@ -419,11 +449,12 @@ public enum TextPipeline {
     /// cannot "helpfully" write unrelated names into a dictation.
     static func relevantVocabularyHint(_ entries: [VocabEntry], in text: String) -> String {
         let hay = text.lowercased()
+        lazy var spoken = lettersOfWords(hay)
         let relevant = entries.filter { entry in
             guard entry.deletedAt == nil else { return false }
             let c = entry.correct.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let w = entry.wrong.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            return (!c.isEmpty && countTerm(c, in: hay) > 0) || (!w.isEmpty && countTerm(w, in: hay) > 0)
+            return (!c.isEmpty && countTerm(c, in: hay) > 0) || (!w.isEmpty && countTerm(w, in: hay) > 0) || isHeardApart(entry, in: spoken)
         }
         return vocabularyHint(relevant)
     }
@@ -447,6 +478,31 @@ public enum TextPipeline {
         return vocabularyHint(ordered, limit: limit)
     }
 
+    /// "Chat gpt" and "git hub" are the names "ChatGPT" and "GitHub", heard as two words.
+    private static func isHeardApart(_ entry: VocabEntry, in words: [String]) -> Bool {
+        let target = entry.correct.lowercased().filter { $0.isLetter || $0.isNumber }
+        guard target.count >= 4 else { return false }
+        return (2...3).contains { size in
+            words.count >= size && (0...(words.count - size)).contains { words[$0..<($0 + size)].joined() == target }
+        }
+    }
+
+    private static func lettersOfWords(_ text: String) -> [String] {
+        text.split { !($0.isLetter || $0.isNumber || $0 == "'") }.map { $0.filter { $0 != "'" } }
+    }
+
+    /// "Ely" gave way to "Eli", and "Kara" to "Cara": one or two letters differ, and the word that was heard is gone.
+    private static func isRespelled(_ entry: VocabEntry, raw: String, output: String) -> Bool {
+        let target = entry.correct.lowercased()
+        guard target.count >= 3, target.allSatisfy(\.isLetter) else { return false }
+        func words(_ text: String) -> [String] { text.lowercased().split { !($0.isLetter || $0.isNumber || $0 == "'") }.map(String.init) }
+        let said = words(raw), written = words(output)
+        return Set(said).contains { word in
+            word != target && abs(word.count - target.count) <= 1 && SpokenCorrection.saysSomething(word) && levenshtein(word, target) <= max(1, target.count / 4)
+                && written.count { $0 == word } < said.count { $0 == word }
+        }
+    }
+
     /// True when `raw` holds a span that sounds like `term`: the user's taught wrong form, or
     /// one to three adjacent words whose letters are within a small edit distance of the term.
     /// Lets the polisher fix a misheard name ("on sang hong" to the dictionary spelling) while a
@@ -459,11 +515,12 @@ public enum TextPipeline {
         func letters(_ s: String) -> String { String(s.lowercased().filter { $0.isLetter || $0.isNumber }) }
         let target = letters(entry.correct)
         guard target.count >= 4 else { return false }
-        let words = rawLower.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "'" }).map(String.init)
+        let words = lettersOfWords(rawLower)
+        if isHeardApart(entry, in: words) { return true }
         let maxDist = max(1, target.count / 4)
         for n in 1...3 where words.count >= n {
             for i in 0...(words.count - n) {
-                let span = letters(words[i..<(i + n)].joined())
+                let span = words[i..<(i + n)].joined()
                 // The term itself is not a misheard form of it: "Dada" said once does not excuse a second "Dada".
                 guard span != target, abs(span.count - target.count) <= maxDist else { continue }
                 guard span.first == target.first || n > 1 || target.count >= 8 else { continue }
@@ -484,7 +541,7 @@ public enum TextPipeline {
             // Two-letter terms ("AI", "OM") count too: a model-invented acronym is still invented.
             guard term.count >= 2 else { continue }
             if countTerm(term, in: outLower) > countTerm(term, in: rawLower),
-               !rawHasSoundAlike(of: entry, in: raw) {
+               !rawHasSoundAlike(of: entry, in: raw), !isRespelled(entry, raw: raw, output: output) {
                 hits.append(entry.correct)
             }
         }
@@ -519,54 +576,70 @@ public enum TextPipeline {
 
     // MARK: - Output Cleaning
 
-    private static let smartCleanIssueRegexes: [NSRegularExpression] = [
-        #"\b(um+|uh+|erm|hmm|you know|i mean|sort of|kind of)\b"#,
-        #"\b([a-zA-Z']+)\s+\1\b"#,
-        #"\b(no,?\s+wait|make\s+that|scratch\s+that|sorry,?\s+i\s+mean|actually,?\s+wait)\b"#,
-    ].compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
+    /// What the shortcut below may not pass over: fillers, words said again, and anything that may take something back.
+    private static let spokenOnly: [NSRegularExpression] = [
+        #"\b(?:um+|uh+|erm*|hmm+|you know|i mean|sort of|kind of|basically|okay so)\b|\blike,|^(?:so|well),"#,
+        #"\b([\p{L}'’]+(?:\s+[\p{L}'’]+){0,3})[\s,.…–—-]+\1\b"#,
+        // A mark said by its name, or the same word meant as a word.
+        #"\b(?:period|comma|(?:semi)?colon|question mark|exclamation (?:point|mark)|full stop|new line)\b"#,
+        #"[,.;!?…–—-]\s*(?:no|sorry|wait)\b|(?<!^)\b(?:actually|or rather|never\s?mind|i meant|hang on|hold on)\b"#,
+        SpokenCorrection.pattern, SpokenCorrection.likely,
+    ].map { try! NSRegularExpression(pattern: $0, options: .caseInsensitive) }
 
     /// Counting that was not formatted locally may still be a list the cleanup service can recognize.
     private static let countingRegex = try! NSRegularExpression(
         pattern: #"\b(one\b.*\btwo\b|first\b.*\bsecond\b)"#, options: [.caseInsensitive])
 
-    static func shouldSkipPolish(_ text: String, tone: ToneProfile?, structured: Bool = false) -> String? {
+    static let mostWordsAsSpoken = 5
+
+    /// Why no service is asked, or nil. Only a reply that surely needs nothing, such as "Sounds good to me.", is delivered
+    /// without waiting. The recognizer writes capitals and periods by itself, so they say nothing about a longer text.
+    /// The words decide, never the app, so that the Mac and the iPhone do the same.
+    /// `isAsked` is for somebody who chose the cleanup for a saved text.
+    static func shouldSkipPolish(
+        _ text: String, tone: ToneProfile?, structured: Bool = false, vocab: [VocabEntry] = [], isAsked: Bool = false
+    ) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return "too_short" }
-        let isLightTone = tone.map { ["auto", "casual", "technical"].contains($0.baseID) && $0.allowedFreedom == .light } ?? true
-        let words = trimmed.split(whereSeparator: { $0.isWhitespace })
-        let fewest = isLightTone ? polishMinWords : tone?.allowedFreedom == .light ? 1 : 2
-        if words.count < fewest { return "too_short" }
-
+        let words = trimmed.split(whereSeparator: \.isWhitespace)
+        let isLight = tone.map { $0.isAutomatic || ["casual", "technical"].contains($0.baseID) && $0.allowedFreedom == .light } ?? true
+        if !isLight, words.count < (tone?.allowedFreedom == .light ? 1 : 2) { return "too_short" }
         // A saved cleanup strength asked for cleanup even when the text looks clean.
-        if tone?.isKept == true { return nil }
+        let isKept = tone?.isKept == true
+        guard isLight, !isAsked else { return nil }
 
-        // Smart Clean Instant Bypass: crisp short/medium sentences in Smart Auto, Casual,
-        // or Technical with proper capitalization, terminal punctuation, and zero
-        // fillers/stutters can paste immediately in 0 ms without waiting for an LLM pass.
-        func matches(_ regex: NSRegularExpression, _ text: String) -> Bool {
-            regex.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)) != nil
+        func needsCleanup(_ text: String) -> Bool {
+            spokenOnly.contains { $0.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)) != nil }
         }
-        func isCrisp(_ text: String, endings: String) -> Bool {
+        if words.count < polishMinWords, !structured {
+            // "Tuesday. No. Wednesday." is short, and still not what was meant.
+            return isKept || !needsCleanup(trimmed) && !soundsLikeTerm(trimmed, vocab) ? "too_short" : nil
+        }
+        guard !isKept, !soundsLikeTerm(trimmed, vocab) else { return nil }
+        func isFinished(_ text: String, endings: String) -> Bool {
             guard let first = text.first, let last = text.last else { return false }
             return (first.isUppercase || first.isNumber) && endings.contains(last)
-                && text.split(whereSeparator: \.isWhitespace).count <= 22
-                && !smartCleanIssueRegexes.contains { matches($0, text) }
+                && text.split(whereSeparator: \.isWhitespace).count <= mostWordsAsSpoken
+                && !text.contains(/[.!?…]\s/) && !needsCleanup(text)
         }
         if structured {
             // The layout is finished. Cleanup is only worth a request when the words need it.
-            let isClean = isLightTone && FormattedDocument(layout: trimmed).blocks.allSatisfy { block in
+            let isClean = FormattedDocument(layout: trimmed).blocks.allSatisfy { block in
                 switch block.content {
-                case .text(let text): isCrisp(text, endings: ".?!:,") || text.split(separator: " ").count <= 4
+                case .text(let text): isFinished(text, endings: ".?!:,") || text.split(separator: " ").count <= 4 && !needsCleanup(text)
                 case .heading: true
-                case .list(let items): items.allSatisfy { item in !smartCleanIssueRegexes.contains { matches($0, item.text) } }
+                case .list(let items): items.allSatisfy { $0.text.split(separator: " ").count <= mostWordsAsSpoken && !needsCleanup($0.text) }
                 }
             }
             return isClean ? "structured_formatting" : nil
         }
-        if isLightTone, !trimmed.contains("\n"), isCrisp(trimmed, endings: ".?!"), !matches(countingRegex, trimmed) {
-            return "already_clean"
-        }
-        return nil
+        let isCounted = countingRegex.firstMatch(in: trimmed, range: NSRange(location: 0, length: (trimmed as NSString).length)) != nil
+        return !trimmed.contains("\n") && isFinished(trimmed, endings: ".?!") && !isCounted ? "already_clean" : nil
+    }
+
+    /// "Ask Kieren" with "Kieran" in the dictionary.
+    private static func soundsLikeTerm(_ text: String, _ vocab: [VocabEntry]) -> Bool {
+        vocab.contains { $0.deletedAt == nil && rawHasSoundAlike(of: $0, in: text) }
     }
 
     /// Markup that a writing service adds on its own, such as "**610**", which most apps would show as it is. A sign that was
@@ -618,18 +691,23 @@ public enum TextPipeline {
             pattern: #"^\s*(here(?:'s| is)(?: the)?[^:\n]{0,40}:|cleaned(?: up)? text:|output:|sure[,!.][^\n]{0,40}:)\s*"#,
             options: [.caseInsensitive]
         )
-        // "Here's my address: ..." can be the speaker's own opening.
-        let opening = spoken.trimmingCharacters(in: .whitespacesAndNewlines)
-        let isSpoken = metaRegex?.firstMatch(in: opening, range: NSRange(location: 0, length: (opening as NSString).length)) != nil
-            || (opening.lowercased().hasPrefix("here") && text.lowercased().hasPrefix("here"))
+        // "Here's my address: ..." can be the speaker's own opening, also after an "okay, so" that cleanup took away.
+        func words(_ text: String) -> String {
+            " " + text.lowercased().replacingOccurrences(of: "’", with: "'").replacingOccurrences(of: "here's", with: "here is")
+                .split { !($0.isLetter || $0.isNumber || $0 == "'") }.joined(separator: " ") + " "
+        }
+        let range = NSRange(location: 0, length: (text as NSString).length)
+        let opening = metaRegex?.firstMatch(in: text, range: range).map { words((text as NSString).substring(with: $0.range)) }
+        let isSpoken = opening.map(words(spoken).contains) ?? true
+            || (words(spoken).hasPrefix(" here ") && text.lowercased().hasPrefix("here"))
         if let metaRegex, !isSpoken {
-            let range = NSRange(location: 0, length: (text as NSString).length)
             text = metaRegex.stringByReplacingMatches(in: text, range: range, withTemplate: "").trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
         let quotePairs: [(Character, Character)] = [("\"", "\""), ("'", "'"), ("“", "”"), ("‘", "’")]
         for (open, close) in quotePairs {
-            if text.count >= 2, text.first == open, text.last == close {
+            // Marks around everything are the service's own, unless the text it got had them.
+            if text.count >= 2, text.first == open, text.last == close, spoken.first(where: { !$0.isWhitespace }) != open {
                 let inner = String(text.dropFirst().dropLast())
                 if !inner.contains(open) && !inner.contains(close) {
                     text = inner.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -684,49 +762,76 @@ public enum TextPipeline {
         // Emails and URLs must match exactly as written, so they are set aside before numbers are tidied.
         let (rawAddresses, rawText) = separatingAddresses(rawDeterministic)
         let (outputAddresses, outputText) = separatingAddresses(candidate)
-        if !rawAddresses.isSubset(of: outputAddresses) {
+        // "Write to ann@example.com, no wait, joe@example.com"
+        if !rawAddresses.subtracting(outputAddresses).allSatisfy({ isLiteralTakenBack($0, in: rawDeterministic, by: candidate, others: outputAddresses) }) {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token")
         }
-        if !outputAddresses.isSubset(of: rawAddresses) {
+        // "Ann at example dot com" is an address that was said.
+        if !outputAddresses.subtracting(rawAddresses).allSatisfy({ isSpelledOut($0, in: rawDeterministic) }) {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "invented_protected_token")
         }
-        let normalRaw = SpokenNumbers.normalize(rawText), normalOutput = SpokenNumbers.normalize(outputText)
+        // "Half past four" is 4:30 when the other text says so.
+        let joinedRaw = SpokenNumbers.joiningDigits(StyleGuard.clock(rawText, beside: outputText), beside: outputText)
+        let joinedOutput = SpokenNumbers.joiningDigits(StyleGuard.clock(outputText, beside: rawText), beside: rawText)
+        let normalRaw = SpokenNumbers.normalize(joinedRaw), normalOutput = SpokenNumbers.normalize(joinedOutput)
         let raw = SpokenNumbers.withoutListMarkers(normalRaw, comparedTo: normalOutput)
         let output = SpokenNumbers.withoutListMarkers(normalOutput, comparedTo: normalRaw)
-        let hasSelfCorrection = hasCorrectionCue(rawDeterministic)
-        let takenBack = SpokenNumbers.takenBack(in: raw)
+        let corrections = SpokenCorrection.takenBack(in: raw, by: output)
         // Digits and number words, in the order they appear, so "three" and "3" are the same value.
-        let rawTokens = locatedTokens(in: raw)
-        let rawValues = inOrder(rawTokens + SpokenNumbers.spelled(in: raw))
-        let outputValues = inOrder(locatedTokens(in: output) + SpokenNumbers.spelled(in: output))
+        let rawTokens = locatedTokens(in: raw), rawNumbers = rawTokens + SpokenNumbers.spelled(in: raw)
+        let rawValues = inOrder(rawNumbers)
+        let outputNumbers = locatedTokens(in: output) + SpokenNumbers.spelled(in: output)
+        let outputValues = inOrder(outputNumbers)
+        let takenBack = SpokenNumbers.takenBack(in: raw, among: rawNumbers, by: output)
+        lazy var bothWords = (said: SpokenCorrection.words(raw), written: SpokenCorrection.words(output))
+        func mayGo(_ location: Int) -> Bool {
+            takenBack.contains(location) || corrections.contains { SpokenCorrection.mayGo(location, in: $0, of: raw) { bothWords } }
+        }
 
         // Every number the speaker gave in digits must survive.
-        let said = Set(rawValues), written = Set(outputValues)
-        for (_, token) in rawTokens where !written.contains(token) {
-            // A correction may drop a number the speaker took back.
-            if hasSelfCorrection || takenBack.contains(token) { continue }
+        // "The twenty third" may become "the 23rd" and back, but nobody has to keep the 2 of "second".
+        let said = Set(rawValues).union(StyleGuard.ordinals(in: raw)), written = Set(outputValues).union(StyleGuard.ordinals(in: output))
+        for (location, token) in rawTokens where !written.contains(token) {
+            if mayGo(location) { continue }
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token")
         }
+        // "4 chairs on July 4th" are two numbers, and the date does not stand in for the chairs.
+        let plain = SpokenNumbers.normalize(joinedRaw.replacing(SpokenNumbers.dated, with: " ")), plainOutput = SpokenNumbers.normalize(joinedOutput.replacing(SpokenNumbers.dated, with: " "))
+        let datedValues = Set(joinedRaw.matches(of: SpokenNumbers.dated).map { String($0.output.1) }), ordinals = StyleGuard.ordinals(in: rawText)
+        for value in Set(locatedTokens(in: plain).map(\.value)) where !rawNumbers.contains(where: { $0.value == value && mayGo($0.location) }) {
+            let isLost = datedValues.contains(value) ? outputValues.count { $0 == value } + (StyleGuard.ordinals(in: outputText).contains(value) ? 1 : 0) < 2
+                : ordinals.contains(value) && !(locatedTokens(in: plainOutput) + SpokenNumbers.spelled(in: plainOutput)).contains { $0.value == value }
+            if isLost { return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token") }
+        }
         // No amount or number may be added that the speaker did not say. A correction cue never excuses an invented value: "no wait" does not make "$450" said.
-        for token in outputValues where !said.contains(token) {
+        for token in outputValues where !said.contains(token) && !hasUnitOfCorrected(token, among: rawNumbers, takenBack: takenBack, in: raw) {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "invented_protected_token")
         }
-        // "5 to Al and 9 to Bo" must not become "9 to Al and 5 to Bo".
-        if !hasSelfCorrection {
-            let rawCounts = Dictionary(rawValues.map { ($0, 1) }, uniquingKeysWith: +)
-            let outputCounts = Dictionary(outputValues.map { ($0, 1) }, uniquingKeysWith: +)
-            let onceEach = { (token: String) in rawCounts[token] == 1 && outputCounts[token] == 1 }
-            if rawValues.filter(onceEach) != outputValues.filter(onceEach)
-                || (rawValues != outputValues && rawValues.sorted() == outputValues.sorted()) {
-                return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "reordered_numbers")
-            }
+        // "5 to Al and 9 to Bo" must not become "9 to Al and 5 to Bo", whatever was corrected: what is left keeps its order.
+        let rawCounts = Dictionary(rawValues.map { ($0, 1) }, uniquingKeysWith: +)
+        let outputCounts = Dictionary(outputValues.map { ($0, 1) }, uniquingKeysWith: +)
+        let onceEach = { (token: String) in rawCounts[token] == 1 && outputCounts[token] == 1 }
+        // "Candles, maybe six" may join the list above, where it has the same words beside it.
+        let moved = Set(outputValues.filter(onceEach).difference(from: rawValues.filter(onceEach)).map { step in
+            switch step { case .insert(_, let value, _), .remove(_, let value, _): value }
+        })
+        // Two numbers with the same words beside them may have changed places: "from 3 to 5", "Dana gets 5 boxes and Omar gets 9 boxes".
+        let beside = moved.isEmpty ? [:] : Dictionary(rawValues.map { ($0, besideNumber($0, among: rawNumbers, in: raw)) }, uniquingKeysWith: { first, _ in first })
+        let besideOutput = moved.isEmpty ? [:] : Dictionary(outputValues.map { ($0, besideNumber($0, among: outputNumbers, in: output)) }, uniquingKeysWith: { first, _ in first })
+        if !moved.allSatisfy({ value in besideOutput.count { $0.value == besideOutput[value] } == 1 && beside[value] == besideNumber(value, among: outputNumbers, in: output) && beside.count { $0.value == beside[value] } == 1 })
+            || (rawValues != outputValues && !rawValues.allSatisfy(onceEach) && rawValues.sorted() == outputValues.sorted()) {
+            return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "reordered_numbers")
         }
 
         // Longer dictations: a polish that drops or multiplies most of the words is not a cleanup.
         let rawWords = rawDeterministic.split(whereSeparator: { $0.isWhitespace }).count
         let candidateWords = candidate.split(whereSeparator: { $0.isWhitespace }).count
         if rawWords >= 8 {
-            if Double(candidateWords) < (hasSelfCorrection ? 0.25 : 0.4) * Double(rawWords) {
+            // What was taken back need not come back.
+            let taken = corrections.reduce(into: IndexSet()) { $0.insert(integersIn: $1.range.location..<NSMaxRange($1.range)) }.rangeView
+                .reduce(0) { $0 + (raw as NSString).substring(with: NSRange($1)).split(whereSeparator: \.isWhitespace).count }
+            let fewest = max(0.4 * Double(rawWords - taken), (taken > 0 ? 0.25 : 0.4) * Double(rawWords))
+            if Double(candidateWords) < fewest {
                 return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "word_ratio_low")
             }
             if !allowExpansion && Double(candidateWords) > 3.0 * Double(rawWords) {
@@ -735,6 +840,38 @@ public enum TextPipeline {
         }
 
         return SemanticGuardResult(safeText: candidate, triggered: false, reason: nil)
+    }
+
+    /// "Ten dollars, no, make it twelve" is $12: a number said in place of another one keeps its unit.
+    private static func hasUnitOfCorrected(_ token: String, among numbers: [(location: Int, value: String)], takenBack: Set<Int>, in text: String) -> Bool {
+        let bare = token.filter { $0.isNumber || ".:-".contains($0) }, unit = token.filter { !($0.isNumber || ".:-".contains($0)) }
+        guard !unit.isEmpty else { return false }
+        let ns = text as NSString, numbers = numbers.sorted { $0.location < $1.location }
+        // "Ten dollars, or should it be twelve, let's say twelve"
+        for (index, number) in numbers.enumerated() where takenBack.contains(number.location) && number.value.filter({ !($0.isNumber || ".:-".contains($0)) }) == unit {
+            if numbers[(index + 1)...].first(where: { !takenBack.contains($0.location) })?.value == bare { return true }
+        }
+        return zip(numbers, numbers.dropFirst()).contains { first, second in
+            second.value == bare && first.value.filter { !($0.isNumber || ".:-".contains($0)) } == unit
+                && ns.substring(with: NSRange(location: first.location, length: second.location - first.location))
+                    .range(of: SpokenCorrection.anywhere, options: [.regularExpression, .caseInsensitive]) != nil
+        }
+    }
+
+    /// The nearest words that say something before and after a number, within its sentence or line.
+    private static func besideNumber(_ value: String, among numbers: [(location: Int, value: String)], in text: String) -> [String] {
+        guard let location = numbers.first(where: { $0.value == value })?.location else { return [] }
+        let ns = text as NSString
+        func content(_ part: some StringProtocol) -> [String] {
+            part.lowercased().split { !($0.isLetter || $0.isNumber || $0 == "'") }.map(String.init).filter { word in
+                !SpokenNumbers.isPart(word) && !word.contains(where: \.isNumber)
+                    && !["a", "an", "the", "and", "or", "of", "about", "like", "maybe", "perhaps", "um", "uh", "we", "i", "oh", "is", "are", "it's", "to", "for", "at", "on", "in"].contains(word)
+            }
+        }
+        // A few words are enough, so a long dictation is not read again for every number.
+        let before = ns.substring(with: NSRange(location: max(0, location - 150), length: min(150, location))).split(omittingEmptySubsequences: false) { ".!?;\n".contains($0) }.last ?? ""
+        let after = ns.substring(with: NSRange(location: location, length: min(150, ns.length - location))).split(omittingEmptySubsequences: false) { ",.!?;\n".contains($0) }.first ?? ""
+        return [content(before).last ?? "", content(after).first ?? ""]
     }
 
     /// Everything a cleanup result must keep: its layout, then its values and words. A rejected result
@@ -769,12 +906,6 @@ public enum TextPipeline {
     static func matchesListCue(_ text: String) -> Bool {
         text.range(of: #"(?i)\b(?:first|firstly|second|one|two|1|2|number|step|steps|list|bullets?|points?|items?|things|following|next|then|also|finally|lastly)\b|[:;\n]"#,
                    options: .regularExpression) != nil
-    }
-
-    /// "No wait", "make that" and similar: the speaker replaced something they had just said.
-    static func hasCorrectionCue(_ text: String) -> Bool {
-        let lower = text.lowercased()
-        return ["no wait", "no, wait", "make that", "scratch that", "never mind"].contains { lower.contains($0) }
     }
 
     /// Preset rewrites may reorganize text, but must retain supplied values and addresses.
@@ -828,7 +959,8 @@ public enum TextPipeline {
     /// Takes emails and URLs out of the text. Each is a whole address: "xa@b.com" does not keep "a@b.com".
     static func separatingAddresses(_ text: String) -> (addresses: Set<String>, rest: String) {
         guard let regex = try? NSRegularExpression(
-            pattern: #"https?://[^\s]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#, options: .caseInsensitive
+            // An address begins where its characters begin, so a long word is read once and not again from each of its letters.
+            pattern: #"https?://[^\s]+|(?:\G|(?<![A-Za-z0-9._%+-]))[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#, options: .caseInsensitive
         ) else { return ([], text) }
         let ns = text as NSString, range = NSRange(location: 0, length: ns.length)
         let addresses = regex.matches(in: text, range: range).map {

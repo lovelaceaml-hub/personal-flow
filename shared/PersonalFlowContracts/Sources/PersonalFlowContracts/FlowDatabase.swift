@@ -360,12 +360,9 @@ public final class FlowDatabase: @unchecked Sendable {
         try transaction {
             // New wording reaches a built-in style that nobody edited. An edited one is always newer.
             for tone in ToneProfile.builtInDefaults { try upsertTone(tone, onlyIfNewer: true) }
-            for t in TransformSpec.builtInDefaults {
-                try runLocked(
-                    "INSERT OR IGNORE INTO transform_specs (id, name, instruction, is_expanding, is_built_in, updated_at) VALUES (?, ?, ?, ?, 1, ?)",
-                    params: [t.id, t.name, t.instruction, t.isExpanding ? 1 : 0, t.updatedAt.timeIntervalSince1970]
-                )
-            }
+            // transform_specs is from before styles, and the app no longer puts its four built-in rows there. The table
+            // stays: an earlier database holds rows, a sync may still bring some, and one a person wrote or changed
+            // still becomes a style (adoptOldWritingSettings).
             for mapping in AppToneMapping.builtInDefaults {
                 try runLocked(
                     "INSERT OR IGNORE INTO app_tone_mappings (bundle_id, app_name, tone_id, updated_at) VALUES (?, ?, ?, ?)",
@@ -533,14 +530,18 @@ public final class FlowDatabase: @unchecked Sendable {
 
     /// Saves a dictation that was written again, with its note unless that was edited by hand. Returns whether
     /// the note changed too. A dictation that was deleted meanwhile, or waits for that, stays as it is.
-    func saveRestyled(_ item: HistoryItem, title: (String) -> String) throws -> Bool {
+    /// `replacing` is the dictation from before a new transcription, when there was one. It must still be the same, and a
+    /// note that got other words from the wand keeps them.
+    func saveRestyled(_ item: HistoryItem, replacing old: HistoryItem? = nil, title: (String) -> String) throws -> Bool {
         try transaction {
-            guard let stored = historyItem(id: item.id), stored.deletedAt == nil, stored.rawText == item.rawText,
+            guard let stored = historyItem(id: item.id), stored.deletedAt == nil, stored.rawText == (old ?? item).rawText,
+                  old.map({ $0.deliveredText == stored.deliveredText && $0.toneID == stored.toneID }) ?? true,
                   try !isPendingDeleteLocked(item.id) else { throw CancellationError() }
             var item = item
             item.pinned = stored.pinned // It may have been pinned while the service was writing.
             try upsertHistoryLocked(item, preservingDeletion: true)
-            guard var note = listNotes().first(where: { $0.id == item.id }), note.body == stored.deliveredText else { return false }
+            guard var note = listNotes().first(where: { $0.id == item.id }), note.body == stored.deliveredText,
+                  old == nil || stored.isAsWritten else { return false }
             if note.title == title(stored.deliveredText) { note.title = title(item.deliveredText) } // Not one typed by hand.
             note.body = item.deliveredText
             note.updatedAt = item.updatedAt
@@ -761,13 +762,15 @@ public final class FlowDatabase: @unchecked Sendable {
 
     /// Ends one unfinished row right now with its audio kept, for an app that is about to be
     /// suspended or a dictation the person stopped.
-    func markStopped(id: String, _ reason: StopReason) throws {
+    /// With `afterFailure` an attempt that has already failed is meant instead, so that nothing sends it again by itself.
+    func markStopped(id: String, _ reason: StopReason, afterFailure: Bool = false) throws {
+        let states = afterFailure ? "'failed_retryable'" : "'transcribing', 'polishing'"
         try lock.withLock {
             try runLocked(
                 """
                 UPDATE history_items
                 SET state = ?, error_code = ?, error_message = ?, updated_at = ?
-                WHERE id = ? AND state IN ('transcribing', 'polishing') AND deleted_at IS NULL
+                WHERE id = ? AND state IN (\(states)) AND deleted_at IS NULL
                       AND audio_rel_path IS NOT NULL
                 """,
                 params: [reason.state.rawValue, reason.code, reason.message, Date().timeIntervalSince1970, id]
@@ -1558,7 +1561,7 @@ public final class FlowDatabase: @unchecked Sendable {
         let start = calendar.date(byAdding: .day, value: 1 - span, to: today) ?? today
         let end = calendar.date(byAdding: .day, value: 1, to: today) ?? now
         let dates = (0..<span).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
-        return try loadInsights(start: start, end: end, dates: dates, today: today, calendar: calendar)
+        return try loadInsights(start: start, end: end, dates: dates, calendar: calendar)
     }
 
     /// The same number of days just before those, up to the same time of day, so a day that is not over yet
@@ -1567,11 +1570,10 @@ public final class FlowDatabase: @unchecked Sendable {
         guard days > 0, days * 2 <= Self.historyRetentionDays,
               let end = calendar.date(byAdding: .day, value: -days, to: now),
               let start = calendar.date(byAdding: .day, value: 1 - days, to: calendar.startOfDay(for: end)) else { return nil }
-        return try loadInsights(start: start, end: end, dates: [], today: calendar.startOfDay(for: end), calendar: calendar)
+        return try loadInsights(start: start, end: end, dates: [], calendar: calendar)
     }
 
-    private func loadInsights(start: Date, end: Date, dates: [Date], today: Date,
-                              calendar: Calendar) throws -> FlowInsights {
+    private func loadInsights(start: Date, end: Date, dates: [Date], calendar: Calendar) throws -> FlowInsights {
         return try lock.withLock {
             let rows = try queryRowsLocked(
                 """
@@ -1630,26 +1632,6 @@ public final class FlowDatabase: @unchecked Sendable {
             }
             result.sources = groups(sourceCounts)
             result.apps = groups(appCounts)
-            // Streak is current across retained history, independent of the selected range.
-            func hasDictation(on day: Date) throws -> Bool {
-                guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { return false }
-                return try queryIntLocked(
-                    """
-                    SELECT EXISTS(SELECT 1 FROM history_items
-                    WHERE deleted_at IS NULL AND state = 'delivered'
-                    AND source IN ('mac', 'iphone_app', 'iphone_keyboard') AND selection_original IS NULL
-                    AND created_at >= ? AND created_at < ?)
-                    """, params: [day.timeIntervalSince1970, next.timeIntervalSince1970]) != 0
-            }
-            var day = today
-            if try !hasDictation(on: day) {
-                day = calendar.date(byAdding: .day, value: -1, to: day) ?? day
-            }
-            while try hasDictation(on: day) {
-                result.streak += 1
-                guard let previous = calendar.date(byAdding: .day, value: -1, to: day) else { break }
-                day = previous
-            }
             return result
         }
     }

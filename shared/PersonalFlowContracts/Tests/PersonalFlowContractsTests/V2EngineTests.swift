@@ -98,7 +98,6 @@ struct V2EngineTests {
         #expect(stats.words == 120)
         #expect(stats.speechWPM == 160)
         #expect(stats.apps.map { $0.name } == ["Notes"])
-        #expect(stats.streak == 1)
     }
 
 
@@ -117,7 +116,6 @@ struct V2EngineTests {
             return HTTPResponse(statusCode: 200, data: Data(#"{"text":"A synthetic transcript.","languages":[{"code":"en"}]}"#.utf8))
         }
         let config = try JSONDecoder().decode(CloudConfig.self, from: Data(#"{"openAIKey":"test","openAIASRModel":"gpt-4o-transcribe"}"#.utf8))
-        #expect(config.openAIASRModel == "gpt-4o-transcribe")
         let result = try await OpenAITranscriber(transport: transport).transcribeWithConfig(audioURL: file, config: config)
         #expect(result.model == "gpt-transcribe")
         #expect(result.text == "A synthetic transcript.")
@@ -580,26 +578,10 @@ struct V2EngineTests {
         #expect(FileManager.default.fileExists(atPath: recording.path))
     }
 
-    @Test("PCMResampler upsamples 16kHz Int16 mono to 24kHz cleanly")
-    func pcmUpsample() {
-        var input = Data()
-        for sample: Int16 in [0, 300, 600, 900] {
-            var le = sample.littleEndian
-            withUnsafeBytes(of: &le) { input.append(contentsOf: $0) }
-        }
-        let out = PCMResampler.upsample16kTo24k(input)
-        // 4 input samples (8 bytes) -> 6 output samples (12 bytes)
-        #expect(out.count == 12)
-        let samples: [Int16] = out.withUnsafeBytes { raw in
-            let ptr = raw.bindMemory(to: Int16.self)
-            return (0..<ptr.count).map { Int16(littleEndian: ptr[$0]) }
-        }
-        #expect(samples == [0, 100, 200, 600, 700, 800])
-    }
-
-    @Test("TextPipeline Smart Clean bypasses polish only on crisp Auto sentences")
+    @Test("Only a very short clean reply is delivered without asking a service")
     func smartCleanBypass() {
-        #expect(TextPipeline.shouldSkipPolish("Let us meet at three today.", tone: nil) == "already_clean")
+        #expect(TextPipeline.shouldSkipPolish("Let us meet at three.", tone: nil) == "already_clean")
+        #expect(TextPipeline.shouldSkipPolish("Let us meet at three today.", tone: nil) == nil)
         #expect(TextPipeline.shouldSkipPolish("Hey um let us meet at three.", tone: nil) == nil)
         #expect(TextPipeline.shouldSkipPolish("Send the the report now.", tone: nil) == nil)
         #expect(TextPipeline.shouldSkipPolish("Meet Tuesday no wait Wednesday.", tone: nil) == nil)
@@ -627,59 +609,8 @@ struct V2EngineTests {
         #expect(applied.openAIKey == "sk-oai")
     }
 
-    @Test("OpenAIRealtimeStreamer emits deltas, assembles segments, and DictationCoordinator falls back on failure")
-    func realtimeStreamerAndFallback() async throws {
-        final class MockWSConn: RealtimeWebSocketConnection, @unchecked Sendable {
-            private let lock = NSLock()
-            private var outgoing: [String] = []
-            private var incoming: [String]
-            init(incoming: [String]) { self.incoming = incoming }
-            func sendText(_ text: String) async throws {
-                lock.withLock { outgoing.append(text) }
-            }
-            func receiveText() async throws -> String {
-                while true {
-                    let next: String? = lock.withLock {
-                        incoming.isEmpty ? nil : incoming.removeFirst()
-                    }
-                    if let next { return next }
-                    try await Task.sleep(nanoseconds: 10_000_000)
-                }
-            }
-            func close() {}
-        }
-        struct MockFactory: RealtimeWebSocketFactory {
-            let conn: MockWSConn
-            func connect(request: URLRequest) -> any RealtimeWebSocketConnection { conn }
-        }
-
-        let conn = MockWSConn(incoming: [
-            #"{"type":"session.created"}"#,
-            #"{"type":"session.updated"}"#,
-            #"{"type":"input_audio_buffer.committed","item_id":"item_1"}"#,
-            #"{"type":"conversation.item.input_audio_transcription.delta","item_id":"item_1","delta":"Hello"}"#,
-            #"{"type":"conversation.item.input_audio_transcription.completed","item_id":"item_1","transcript":"Hello world."}"#,
-        ])
-
-        final class PartialBox: @unchecked Sendable {
-            private let lock = NSLock()
-            var values: [String] = []
-            func append(_ v: String) { lock.withLock { values.append(v) } }
-        }
-        let box = PartialBox()
-        let streamer = OpenAIRealtimeStreamer(
-            apiKey: "sk-test",
-            factory: MockFactory(conn: conn),
-            onPartialTranscript: { box.append($0) }
-        )
-        await streamer.start()
-        await streamer.appendPCM16_16kHz(Data(repeating: 1, count: 6400))
-        let streamed = try await streamer.finish(timeoutSeconds: 1.0)
-        #expect(streamed.text == "Hello world.")
-        #expect(streamed.model.contains("realtime"))
-        #expect(box.values.contains("Hello"))
-
-        // Now verify DictationCoordinator falls back to REST if a streamer fails.
+    @Test("When the live stream fails, the saved recording is transcribed")
+    func savedRecordingAfterAFailedLiveStream() async throws {
         struct FailingFactory: RealtimeWebSocketFactory {
             struct FailingConn: RealtimeWebSocketConnection {
                 func sendText(_ text: String) async throws { throw URLError(.cannotConnectToHost) }
@@ -688,7 +619,7 @@ struct V2EngineTests {
             }
             func connect(request: URLRequest) -> any RealtimeWebSocketConnection { FailingConn() }
         }
-        let failingStreamer = OpenAIRealtimeStreamer(apiKey: "sk-test", factory: FailingFactory())
+        let failingStreamer = DeepgramRealtimeStreamer(apiKey: "dg-test", factory: FailingFactory())
         await failingStreamer.start()
 
         let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("pf-fallback-\(UUID().uuidString)")
@@ -715,11 +646,13 @@ struct V2EngineTests {
         #expect(res.item.polishSkippedReason == "already_clean")
     }
 
-    @Test("CloudConfig upgrades claude-haiku-4-5 to claude-haiku-5-5 and FlowDatabase seeds smart app tones")
+    @Test("Saved keys never bring an old model back and FlowDatabase seeds smart app tones")
     func haiku55AndSeededAppTones() throws {
-        let legacyJSON = #"{"openAIKey":"sk-oai","anthropicPolishModel":"claude-haiku-4-5"}"#
+        let legacyJSON = #"{"openAIKey":"sk-oai","anthropicKey":"sk-ant","anthropicPolishModel":"claude-haiku-4-5","anthropicCommandModel":"a","openAIFallbackPolishModel":"b","openAIFallbackCommandModel":"c","groqTurboEnabled":false}"#
         let decoded = try JSONDecoder().decode(CloudConfig.self, from: Data(legacyJSON.utf8))
-        #expect(decoded.anthropicPolishModel == "claude-haiku-5-5")
+        // Whatever models an older version saved, this one uses its own, and the keys and switches stay.
+        #expect(decoded == CloudConfig(openAIKey: "sk-oai", anthropicKey: "sk-ant", groqTurboEnabled: false))
+        #expect(try !String(decoding: JSONEncoder().encode(decoded), as: UTF8.self).contains("Model"))
 
         let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("pf-tones-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: tmpDir) }
@@ -778,38 +711,8 @@ struct V2EngineTests {
         #expect(snapA.contentEquals(snapB))
     }
 
-    @Test("OpenAIRealtimeStreamer stalled commit ack throws stream_incomplete (never no_speech) and truncates polished output safely")
-    func realtimeStalledCommitAndTruncatedPolish() async throws {
-        final class StalledCommitConn: RealtimeWebSocketConnection, @unchecked Sendable {
-            private let lock = NSLock()
-            private var incoming = [
-                #"{"type":"session.created"}"#,
-                #"{"type":"session.updated"}"#,
-            ]
-            func sendText(_ text: String) async throws {}
-            func receiveText() async throws -> String {
-                while true {
-                    let next: String? = lock.withLock { incoming.isEmpty ? nil : incoming.removeFirst() }
-                    if let next { return next }
-                    try await Task.sleep(nanoseconds: 15_000_000)
-                }
-            }
-            func close() {}
-        }
-        struct StalledFactory: RealtimeWebSocketFactory {
-            func connect(request: URLRequest) -> any RealtimeWebSocketConnection { StalledCommitConn() }
-        }
-        let streamer = OpenAIRealtimeStreamer(apiKey: "sk-test", factory: StalledFactory())
-        await streamer.start()
-        streamer.enqueuePCM16_16kHz(Data(repeating: 1, count: 6400))
-        do {
-            _ = try await streamer.finish(timeoutSeconds: 0.25)
-            Issue.record("Expected stream_incomplete")
-        } catch let err as CloudError {
-            #expect(err.code == "stream_incomplete")
-        }
-
-        // Truncated polish must fall back to deterministic text and record reason "truncated".
+    @Test("A cleanup that was cut off falls back to the plain text and says why")
+    func truncatedPolishFallsBack() async throws {
         let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("pf-trunc-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: tmpDir) }
         let db = try FlowDatabase(rootDirectory: tmpDir)
@@ -927,7 +830,7 @@ struct V2EngineTests {
         let casual = ToneProfile(id: "casual", name: "Casual", instructions: "")
         let email = ToneProfile(id: "email", name: "Email", instructions: "")
 
-        #expect(TextPipeline.shouldSkipPolish("Let us test this quick fix.", tone: technical) == "already_clean")
+        #expect(TextPipeline.shouldSkipPolish("Test this quick fix.", tone: technical) == "already_clean")
         #expect(TextPipeline.shouldSkipPolish("Sounds good to me.", tone: casual) == "already_clean")
         #expect(TextPipeline.shouldSkipPolish("Let us test this quick fix.", tone: email) == nil)
     }

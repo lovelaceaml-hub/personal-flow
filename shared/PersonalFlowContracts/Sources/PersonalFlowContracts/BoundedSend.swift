@@ -47,12 +47,34 @@ enum BoundedSend {
     }
 }
 
-/// Test-visible record of whether each enqueued audio chunk was accepted by a live buffer.
-/// Accepted chunks are buffered for the socket; rejected ones mean the buffer is closed.
-final class ChunkIntakeProbe: @unchecked Sendable {
+/// The sound that waits for the socket, counted, so a connection that stands still cannot fill the memory.
+/// Sound is never left out silently: a stream that reached its limit takes nothing more and is incomplete.
+final class SoundIntake: @unchecked Sendable {
+    enum Answer { case taken, full, becameFull }
+
     private let lock = NSLock()
+    private let limit: Int
+    private var waiting = 0
+    private var reachedLimit = false
     private var accepted = 0
     private var rejected = 0
+
+    /// 16 kHz mono PCM16.
+    init(seconds: Double) { limit = Int(seconds * 32_000) }
+
+    func take(_ bytes: Int) -> Answer {
+        lock.withLock {
+            if !reachedLimit, waiting + bytes <= limit {
+                waiting += bytes
+                return .taken
+            }
+            rejected += 1
+            defer { reachedLimit = true }
+            return reachedLimit ? .full : .becameFull
+        }
+    }
+
+    func sent(_ bytes: Int) { lock.withLock { waiting -= bytes } }
 
     func record(accepted ok: Bool) {
         lock.withLock {
@@ -60,6 +82,9 @@ final class ChunkIntakeProbe: @unchecked Sendable {
         }
     }
 
+    var isFull: Bool { lock.withLock { reachedLimit } }
+
+    /// For tests. Rejected ones mean the buffer is closed.
     var counts: (accepted: Int, rejected: Int) {
         lock.withLock { (accepted, rejected) }
     }

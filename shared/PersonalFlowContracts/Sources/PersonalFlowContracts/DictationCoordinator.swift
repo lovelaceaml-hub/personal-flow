@@ -43,8 +43,11 @@ public struct CommandPipelineResult: Sendable, Equatable {
     public let rewrittenText: String
     public let verdict: GuardVerdict
     public let unchanged: Bool
+    /// What to look at after a spoken edit, in one short sentence.
+    public let notice: String?
 
-    public init(item: HistoryItem, rewrittenText: String, verdict: GuardVerdict, unchanged: Bool) {
+    public init(item: HistoryItem, rewrittenText: String, verdict: GuardVerdict, unchanged: Bool, notice: String? = nil) {
+        self.notice = notice
         self.item = item
         self.rewrittenText = rewrittenText
         self.verdict = verdict
@@ -83,6 +86,8 @@ public final class DictationCoordinator: Sendable {
     private let polishLimit: @Sendable (String) -> TimeInterval
     /// How long Retry waits for an attempt that is already running. Under the keyboard's own limit.
     private let claimWait: Duration
+    /// Connects Deepgram's live stream.
+    let liveFactory: any RealtimeWebSocketFactory
 
     public convenience init(
         database: FlowDatabase,
@@ -99,8 +104,10 @@ public final class DictationCoordinator: Sendable {
         transport: CloudHTTPTransport = URLSessionCloudTransport(),
         polishLimit: @escaping @Sendable (String) -> TimeInterval,
         claimWait: Duration = .seconds(60),
-        dictationSyncGap: TimeInterval = 300
+        dictationSyncGap: TimeInterval = 300,
+        liveFactory: any RealtimeWebSocketFactory = URLSessionRealtimeWebSocketFactory()
     ) {
+        self.liveFactory = liveFactory
         self.dictationSyncGap = dictationSyncGap
         self.claimWait = claimWait
         self.polishLimit = polishLimit
@@ -111,8 +118,11 @@ public final class DictationCoordinator: Sendable {
         self.sync = EncryptedGistSync(transport: transport)
     }
 
+    /// `keepsEveryVoice`: no word is left out, whatever the setting says. For speech whose recording is not
+    /// kept or whose words go into an existing note, because a word left out there could not be brought back.
     public func startStreamingSession(
         context: FieldContext? = nil,
+        keepsEveryVoice: Bool = false,
         onPartialTranscript: (@Sendable (String) -> Void)? = nil
     ) -> (any RealtimeTranscriptionStreamer)? {
         let config = vault.loadConfig()
@@ -133,63 +143,16 @@ public final class DictationCoordinator: Sendable {
                 apiKey: config.deepgramKey,
                 model: "nova-3",
                 vocabularyHint: vocabHint,
+                nearVoiceOnly: config.nearVoiceOnly && !keepsEveryVoice,
+                factory: liveFactory,
                 onPartialTranscript: onPartialTranscript
             )
             Task { await streamer.start() }
             return streamer
         }
 
-        guard config.hasASRKey else { return nil }
-        let streamer = OpenAIRealtimeStreamer(
-            apiKey: config.openAIKey,
-            model: config.openAIASRModel,
-            contextHint: contextText,
-            onPartialTranscript: onPartialTranscript
-        )
-        Task { await streamer.start() }
-        return streamer
-    }
-
-    /// OpenAI's live stream transcribes each pause-to-pause piece on its own, so words at the
-    /// cuts and quiet words the voice detector skips go missing (device history, 2026-11-30).
-    /// After a live OpenAI stream, the whole recording is transcribed once more in one piece and
-    /// that text is used, unless it fails, takes too long, or comes back shorter than the live
-    /// text (a sign it lost something itself). No prompt is sent: a prompted transcriber can
-    /// write the prompt back as speech. Deepgram streams keep one session and are used as is.
-    private func fullRecordingPass(
-        live: TranscriptionResult,
-        audioURL: URL,
-        durationMS: Int,
-        config: CloudConfig,
-        timeout: TimeInterval = 12
-    ) async -> TranscriptionResult {
-        guard config.hasASRKey, durationMS >= 1500 else { return live }
-        let started = Date()
-        let transcriber = self.transcriber
-        let model = config.openAIFileASRModel
-        let key = config.openAIKey
-        do {
-            let full = try await BoundedSend.run(timeout: timeout, timeoutMessage: "full-recording pass timed out") {
-                let uploadURL = await self.compressIfLarge(url: audioURL)
-                defer { if uploadURL != audioURL { try? FileManager.default.removeItem(at: uploadURL) } }
-                return try await transcriber.transcribe(audioURL: uploadURL, apiKey: key, model: model)
-            }
-            return Self.preferFullPass(live: live, full: full, extraMS: Int(Date().timeIntervalSince(started) * 1000))
-        } catch {
-            return live
-        }
-    }
-
-    /// The full pass wins unless it has fewer words than the live text.
-    static func preferFullPass(live: TranscriptionResult, full: TranscriptionResult, extraMS: Int) -> TranscriptionResult {
-        func words(_ s: String) -> Int { s.split(whereSeparator: { $0.isWhitespace }).count }
-        let fullText = full.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !fullText.isEmpty, words(fullText) >= words(live.text) else { return live }
-        return TranscriptionResult(
-            text: fullText,
-            model: full.model + "+fullpass",
-            durationMS: live.durationMS + extraMS
-        )
+        // Without a Deepgram key there are no live words. The saved recording is transcribed after Done.
+        return nil
     }
 
     /// How long somebody waits for selected text to be rewritten.
@@ -213,7 +176,7 @@ public final class DictationCoordinator: Sendable {
     /// cancelled recording in History instead of deleting it.
     public static let keepOnCancel: TimeInterval = 3
 
-    /// Esc on the Mac, or Cancel on an iPhone note. The recording stays in History with Retry, whether
+    /// Esc on the Mac, or Cancel on the iPhone. The recording stays in History with Retry, whether
     /// or not transcription had started, and is never sent unasked. Call it just before cancelling the
     /// task. Returns false, leaving the file alone, when there is too little audio to be speech.
     public func cancelKeepingRecording(
@@ -221,9 +184,41 @@ public final class DictationCoordinator: Sendable {
     ) throws -> Bool {
         let reason = FlowDatabase.StopReason.cancelled(onMac: source.isMac)
         stop(requestID, reason)
-        if database.historyItem(id: requestID) != nil { return true }
+        if database.historyItem(id: requestID) != nil {
+            // It had just failed, or was a Retry that had not begun. The app would send it again by itself.
+            try database.markStopped(id: requestID, reason, afterFailure: true)
+            return true
+        }
         return try save(requestID: requestID, audioURL: audioURL, source: source, state: .cancelled,
                         code: reason.code, message: reason.message, context: context, styleID: styleID) != nil
+    }
+
+    public enum CancelledRecording: Equatable, Sendable {
+        case dropped, kept
+        /// Kept as a file that could not be added to History.
+        case unsaved
+    }
+
+    /// Cancel on the iPhone, for the keyboard and for a Quick Note. It sits beside Done, so it follows the same
+    /// rule as Esc on the Mac while recording: from `keepOnCancel` on, the recording waits in History with Retry.
+    /// A shorter one is deleted, unless it is in History already.
+    public func cancelRecording(
+        requestID: String, audioURL: URL, seconds: Double, source: AudioSourceKind, styleID: String? = nil
+    ) -> CancelledRecording {
+        do {
+            if seconds >= Self.keepOnCancel,
+               try cancelKeepingRecording(requestID: requestID, audioURL: audioURL, source: source, styleID: styleID) {
+                return .kept
+            }
+        } catch {
+            return .unsaved
+        }
+        if database.historyItem(id: requestID) == nil {
+            try? FileManager.default.removeItem(at: audioURL)
+        } else {
+            try? database.markStopped(id: requestID, .cancelled(onMac: source.isMac), afterFailure: true)
+        }
+        return .dropped
     }
 
     /// Takes the recording, or waits for whoever has it so that it is uploaded and paid for once.
@@ -280,26 +275,54 @@ public final class DictationCoordinator: Sendable {
     }
 
     /// The live words, or the saved recording when the live service failed or heard nothing in audio
-    /// that does hold sound.
+    /// that does hold sound. A Mac recording with no sound in it is not sent (`refuseSilence`), unless
+    /// the person asked again. `isInstruction` is speech that is not kept: how to change selected text,
+    /// or a command for the Mac.
     private func transcribe(
-        streamer: (any RealtimeTranscriptionStreamer)?, audioURL: URL, durationMS: Int, config: CloudConfig
+        streamer: (any RealtimeTranscriptionStreamer)?, audioURL: URL, durationMS: Int, config: CloudConfig,
+        source: AudioSourceKind, askedAgain: Bool = false, isInstruction: Bool = false
     ) async throws -> TranscriptionResult {
         // Cleanup comes after this and needs a few seconds too.
         let deadline = ContinuousClock.now + .seconds(Self.timeLimit(durationMS: durationMS) - 10)
         // A service works on a long recording for longer before it says anything.
         let silence = 10 + Double(durationMS) / 10_000
-        guard let streamer else { return try await transcribeSavedAudio(audioURL, config: config, silence: silence, deadline: deadline) }
+        guard let streamer else {
+            if !askedAgain { try Self.refuseSilence(audioURL, from: source, isInstruction: isInstruction) }
+            return try await transcribeSavedAudio(audioURL, config: config, silence: silence, deadline: deadline)
+        }
         do {
             let live = try await streamer.finish()
             try Task.checkCancellation()
-            guard streamer is OpenAIRealtimeStreamer else { return live }
-            return await fullRecordingPass(live: live, audioURL: audioURL, durationMS: durationMS, config: config)
+            return live
         } catch is CancellationError {
             throw CancellationError()
         } catch {
             if (error as? CloudError)?.code == "no_speech", !RecordedSound.mayHoldSpeech(audioURL) { throw error }
+            // A stream that failed gave no verdict, even if it showed words before it broke.
+            if !askedAgain { try Self.refuseSilence(audioURL, from: source, isInstruction: isInstruction) }
             return try await transcribeSavedAudio(audioURL, config: config, silence: silence, deadline: deadline)
         }
+    }
+
+    /// The code of a Mac recording that was too quiet to send. iPhone notes use the same code.
+    static let quietRecordingCode = "audio_quiet"
+
+    /// A transcriber given silence invents words, and the Mac would paste them. The keyboard and the
+    /// iPhone check a recording for sound before it gets here. The Mac does not, so a Mac recording
+    /// with no sound in it is not sent when no live service has given a verdict on it.
+    ///
+    /// A dictation held back this way may be a soft voice, so it is kept like any recording that was
+    /// not transcribed: listed in Records, never removed for its age, and sent when the person asks
+    /// again. A spoken instruction is not kept by its caller, so it ends as "no speech". A recording
+    /// that cannot be read is sent as before.
+    private static func refuseSilence(_ audioURL: URL, from source: AudioSourceKind, isInstruction: Bool) throws {
+        guard source.isMac, let peak = RecordedSound.peak(audioURL), peak < RecordedSound.quietPeak else { return }
+        if isInstruction {
+            throw CloudError(code: "no_speech", message: "No speech was heard in this recording.", retryable: false)
+        }
+        throw CloudError(code: quietRecordingCode,
+                         message: "This recording is very quiet. It is saved. Choose Retry to transcribe it anyway.",
+                         retryable: true)
     }
 
     private func markCancelled(_ item: inout HistoryItem) {
@@ -310,13 +333,17 @@ public final class DictationCoordinator: Sendable {
             item.errorMessage = reason.message
         } else {
             item.state = .cancelled
+            item.errorCode = nil
+            item.errorMessage = nil
         }
         item.updatedAt = Date()
         try? database.savePipelineHistory(item)
     }
 
     private func stopIfCancelled(_ item: inout HistoryItem) throws {
-        guard Task.isCancelled else { return }
+        let id = item.id
+        // The reason is there a moment before the task is cancelled.
+        guard Task.isCancelled || stopReasons.withLock({ $0[id] != nil }) else { return }
         markCancelled(&item)
         throw CancellationError()
     }
@@ -331,8 +358,32 @@ public final class DictationCoordinator: Sendable {
         saveToNotes: Bool = false,
         activeStreamer: (any RealtimeTranscriptionStreamer)? = nil
     ) async throws -> DictationPipelineResult {
+        try await processRecording(
+            requestID: requestID, audioURL: audioURL, source: source, durationMS: durationMS, context: context,
+            toneOverrideID: toneOverrideID, saveToNotes: saveToNotes, activeStreamer: activeStreamer, askedAgain: false)
+    }
+
+    /// `askedAgain` is a Retry from Records: the person wants this recording transcribed even if it looks
+    /// silent. A recording that was held back once is also sent the next time, whichever Retry asked.
+    private func processRecording(
+        requestID: String,
+        audioURL: URL,
+        source: AudioSourceKind,
+        durationMS: Int,
+        context: FieldContext?,
+        toneOverrideID: String?,
+        saveToNotes: Bool,
+        activeStreamer: (any RealtimeTranscriptionStreamer)?,
+        askedAgain: Bool
+    ) async throws -> DictationPipelineResult {
         defer { activeStreamer?.cancel() }
+        // What stopped an earlier attempt does not stop this one. While that attempt is still ending, it needs its reason.
+        if !active.withLock({ $0.contains(requestID) }) {
+            stopReasons.withLock { _ = $0.removeValue(forKey: requestID) }
+        }
         try Task.checkCancellation()
+        // Read before this attempt replaces what the last one stored.
+        let askedAgain = askedAgain || database.historyItem(id: requestID)?.errorCode == Self.quietRecordingCode
         let config = vault.loadConfig()
         let relPath = try persistAudioToDatabaseFolder(requestID: requestID, sourceURL: audioURL)
         let persistedURL = database.recordingsDirectory.appendingPathComponent(relPath)
@@ -367,7 +418,8 @@ public final class DictationCoordinator: Sendable {
 
         let asrResult: TranscriptionResult
         do {
-            asrResult = try await transcribe(streamer: activeStreamer, audioURL: persistedURL, durationMS: durationMS, config: config)
+            asrResult = try await transcribe(streamer: activeStreamer, audioURL: persistedURL, durationMS: durationMS,
+                                             config: config, source: source, askedAgain: askedAgain)
         } catch is CancellationError {
             markCancelled(&item)
             throw CancellationError()
@@ -380,6 +432,8 @@ public final class DictationCoordinator: Sendable {
             item.errorMessage = cloudErr.message
             item.updatedAt = Date()
             try? database.savePipelineHistory(item)
+            // Cancelled as it failed. A failure would be sent again without asking.
+            try stopIfCancelled(&item)
             throw cloudErr
         }
 
@@ -424,6 +478,7 @@ public final class DictationCoordinator: Sendable {
             item.errorCode = "storage_failed"
             item.errorMessage = error.localizedDescription
             try? database.savePipelineHistory(item)
+            try stopIfCancelled(&item)
             throw error
         }
 
@@ -438,10 +493,12 @@ public final class DictationCoordinator: Sendable {
         )
     }
 
-    /// What to say about a finished dictation: that its style was not used, or else news that is told only once.
+    /// What to say about a finished dictation: that words were left out of it, which nobody would look for, and that its
+    /// style was not used, each on a line of its own. News that is told only once waits until there is neither.
     /// Call it where the person sees the answer, because the news counts as told from then on.
     public func notice(for result: DictationPipelineResult) -> String? {
-        if let notice = result.styleNotice { return notice }
+        let lines = [result.item.leftOutNotice, result.styleNotice].compactMap(\.self)
+        if !lines.isEmpty { return lines.joined(separator: "\n") }
         if let news = database.takeStyleNews() { return news }
         guard result.polished, let style = database.listTones().first(where: { $0.id == result.item.toneID }) else { return nil }
         return database.takeRewriteNews(for: style)
@@ -501,17 +558,18 @@ public final class DictationCoordinator: Sendable {
         // Shield spoken triggers before formatting or vocabulary substitutions can change them.
         let rawShielded = TextPipeline.shieldSnippets(spoken, snippets: database.listSnippets())
         /// The words with their local formatting. An email gets its greeting and sign-off on lines of their own.
-        func formatted(for style: ToneProfile?) -> (text: String, structured: Bool) {
+        /// What the service gets may still hold a "scratch that" which only the meaning can resolve. What is pasted without it may not.
+        func formatted(for style: ToneProfile?, isForService: Bool = true) -> (text: String, structured: Bool) {
             TextPipeline.formattedPass(rawShielded.text, vocab: vocab, smart: profile.smartFormatting, isEmail: style?.baseID == "email",
-                                       destination: destination)
+                                       destination: destination, isForService: isForService)
         }
         let formatting = formatted(for: tone)
         let source = formatting.text, tokens = rawShielded.tokens
-        result.text = TextPipeline.restoreSnippets(source, tokens: tokens)
+        result.text = TextPipeline.restoreSnippets(formatted(for: tone, isForService: false).text, tokens: tokens)
         // Without the AI prompt style, the cue works as it did before styles.
         let structurePrompt = profile.structurePrompts && promptStyle == nil && source.lowercased().hasPrefix("structure prompt:")
         if structurePrompt { limit = { _ in 30 } }
-        if !structurePrompt, let reason = TextPipeline.shouldSkipPolish(source, tone: tone, structured: formatting.structured) {
+        if !structurePrompt, let reason = TextPipeline.shouldSkipPolish(source, tone: tone, structured: formatting.structured, vocab: vocab, isAsked: !isPasteWaiting) {
             result.skippedReason = reason
             return result
         }
@@ -573,10 +631,10 @@ public final class DictationCoordinator: Sendable {
             if mayCleanUp, let light = database.resolveTone(forBundleID: context?.bundleID, overrideToneID: ToneProfile.automaticID), !light.rewrites {
                 // Laid out for the style that writes now.
                 let plain = formatted(for: light)
-                result.text = TextPipeline.restoreSnippets(plain.text, tokens: tokens)
+                result.text = TextPipeline.restoreSnippets(formatted(for: light, isForService: false).text, tokens: tokens)
                 // Nothing of a half rewrite is used.
                 result.model = nil
-                guard TextPipeline.shouldSkipPolish(plain.text, tone: light, structured: plain.structured) == nil else { return result }
+                guard TextPipeline.shouldSkipPolish(plain.text, tone: light, structured: plain.structured, vocab: vocab, isAsked: !isPasteWaiting) == nil else { return result }
                 var others = config
                 others.anthropicKey = ""
                 // Claude once more only when its answer was too long, or when there is nobody else.
@@ -584,28 +642,44 @@ public final class DictationCoordinator: Sendable {
                 let (cleaned, failed, _) = try await ask(light, plain.text, config: !isTooLong && others.hasPolishKey ? others : config,
                                                          within: max(whole * 0.4, whole - Self.seconds(since: started)), isInstead: true)
                 if let cleaned, failed == nil,
-                   Self.objection(to: cleaned.text, from: plain.text, tokens: tokens, style: light, structured: plain.structured, structurePrompt: false, vocab: vocab) == nil {
-                    result.text = TextPipeline.restoreSnippets(fitted(cleaned.text), tokens: tokens)
+                   case let checked = Self.checked(cleaned.text, from: plain.text, tokens: tokens, style: light, structured: plain.structured, structurePrompt: false, vocab: vocab),
+                   checked.objection == nil {
+                    result.text = TextPipeline.restoreSnippets(fitted(checked.text), tokens: tokens)
                     result.model = cleaned.model
                     result.durationMS += cleaned.durationMS
                 }
             }
             return result
         }
-        result.written = TextPipeline.restoreSnippets(answer.text, tokens: tokens)
-        if let reason = Self.objection(to: answer.text, from: source, tokens: tokens, style: tone,
-                                       structured: formatting.structured && !structurePrompt, structurePrompt: structurePrompt, vocab: vocab) {
+        let checked = Self.checked(answer.text, from: source, tokens: tokens, style: tone,
+                                   structured: formatting.structured && !structurePrompt, structurePrompt: structurePrompt, vocab: vocab)
+        result.written = TextPipeline.restoreSnippets(checked.text, tokens: tokens)
+        if let reason = checked.objection {
             result.skippedReason = reason
             result.refusedByGuard = true
             return result
         }
-        result.text = TextPipeline.restoreSnippets(fitted(answer.text), tokens: tokens)
+        result.text = TextPipeline.restoreSnippets(fitted(checked.text), tokens: tokens)
         return result
     }
 
     private static func seconds(since start: ContinuousClock.Instant) -> TimeInterval {
         let time = start.duration(to: .now).components
         return Double(time.seconds) + Double(time.attoseconds) / 1e18
+    }
+
+    /// The text that may replace the spoken words, or why none may. When light cleanup got one number or one "not" wrong, that
+    /// part goes back to what was said, and the rest of the cleanup stays.
+    private static func checked(
+        _ written: String, from source: String, tokens: [TextPipeline.ShieldToken], style: ToneProfile?,
+        structured: Bool, structurePrompt: Bool, vocab: [VocabEntry]
+    ) -> (text: String, objection: String?) {
+        func objection(_ text: String) -> String? {
+            Self.objection(to: text, from: source, tokens: tokens, style: style, structured: structured, structurePrompt: structurePrompt, vocab: vocab)
+        }
+        guard let reason = objection(written) else { return (written, nil) }
+        guard style?.rewrites != true, let kept = TextPipeline.keepingSpokenParts(source: source, written: written, vocab: vocab), objection(kept) == nil else { return (written, reason) }
+        return (kept, nil)
     }
 
     /// Why a style's text may not replace the spoken words, or nil when it may.
@@ -618,9 +692,14 @@ public final class DictationCoordinator: Sendable {
         // It wrote dictionary names that were never said.
         if !TextPipeline.insertedVocabularyTerms(vocab, raw: source, output: written).isEmpty { return "inserted_terms" }
         if style?.rewrites == true { return StyleGuard.refusal(source: source, candidate: written, vocabulary: vocab)?.rawValue }
-        if !TextPipeline.protectedWritingLiteralsIntact(source: source, candidate: written) { return "writing_literal" }
-        // A style the person wrote may ask for lists. The built-in ones that may not reorder never do.
-        let mayAddLists = style?.hasOwnInstructions ?? false
+        if !TextPipeline.literalsIntact(source: source, candidate: written) { return "writing_literal" }
+        if !TextPipeline.changedDoubts(source: source, written: written).isEmpty || TextPipeline.swapsPeople(source: source, written: written) { return StyleRefusal.meaning.rawValue }
+        // Somebody's own style may ask for other names or days, as in a translation.
+        if style?.hasOwnInstructions != true, case let changed = TextPipeline.changedMeaning(source: source, written: written, vocab: vocab), !changed.isEmpty {
+            return (changed.contains(where: StyleGuard.isDay) ? StyleRefusal.date : .meaning).rawValue
+        }
+        // Automatic lists what was said as one, and a style the person wrote may ask for it. The other light ones never do.
+        let mayAddLists = style.map { $0.isAutomatic || $0.hasOwnInstructions } ?? false
         let verdict = TextPipeline.evaluatePolish(source: source, candidate: written, structured: structured,
                                                   mayAddLists: mayAddLists || structurePrompt, allowExpansion: structurePrompt)
         return verdict.triggered ? verdict.reason : nil
@@ -671,14 +750,21 @@ public final class DictationCoordinator: Sendable {
     private static func verdict(
         on answer: PolishOutput, selection: String, instruction: String, style: ToneProfile?, vocab: [VocabEntry], isShownFirst: Bool
     ) -> GuardVerdict {
+        // Somebody's own words decide how long the result is: "summarize this in one sentence", "translate it".
         let mayGrow = style.map {
-            $0.allowedFreedom == .extend || ($0.allowedFreedom == .reshape && !["writing-organize", "action-bullets"].contains($0.id))
-        } ?? false
+            $0.hasOwnInstructions || $0.allowedFreedom == .extend || ($0.allowedFreedom == .reshape && !["writing-organize", "action-bullets"].contains($0.id))
+        } ?? true
         let verdict = TextPipeline.evaluateRewrite(selection: selection, instruction: instruction, output: answer.text,
                                                    truncated: answer.isTruncated, guard: mayGrow ? .expanding : .rewrite)
         guard verdict.ok, let style else { return verdict }
-        // The rewrites from before styles keep the check they had.
-        if WritingTransformPreset.allCases.contains(where: { $0.spec.id == style.id }),
+        // The rewrites from before styles keep the check they had where nobody sees the result first.
+        let isPreset = WritingTransformPreset.allCases.contains { $0.spec.id == style.id }
+        if isPreset, isShownFirst {
+            guard let refusal = StyleGuard.refusal(source: selection, candidate: answer.text, vocabulary: vocab),
+                  [.number, .name, .date, .link].contains(refusal) else { return verdict }
+            return GuardVerdict(ok: false, reason: refusal.rawValue)
+        }
+        if isPreset,
            !TextPipeline.protectedWritingLiteralsIntact(source: selection, candidate: answer.text)
             || !TextPipeline.protectedValuesIntact(source: selection, candidate: answer.text) {
             return GuardVerdict(ok: false, reason: "writing_literal")
@@ -695,6 +781,16 @@ public final class DictationCoordinator: Sendable {
             }
         }
         return verdict
+    }
+
+    /// What a spoken edit did to a number, a name, a day or a link that the instruction did not speak of. The text is replaced at
+    /// once, so the person is told. "Change 3 to 4" is a normal request, and a summary leaves things out.
+    static func sideEffect(selection: String, instruction: String, output: String, vocab: [VocabEntry]) -> String? {
+        let said = selection + "\n" + instruction
+        let isShorter = output.split(whereSeparator: \.isWhitespace).count * 10 < selection.split(whereSeparator: \.isWhitespace).count * 7
+        let refusal = StyleGuard.refusal(source: said, candidate: output + "\n" + (isShorter ? said : instruction), vocabulary: vocab)
+        guard let refusal, [.number, .name, .date, .link].contains(refusal) else { return nil }
+        return "The edit \(refusal.happened). Check it."
     }
 
     /// Shared selection rewrite entry point. A rejected result always carries the original text. `isShownFirst` says that the
@@ -747,7 +843,8 @@ public final class DictationCoordinator: Sendable {
             } else if let typed = typedInstruction?.trimmingCharacters(in: .whitespacesAndNewlines), !typed.isEmpty {
                 instruction = typed
             } else if let audioURL {
-                let asr = try await transcribe(streamer: activeStreamer, audioURL: audioURL, durationMS: 0, config: config)
+                let asr = try await transcribe(streamer: activeStreamer, audioURL: audioURL, durationMS: 0, config: config,
+                                               source: source, isInstruction: true)
                 // "Add a question mark" is the instruction, not a mark to type.
                 instruction = TextPipeline.applyVocabulary(asr.text, entries: vocab)
                 item.asrModel = asr.model
@@ -802,13 +899,16 @@ public final class DictationCoordinator: Sendable {
 
         if verdict.ok { syncAfterDictation() }
         return CommandPipelineResult(item: item, rewrittenText: verdict.ok ? polishOut.text : selectionText,
-                                     verdict: verdict, unchanged: verdict.ok ? unchanged : true)
+                                     verdict: verdict, unchanged: verdict.ok ? unchanged : true,
+                                     notice: style == nil && verdict.ok ? Self.sideEffect(selection: selectionText, instruction: instruction, output: polishOut.text, vocab: vocab) : nil)
     }
 
     /// Safe to call from the app and the keyboard for the same item. Whoever comes second gets the
-    /// words the first one stored.
-    public func retryFailedItem(id: String) async throws -> DictationPipelineResult {
+    /// words the first one stored. A finished dictation without its distant voices is written again with them.
+    /// `savesNote` is false for a voice note whose words go into another note.
+    public func retryFailedItem(id: String, savesNote: Bool = true) async throws -> DictationPipelineResult {
         let stored = database.historyItem(id: id)
+        if let stored, stored.canRetryWithEveryVoice { return try await addEveryVoice(to: stored) }
         if let stored, stored.deletedAt == nil, FlowRequestState.finished.contains(stored.state) {
             return DictationPipelineResult(stored: stored, styles: database.listTones())
         }
@@ -824,13 +924,53 @@ public final class DictationCoordinator: Sendable {
             durationMS: item.durationMS,
             context: FieldContext(appName: item.appName ?? "", bundleID: item.appBundleID ?? ""),
             toneOverrideID: item.toneID,
-            saveToNotes: item.source == .macNote || item.source == .iPhoneNote
+            saveToNotes: savesNote && (item.source == .macNote || item.source == .iPhoneNote),
+            activeStreamer: nil,
+            askedAgain: true
         )
+    }
+
+    /// Transcribes the saved recording, which nothing was taken out of, and saves that text in its place.
+    private func addEveryVoice(to stored: HistoryItem) async throws -> DictationPipelineResult {
+        guard let rel = stored.audioRelPath, !database.pendingDeleteIDs().contains(stored.id) else {
+            throw CloudError(code: "audio_invalid", message: "No saved audio found for this item.", retryable: false)
+        }
+        let config = vault.loadConfig()
+        let heard = try await transcribeSavedAudio(database.recordingsDirectory.appendingPathComponent(rel), config: config)
+        let styled = try await write(
+            heard.text, in: database.resolveTone(forBundleID: stored.appBundleID, overrideToneID: stored.toneID),
+            context: FieldContext(appName: stored.appName ?? "", bundleID: stored.appBundleID ?? ""),
+            profile: database.resolveWritingProfile(forBundleID: stored.appBundleID), config: config, isPasteWaiting: false
+        )
+        try Task.checkCancellation()
+        var item = stored
+        item.rawText = heard.text
+        item.asrModel = heard.model
+        item.asrMS = heard.durationMS
+        styled.record(in: &item)
+        item.deliveredText = styled.text
+        item.wordCount = styled.text.split(whereSeparator: \.isWhitespace).count
+        item.updatedAt = Date()
+        let hasNote: Bool
+        do {
+            hasNote = try database.saveRestyled(item, replacing: stored, title: makeNoteTitle(from:))
+        } catch is CancellationError {
+            // Rewritten here or on another device while the service was listening. That text stays.
+            throw CloudError(code: "bad_request", message: "This dictation was changed meanwhile. Try again.", retryable: true)
+        }
+        triggerBackgroundSync()
+        var notice = styled.refusal?.notice(style: styled.style?.name ?? "Cleanup")
+        if !hasNote, database.listNotes().contains(where: { $0.id == item.id }) {
+            notice = "This note keeps its text. Every voice is under Original."
+        }
+        return DictationPipelineResult(item: item, text: styled.text, rawText: heard.text, polished: styled.polished,
+                                       styleNotice: notice, refusal: styled.refusal)
     }
 
     /// Failed items worth sending again by themselves: a temporary cause, at most three tries this
     /// launch, and a growing wait between them. Permanent failures wait for a tap on Retry.
-    public func automaticRetryItems(limit: Int = 10, now: Date = Date()) -> [HistoryItem] {
+    /// With `id` only that one, by the same rules.
+    public func automaticRetryItems(only id: String? = nil, limit: Int = 10, now: Date = Date()) -> [HistoryItem] {
         let temporary: Set<String> = [
             "network_unreachable", "provider_unavailable", "rate_limited", "invalid_response",
             "stream_failed", "stream_incomplete", "stream_unavailable", "interrupted", "storage_failed"
@@ -841,7 +981,7 @@ public final class DictationCoordinator: Sendable {
         // The other device may still have its text or know that it was deleted, so the first sync goes before it.
         // That time has no fractions of a second.
         let waitsForSync = lastSync < started.addingTimeInterval(-1) && vault.loadConfig().hasSyncConfig
-        let items = database.listRetryableHistory(limit: 50).filter {
+        let items = database.listRetryableHistory(limit: 50).filter { id == nil || $0.id == id }.filter {
             temporary.contains($0.errorCode ?? "") && !(waitsForSync && $0.updatedAt == FlowDatabase.foundRecordingTime)
                 && !(isUnclear && $0.errorMessage == FlowDatabase.interruptedMessage && $0.source == .iPhoneKeyboard && $0.toneID == nil)
         }
@@ -1020,6 +1160,15 @@ public final class DictationCoordinator: Sendable {
         return try await meetingTranscriptionResult {
             try await self.transcribeSavedAudio(audioURL, config: self.vault.loadConfig()).text
         }
+    }
+
+    /// The words of a spoken command for the Mac. They are returned and kept nowhere: no history row, no cleanup.
+    public func transcribeSpokenCommand(
+        audioURL: URL, durationMS: Int, streamer: (any RealtimeTranscriptionStreamer)?
+    ) async throws -> String {
+        defer { streamer?.cancel() }
+        return try await transcribe(streamer: streamer, audioURL: audioURL, durationMS: durationMS, config: vault.loadConfig(),
+                                    source: .macCommand, isInstruction: true).text
     }
 
     private func transcribeSavedAudio(

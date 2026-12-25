@@ -6,7 +6,12 @@ import SwiftUI
 @MainActor @Observable
 final class KeyboardMessageEditor {
     private(set) var source: MessageEdit?
+    /// The new text, when it is shown before it replaces anything.
     private(set) var proposed: String?
+    /// The style that wrote `proposed`. Nil when it was made on this phone.
+    private(set) var style: ToneProfile?
+    /// The style the writing service is working on.
+    private(set) var writing: ToneProfile?
     private(set) var busy = false
     private(set) var showingPanel = false
     private(set) var invalid = false
@@ -14,25 +19,35 @@ final class KeyboardMessageEditor {
     private(set) var undo: MessageEdit.Undo?
     @ObservationIgnored private var job: Task<Void, Never>?
 
-    func begin(_ input: MessageEdit?, present: Bool) {
+    func begin(_ input: MessageEdit?) {
         close()
         guard let input else {
             feedback = "Select the text to edit, up to 12,000 characters."
             return
         }
         source = input
-        showingPanel = present
     }
 
+    /// Done with the tool. The text stays as it is, with Undo for what already changed.
     func close() {
-        job?.cancel()
-        job = nil
+        stop()
         source = nil
-        busy = false
         invalid = false
         proposed = nil
+        style = nil
         showingPanel = false
         feedback = ""
+    }
+
+    /// Stops what is being prepared. A result that was already on screen stays there.
+    func cancel() {
+        stop()
+        if !showingPanel { source = nil }
+    }
+
+    func dismissFeedback() {
+        feedback = ""
+        if !showingPanel { source = nil }
     }
 
     func dismissUndo() {
@@ -40,12 +55,18 @@ final class KeyboardMessageEditor {
         feedback = ""
     }
 
-    func invalidate() {
-        guard source != nil else { return }
+    private func stop() {
         job?.cancel()
         job = nil
         busy = false
+        writing = nil
+    }
+
+    func invalidate() {
+        guard source != nil else { return }
+        stop()
         proposed = nil
+        style = nil
         invalid = true
         source = nil
         feedback = "The text changed. Select it again."
@@ -65,22 +86,18 @@ final class KeyboardMessageEditor {
         undo = input.undo(for: replacement)
     }
 
-    func compareAgain() {
-        proposed = nil
-        feedback = ""
-    }
-
-    func run(_ action: QuickTextEdit, protected: Set<String>, level: CorrectionLevel,
+    /// Clean up and Format, on this phone. Short text changes at once, longer text is shown first.
+    /// `mayEnd` is false in a field for a few words, such as a search or a title.
+    func run(_ action: QuickTextEdit, protected: Set<String>, level: CorrectionLevel, mayEnd: Bool,
              isCurrent: @escaping @MainActor () -> Bool,
              apply: @escaping @MainActor () -> Void) {
         guard !busy, !invalid, let input = source else { return }
         busy = true
-        proposed = nil
         feedback = ""
-        let text = input.text
+        let text = input.text, endsText = mayEnd && input.endsText
         job = Task { [weak self] in
             let worker = Task.detached(priority: .userInitiated) {
-                action.apply(to: text, protected: protected, level: level)
+                action.apply(to: text, protected: protected, level: level, endsText: endsText)
             }
             let result = await withTaskCancellationHandler {
                 await worker.value
@@ -88,15 +105,14 @@ final class KeyboardMessageEditor {
                 worker.cancel()
             }
             guard !Task.isCancelled, let self else { return }
-            self.busy = false
-            self.job = nil
+            self.stop()
             guard isCurrent() else { self.invalidate(); return }
             guard !result.isEmpty, result != text else {
-                self.feedback = action == .cleanUp ? "Already clean." : "Select two or more items or sentences."
-                if !self.showingPanel { self.source = nil }
+                self.report(action == .cleanUp ? "Already clean." : "Select two or more items or sentences.")
                 return
             }
             self.proposed = result
+            self.style = nil
             if input.requiresPreview(for: result) {
                 self.showingPanel = true
             } else {
@@ -105,78 +121,54 @@ final class KeyboardMessageEditor {
         }
     }
 
+    /// Sends the text to the writing service. The result is always shown first.
     func request(_ style: ToneProfile, using dictation: KeyboardDictation,
                  isCurrent: @escaping @MainActor () -> Bool) {
         guard let input = source, !invalid, !busy else { return }
         guard dictation.canRewrite, isCurrent() else { invalidate(); return }
+        // iOS may show the keyboard only the end of a long text, and it could not be replaced.
+        guard !input.needsSelection else { report("Select the whole message to rewrite it."); return }
         busy = true
-        proposed = nil
+        writing = style
         feedback = ""
         job = Task { [weak self] in
+            var problem = ""
             do {
-                let output = try await dictation.rewrite(input.text, style: style)
+                let output = try await dictation.rewrite(LocalCleanup.forRewriting(input.original), style: style)
                 guard !Task.isCancelled, let self else { return }
                 guard isCurrent() else { self.invalidate(); return }
                 if !output.verdict.ok {
-                    self.feedback = output.verdict.message ?? "The rewrite could not be checked, so your text was left alone."
-                } else if output.unchanged || output.rewrittenText.isEmpty {
-                    self.feedback = "No changes suggested. Try another style."
+                    problem = output.verdict.message ?? "The rewrite could not be checked, so your text was left alone."
+                } else if output.rewrittenText.isEmpty || output.rewrittenText == input.text {
+                    problem = "No changes suggested. Try another style."
                 } else {
                     self.proposed = output.rewrittenText
+                    self.style = style
+                    self.showingPanel = true
                 }
             } catch {
                 guard !Task.isCancelled else { return }
-                self?.feedback = "Writing service unavailable. Clean up and Format still work on this phone."
+                problem = "Writing service unavailable. Clean up and formatting still work on this phone."
             }
-            self?.busy = false
-            self?.job = nil
+            guard let self else { return }
+            self.stop()
+            if !problem.isEmpty { self.report(problem) }
         }
+    }
+
+    /// In the bar, or above a result that is still on screen.
+    private func report(_ message: String) {
+        feedback = message
+        if !showingPanel { source = nil }
     }
 }
 
-/// Top-level local actions stay available even if the speech service is offline.
-struct QuickEditButtons: View {
-    var compact = false
-    let clean: () -> Void
-    let format: () -> Void
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    private func control(_ title: LocalizedStringKey, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: icon)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(KeyboardPalette.accent(scheme))
-                if !compact && !typeSize.isAccessibilitySize {
-                    Text(title).font(.system(size: 15, weight: .medium)).lineLimit(1).minimumScaleFactor(0.80)
-                }
-            }
-            .frame(minWidth: 44, maxWidth: compact ? 44 : .infinity, minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(title))
-    }
-
-    var body: some View {
-        HStack(spacing: 0) {
-            control("Clean up", icon: "wand.and.stars", action: clean)
-            if !compact { Divider().frame(height: 22) }
-            control("Format", icon: "list.bullet", action: format)
-        }
-    }
-}
-
-struct MessageEditPanel: View {
+/// The result of Clean up, a style or a format before it replaces anything, in place of the keys.
+struct MessageEditPanel<Wand: View>: View {
     let editor: KeyboardMessageEditor
-    /// Empty when nothing may be sent.
-    let styles: [ToneProfile]
-    let run: (QuickTextEdit) -> Void
-    let rewrite: (ToneProfile) -> Void
     let apply: () -> Void
+    @ViewBuilder let wand: Wand
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.keyboardArrangement) private var arrangement
 
     var body: some View {
@@ -187,156 +179,150 @@ struct MessageEditPanel: View {
         .tint(KeyboardPalette.accent(scheme))
     }
 
-    private var showsChoices: Bool { editor.proposed == nil && !editor.busy && !editor.invalid }
-
-    private var title: some View {
-        Text(editor.proposed == nil ? "Format" : "Preview")
-            .font(.headline).accessibilityAddTraits(.isHeader)
-    }
+    private var needsSelection: Bool { editor.source?.needsSelection == true }
 
     private var closeButton: some View {
-        Button(editor.busy ? "Cancel" : "Close", action: editor.close)
-            .frame(minWidth: 56, minHeight: 44)
+        KeyboardRoundButton(editor.busy ? "Cancel" : "Close", icon: "xmark") {
+            if editor.busy { editor.cancel() } else { editor.close() }
+        }
     }
 
-    /// The original is on the left and the result on the right, or the choices are shared by both sides.
+    private var title: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(editor.style?.name ?? "Preview").font(.headline).accessibilityAddTraits(.isHeader)
+            if let style = editor.style {
+                Text(style.mayAddWords ? "By your writing service. May add words." : "By your writing service.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .lineLimit(1).minimumScaleFactor(0.7)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+
+    /// The original is on the left and the result on the right.
     private var openPanel: some View {
         FoldSides(.panel) {
             VStack(alignment: .leading, spacing: 8) {
-                title.frame(minHeight: 44)
-                status
-                if editor.proposed != nil {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Original").font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                            Text(editor.source?.text ?? "")
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    if editor.source?.needsSelection != true { backButton }
-                } else if showsChoices {
-                    ScrollView {
-                        VStack(spacing: 8) {
-                            format("Paragraphs", .paragraphs, "text.alignleft")
-                            format("Bullets", .bullets, "list.bullet")
-                            format("Numbered", .numbered, "list.number")
-                        }
-                    }
+                HStack(spacing: 10) {
+                    closeButton
+                    title
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
+                ScrollView { original }
             }
             VStack(alignment: .leading, spacing: 8) {
-                HStack { Spacer(); closeButton }
-                if let result = editor.proposed {
-                    ScrollView { Text(result).frame(maxWidth: .infinity, alignment: .leading) }
-                    if editor.source?.needsSelection == true { selectionHint } else { replaceButton }
-                } else if showsChoices {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 8) {
-                            format("Checklist", .checklist, "checklist")
-                            format("Clean up", .cleanUp, "wand.and.stars")
-                            if !styles.isEmpty { moreTools }
-                        }
-                    }
+                HStack {
+                    Spacer(minLength: 0)
+                    wand.disabled(editor.busy || editor.source == nil)
                 }
-                Spacer(minLength: 0)
+                ScrollView { result }
+                footer
             }
         }
-    }
-
-    @ViewBuilder
-    private var status: some View {
-        if editor.busy {
-            ProgressView("Preparing edit…")
-        } else if !editor.feedback.isEmpty {
-            Text(editor.feedback).font(.subheadline).foregroundStyle(.secondary)
-        }
-    }
-
-    private var selectionHint: some View {
-        Text("Select the full message to replace a long draft.").font(.footnote)
-    }
-
-    private var backButton: some View {
-        Button("Back", action: editor.compareAgain).frame(minWidth: 60, minHeight: 44)
-    }
-
-    private var replaceButton: some View {
-        Button("Replace text", action: apply)
-            .fontWeight(.semibold)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .foregroundStyle(.white)
-            .background(KeyboardPalette.teal, in: RoundedRectangle(cornerRadius: 10))
-    }
-
-    private var moreTools: some View {
-        DisclosureGroup("Rewrite in a style") {
-            Text("Choosing a style sends this text to your configured writing service for a preview.")
-                .font(.footnote).foregroundStyle(.secondary)
-            ForEach(styles) { style in
-                Button { rewrite(style) } label: {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(style.name)
-                        if style.mayAddWords { Text("May add words").font(.footnote).foregroundStyle(.secondary) }
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                }
-            }
-        }
-        .frame(minHeight: 44)
     }
 
     private var panel: some View {
         VStack(spacing: 4) {
-            HStack {
-                title
-                Spacer()
+            HStack(spacing: 10) {
                 closeButton
+                title
+                Spacer(minLength: 0)
+                wand.disabled(editor.busy || editor.source == nil)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
-                    status
-                    if let result = editor.proposed {
-                        Text(result).frame(maxWidth: .infinity, alignment: .leading)
+                    result
+                    if !editor.busy, editor.proposed != nil {
                         Divider()
-                        Text("Original").font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                        Text(editor.source?.text ?? "")
-                    } else if showsChoices {
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 8) {
-                            format("Paragraphs", .paragraphs, "text.alignleft")
-                            format("Bullets", .bullets, "list.bullet")
-                            format("Numbered", .numbered, "list.number")
-                            format("Checklist", .checklist, "checklist")
-                        }
-                        format("Clean up", .cleanUp, "wand.and.stars")
-                        if !styles.isEmpty { moreTools }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if editor.proposed != nil {
-                if editor.source?.needsSelection == true {
-                    selectionHint
-                } else {
-                    HStack {
-                        backButton
-                        replaceButton
+                        original
                     }
                 }
             }
+            footer
         }
         .padding(.horizontal, 12)
     }
 
-    private func format(_ title: LocalizedStringKey, _ kind: QuickTextEdit, _ symbol: String) -> some View {
-        Button { run(kind) } label: {
-            Label(title, systemImage: symbol)
-                .font(.subheadline.weight(.medium))
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(KeyboardPalette.key(scheme), in: RoundedRectangle(cornerRadius: 10))
-                .contentShape(Rectangle())
+    private var original: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Original").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            Text(editor.source?.original ?? "")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var result: some View {
+        if editor.busy {
+            ProgressView(editor.writing.map { "Your writing service is writing \($0.name)…" } ?? "Preparing edit…")
+                .frame(maxWidth: .infinity)
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                if !editor.feedback.isEmpty {
+                    Text(editor.feedback).font(.subheadline).foregroundStyle(.secondary)
+                }
+                if let text = editor.proposed { Text(text) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    private var footer: some View {
+        if editor.proposed != nil, !editor.busy {
+            if needsSelection {
+                Text("Select the full message to replace a long draft.").font(.footnote)
+            } else {
+                Button(action: apply) {
+                    Text("Replace text")
+                        .fontWeight(.semibold)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(.white)
+                        .background(KeyboardPalette.teal, in: RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+/// A round control over the panels that take the place of the keys.
+struct KeyboardRoundButton: View {
+    private let title: LocalizedStringKey
+    private let icon: String
+    private let isMain: Bool
+    private let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var isEnabled
+
+    init(_ title: LocalizedStringKey, icon: String, isMain: Bool = false, action: @escaping () -> Void) {
+        self.title = title
+        self.icon = icon
+        self.isMain = isMain
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            KeyboardRoundIcon(icon: icon, isMain: isMain).opacity(isEnabled ? 1 : 0.4)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(Text(title))
+    }
+}
+
+struct KeyboardRoundIcon: View {
+    let icon: String
+    var isMain = false
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Image(systemName: icon)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(isMain ? Color.white : .primary)
+            .frame(width: 44, height: 44)
+            .background(isMain ? KeyboardPalette.teal : KeyboardPalette.key(scheme), in: Circle())
+            .contentShape(Circle())
     }
 }
 #endif

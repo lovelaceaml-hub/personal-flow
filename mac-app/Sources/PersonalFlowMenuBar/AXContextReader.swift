@@ -2,19 +2,12 @@ import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
 import PersonalFlowContracts
+import PersonalFlowCore
 
 @MainActor
 enum AXContextReader {
-    private static let privateApps: Set<String> = [
-        "com.1password.1password",
-        "com.apple.keychainaccess",
-        "com.apple.Passwords",
-        "com.bitwarden.desktop",
-        "com.lastpass.LastPass",
-    ]
-
     /// Password managers. Their fields are never read.
-    static func isPrivate(_ bundleID: String?) -> Bool { bundleID.map(privateApps.contains) ?? false }
+    static func isPrivate(_ bundleID: String?) -> Bool { PasswordApps.contains(bundleID) }
 
     static func captureContext(enabled: Bool) -> FieldContext {
         guard let app = NSWorkspace.shared.frontmostApplication else {

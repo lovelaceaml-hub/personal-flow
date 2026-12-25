@@ -9,6 +9,195 @@ public enum KeyboardSelfTest {
     // Only the mounted synthetic-field exercise subscribes to this callback.
     static var inspectWords: (([String]) -> Void)?
 
+    /// The app's side is played here with its own store, as the app is another process. No microphone is used.
+    private static func continuousChecks(_ input: KeyboardDictation, target: Field, database: FlowDatabase,
+                                         coordinator: DictationCoordinator,
+                                         waitFor: @MainActor (() -> Bool) async -> Bool) async -> [String: Bool] {
+        var checks: [String: Bool] = [:]
+        let app = ContinuousDictationStore(database: database)
+        let text = target.field.text ?? "", cursor = target.field.selectedRange
+        func start() -> String? {
+            input.requestContinuousDictation()
+            guard let request = app.takeRequest(), (try? app.begin(request)) != nil else { return nil }
+            try? toneWAV(seconds: 2).write(to: coordinator.continuousRecording(request.id))
+            _ = try? app.report(request.id, level: 0.5, seconds: 2)
+            return request.id
+        }
+        /// As when the keyboard opens: its page is ready before anybody taps the mic.
+        func showAgain() async {
+            input.refreshFromHost()
+            try? await Task.sleep(for: .milliseconds(800))
+        }
+        func save(_ id: String, _ ending: ContinuousDictation.Ending?) {
+            let saved = (try? coordinator.keepContinuousDictation(id)) ?? false
+            app.end(id, ending, saved: saved, seconds: 2)
+        }
+        defer {
+            try? database.setSettings([ContinuousDictation.enabledSetting: "false"])
+            input.refreshFromHost()
+        }
+
+        input.refreshFromHost()
+        input.requestContinuousDictation()
+        checks["continuousOffByDefault"] = !input.isContinuous && app.current == nil
+        try? database.setSettings([ContinuousDictation.enabledSetting: "true"])
+        input.refreshFromHost()
+
+        guard let id = start() else { checks["continuousStarts"] = false; return checks }
+        let shown = await waitFor { input.phase == .recording }
+        checks["continuousStarts"] = shown && input.isMicrophoneReady && input.recordedSeconds == 2 && input.inputLevel == 0.5
+        // The person changes apps: the keyboard goes and comes back, and the recording does not notice.
+        input.keyboardDidHide()
+        let goesOn = input.phase == .warmIdle && app.current?.phase == .recording
+        input.refreshFromHost()
+        checks["continuousSurvivesAppChange"] = goesOn && input.phase == .recording && input.continuousID == id
+
+        target.moveCursor(by: text.count)
+        input.stopDictation()
+        let asked = app.current?.phase == .finishing && input.phase == .processing
+        save(id, nil)
+        let typed = await waitFor { input.phase == .warmIdle }
+        let once = (target.field.text ?? "").components(separatedBy: "blue notebook").count
+            == text.components(separatedBy: "blue notebook").count + 1
+        try? await Task.sleep(for: .milliseconds(700))
+        checks["continuousTypedOnce"] = asked && typed && once && app.current == nil && input.phase == .warmIdle
+
+        // Finished in one field, but the cursor has moved: the words wait for a tap.
+        if let moved = start(), await waitFor({ input.phase == .recording }) {
+            let before = target.field.text
+            input.stopDictation()
+            target.moveCursor(by: -1)
+            save(moved, nil)
+            checks["continuousWaitsAfterMove"] = await waitFor {
+                if case .ready(let result) = input.phase { !result.mayAutoInsert } else { false }
+            } && target.field.text == before
+            input.dismissResult()
+        }
+        // A call ends it: nothing is typed, and Retry has the recording.
+        if let called = start(), await waitFor({ input.phase == .recording }) {
+            let before = target.field.text
+            save(called, .interrupted)
+            checks["continuousCallIsSaved"] = await waitFor {
+                if case .failed(let failure) = input.phase { failure.retryID == called } else { false }
+            } && target.field.text == before
+            input.clearFailure()
+        }
+        if let cancelled = start(), await waitFor({ input.phase == .recording }) {
+            input.cancelDictation()
+            checks["continuousCancel"] = app.current?.id == cancelled && app.current?.phase == .cancelling
+                && input.phase == .warmIdle
+            app.drop(cancelled)
+        }
+        // The keyboard records by itself, hides, and another app's keyboard takes over.
+        target.moveCursor(by: target.field.text.count)
+        input.startDictation()
+        checks["inPlaceStarts"] = await waitFor { input.isMicrophoneReady || !input.phase.isBusy } && input.isMicrophoneReady
+            && input.continuousID == nil && app.current?.byKeyboard == true
+        try? await Task.sleep(for: .milliseconds(700))
+        input.keyboardDidHide()
+        let handed = app.current
+        checks["inPlaceOutlivesKeyboard"] = input.phase == .warmIdle && handed?.phase == .recording && handed?.byKeyboard == true
+        try? await Task.sleep(for: .milliseconds(1_200)) // No keyboard is on screen.
+        let next = KeyboardDictation(testing: coordinator, target: target)
+        let nextHost = UIView(frame: CGRect(x: 0, y: 0, width: 4, height: 4))
+        target.field.superview?.addSubview(nextHost)
+        next.attachMicHost(nextHost)
+        next.refreshFromHost()
+        checks["inPlaceNextKeyboard"] = next.phase == .recording && next.continuousID == handed?.id && next.recordedSeconds > 1.5
+        // Nearly all of the time away brought sound.
+        let heard = app.hiddenSound.last
+        checks["inPlaceNumbers"] = heard.map { $0.away > 1 && $0.sound > $0.away * 0.7 && $0.ending == nil } ?? false
+        try? await Task.sleep(for: .milliseconds(400))
+        next.stopDictation()
+        checks["inPlaceFinishes"] = await waitFor {
+            if case .ready(let result) = next.phase { result.mayAutoInsert && result.text.contains("lue notebook") } else { false }
+        } && app.current == nil && HiddenCapture.live == nil
+            && handed.map { FileManager.default.fileExists(atPath: coordinator.continuousRecording($0.id).path) } == true
+        next.cancelDictation()
+        nextHost.removeFromSuperview()
+
+        // Cancelled by the same keyboard after it was away: the microphone is let go and nothing is offered.
+        await showAgain()
+        input.startDictation()
+        checks["inPlaceCancel"] = false
+        if await waitFor({ input.isMicrophoneReady || !input.phase.isBusy }), input.isMicrophoneReady {
+            input.keyboardDidHide()
+            input.refreshFromHost()
+            let back = input.phase == .recording && input.continuousID != nil
+            input.cancelDictation()
+            checks["inPlaceCancel"] = await waitFor { HiddenCapture.live == nil } && back && app.current == nil && input.phase == .warmIdle
+        }
+        // From 3 seconds on it stays in Today, and the keyboard offers it once it is saved there.
+        await showAgain()
+        input.startDictation()
+        checks["inPlaceCancelKeeps"] = false
+        if await waitFor({ input.isMicrophoneReady || !input.phase.isBusy }), input.isMicrophoneReady, let own = app.current?.id {
+            try? await Task.sleep(for: .milliseconds(4_000))
+            input.keyboardDidHide()
+            input.refreshFromHost()
+            try? await Task.sleep(for: .milliseconds(500))
+            let shown = input.continuousID == own
+            input.cancelKeepingRecording()
+            checks["inPlaceCancelKeeps"] = await waitFor {
+                if case .failed(let failure) = input.phase { failure.retryID == own } else { false }
+            } && shown && app.current == nil && database.historyItem(id: own)?.needsRetry == false
+            input.clearFailure()
+        }
+        // The Dictate control ends the keyboard's own recording, which is saved and offered.
+        await showAgain()
+        input.startDictation()
+        checks["inPlaceControl"] = false
+        if await waitFor({ input.isMicrophoneReady || !input.phase.isBusy }), input.isMicrophoneReady, let own = app.current?.id {
+            try? await Task.sleep(for: .milliseconds(1_000))
+            let asked = app.finish(own)
+            checks["inPlaceControl"] = await waitFor {
+                if case .failed(let failure) = input.phase { failure.retryID == own } else { false }
+            } && asked && app.current == nil
+            input.clearFailure()
+        }
+        // Switched off while no keyboard shows it: the microphone goes off, and nothing is typed.
+        await showAgain()
+        input.startDictation()
+        checks["inPlaceSwitchOff"] = false
+        if await waitFor({ input.isMicrophoneReady || !input.phase.isBusy }), input.isMicrophoneReady, let own = app.current?.id {
+            try? await Task.sleep(for: .milliseconds(1_000))
+            let typed = target.field.text
+            input.keyboardDidHide()
+            try? await Task.sleep(for: .milliseconds(300)) // It has looked at the switch once and goes on.
+            let wentOn = HiddenCapture.live != nil
+            try? database.setSettings([ContinuousDictation.enabledSetting: "false"])
+            let stopped = await waitFor { HiddenCapture.live == nil }
+            checks["inPlaceSwitchOff"] = wentOn && stopped && app.current?.phase == .ended && target.field.text == typed
+                && database.historyItem(id: own)?.canRetry == true
+            try? database.setSettings([ContinuousDictation.enabledSetting: "true"])
+            await showAgain()
+            input.clearFailure()
+        }
+        // Only zeros from the microphone: the app is offered.
+        input.testTone(0)
+        input.startDictation()
+        // Up to 4 seconds each: the page loads and starts, and then 3 seconds of zeros.
+        _ = await waitFor { !input.phase.isBusy }
+        checks["inPlaceNoSound"] = await waitFor { !input.phase.isBusy } && input.phase == .failed(.noSoundHere)
+        input.testTone(440)
+        input.clearFailure()
+
+        // The checks after these go on where the cursor was.
+        target.field.text = text
+        target.field.selectedRange = cursor
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        return checks
+    }
+
+    private static func toneWAV(seconds: Int) -> Data {
+        var data = WebMicRecorder.wavHeader(dataBytes: seconds * 32_000)
+        for frame in 0..<(seconds * 16_000) {
+            withUnsafeBytes(of: Int16(sin(Double(frame) * 0.17) * 9_000).littleEndian) { data.append(contentsOf: $0) }
+        }
+        return data
+    }
+
     /// These counts compare first-party spelling guesses with the actual
     /// ranking pipeline. UITextChecker is not Apple's full keyboard.
     public static func spellingReference() -> [String: Int] {
@@ -33,6 +222,11 @@ public enum KeyboardSelfTest {
                 "personalFlowTopThree": ranked, "personalFlowConfident": committed]
     }
 
+    /// What the last run measured: times in whole microseconds, and how many keys the typed paragraph
+    /// has. Numbers to compare before and after a change, not limits: the only timing rule is
+    /// `warmSwipeUnder100ms`. A time of -1 was not measured.
+    public private(set) static var measured: [String: Int] = [:]
+
     public static func run(in view: UIView) async -> [String: Bool] {
         var checks: [String: Bool] = [:]
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -40,8 +234,9 @@ public enum KeyboardSelfTest {
         guard let db = try? FlowDatabase(rootDirectory: root),
               let parent = (view as? UIWindow)?.rootViewController else { return checks }
         let config = CloudConfig(openAIKey: "fixture", realtimeStreamingEnabled: false)
+        let offline = OfflineTranscript()
         let coordinator = DictationCoordinator(database: db, vault: KeychainVault(readOnly: config),
-                                               transport: OfflineTranscript())
+                                               transport: offline)
         let defaults = UserDefaults.standard
         let keys = [LearnedVocabulary.storageKey, "smartPunctuation", "continueLists",
                     "correctionLevel", "phraseSuggestions", "learnFrequentWords", CorrectionPreferences.storageKey, TapCalibration.storageKey, "learnFromUndo",
@@ -141,21 +336,89 @@ public enum KeyboardSelfTest {
             hostChanged()
             try? await Task.sleep(for: .milliseconds(150))
         }
+        /// What the lines of the wand's menu do: Clean up at once, a style shown first, one Undo, and the dictation style.
+        /// The menu itself is the system's and is opened by hand (docs/CHECKLISTS.md).
+        func checkWand() async {
+            let words = "hello  team,teh hall opens at 7:30 PM", clean = "Hello team, the hall opens at 7:30 PM."
+            let written = "Good morning team. The hall opens at 7:30 PM."
+            offline.rewrite = written
+            await selectMessage(words)
+            input.testAction = .quickClean
+            _ = await waitFor { target.field.text == clean }
+            hostChanged()
+            try? await Task.sleep(for: .milliseconds(200))
+            preview("wand")
+            let sentNothing = offline.sent.isEmpty
+            input.testAction = .chooseStyle("work")
+            let asked = await waitFor { offline.sent.count == 1 }
+            try? await Task.sleep(for: .milliseconds(350))
+            preview("wand-preview")
+            // Shown first. The field still holds the cleaned words.
+            checks["styleAfterClean"] = sentNothing && asked && target.field.text == clean
+            checks["styleFromOwnWords"] = offline.sent.last?.contains("Hello team, teh hall") == true
+            input.testAction = .applyPreview
+            checks["styleReplaces"] = await waitFor { target.field.text == written }
+            input.testAction = .undoMessage
+            checks["styleUndo"] = await waitFor { target.field.text == words }
+
+            // Without Clean up first, on text that was clean already.
+            offline.sent = []
+            offline.rewrite = "The hall will open at noon."
+            await selectMessage("The hall opens at noon.")
+            input.testAction = .quickClean
+            try? await Task.sleep(for: .milliseconds(400))
+            input.testAction = .chooseStyle("work")
+            let offered = await waitFor { offline.sent.count == 1 }
+            try? await Task.sleep(for: .milliseconds(300))
+            checks["styleOnCleanText"] = offered && target.field.text == "The hall opens at noon."
+            // The text changed under the preview, so it no longer replaces anything.
+            await selectMessage("Another text.")
+            input.testAction = .applyPreview
+            try? await Task.sleep(for: .milliseconds(150))
+            input.testAction = .chooseStyle("work")
+            try? await Task.sleep(for: .milliseconds(300))
+            checks["styleChangeSafe"] = target.field.text == "Another text." && offline.sent.count == 1
+            input.testAction = .closeEditor
+            try? await Task.sleep(for: .milliseconds(100))
+
+            // The dictation style is a setting. It leaves the text alone and sends nothing.
+            offline.sent = []
+            await selectMessage(words)
+            let style = input.defaultStyleID
+            input.testAction = .pickStyle("email")
+            let picked = await waitFor { input.defaultStyleID == "email" && db.defaultStyleID(for: .keyboard) == "email" }
+            checks["wandDictationStyle"] = picked && offline.sent.isEmpty && target.field.text == words
+            input.testAction = .pickStyle(style)
+            _ = await waitFor { input.defaultStyleID == style }
+
+            defaults.set(true, forKey: "privateTyping")
+            try? await Task.sleep(for: .milliseconds(150))
+            await selectMessage(words)
+            input.testAction = .quickClean
+            let cleaned = await waitFor { target.field.text == clean }
+            input.testAction = .chooseStyle("work")
+            try? await Task.sleep(for: .milliseconds(300))
+            checks["stylePrivateBlocked"] = cleaned && offline.sent.isEmpty && target.field.text == clean
+            defaults.set(false, forKey: "privateTyping")
+            input.testAction = .closeEditor
+            try? await Task.sleep(for: .milliseconds(150))
+        }
         let draft = "hello  team,we meet at 7:30 PM.please bring notes"
         await selectMessage(draft)
         preview("quick-edit")
         input.testAction = .quickClean
-        checks["cleanSelection"] = await waitFor { target.field.text == "Hello team, we meet at 7:30 PM. Please bring notes" }
+        checks["cleanSelection"] = await waitFor { target.field.text == "Hello team, we meet at 7:30 PM. Please bring notes." }
         input.testAction = .undoMessage
         checks["undoMessage"] = await waitFor { target.field.text == draft }
         await selectMessage("Call Sam; Buy milk; Pack bags")
-        input.testAction = .openFormat
+        input.testAction = .showSettings
         try? await Task.sleep(for: .milliseconds(200))
         preview("format")
         input.testAction = .chooseFormat(.numbered)
         checks["formatSelection"] = await waitFor { target.field.text == "1. Call Sam\n2. Buy milk\n3. Pack bags" }
         input.testAction = .undoMessage
         _ = await waitFor { target.field.text == "Call Sam; Buy milk; Pack bags" }
+        await checkWand()
         let lengthy = String(repeating: "Bring the blue notebook. ", count: 8) + "Meet  outside."
         await selectMessage(lengthy)
         input.testAction = .quickClean
@@ -167,11 +430,11 @@ public enum KeyboardSelfTest {
         checks["longEditPreview"] = heldLong && replacedLong
         input.testAction = .clearTest
         try? await Task.sleep(for: .milliseconds(100))
-        await selectMessage("Apples, pears, oranges")
-        input.testAction = .openFormat
-        try? await Task.sleep(for: .milliseconds(140))
+        await selectMessage(lengthy)
+        input.testAction = .quickClean
+        try? await Task.sleep(for: .milliseconds(450))
         await selectMessage("New selection")
-        input.testAction = .chooseFormat(.bullets)
+        input.testAction = .applyPreview
         try? await Task.sleep(for: .milliseconds(160))
         checks["editChangeSafe"] = target.field.text == "New selection"
         input.testAction = .closeEditor
@@ -545,10 +808,21 @@ public enum KeyboardSelfTest {
         input.keyboardDidHide()
         checks["hiddenRecordingSaved"] = db.listRetryableHistory().count == 1
             && input.phase == .warmIdle && target.field.text == beforeHide
+        // Cancel keeps 3 seconds or more for Retry, types nothing and does not send it.
+        input.startDictation()
+        _ = await waitFor { input.isMicrophoneReady || !input.phase.isBusy }
+        try? await Task.sleep(for: .milliseconds(3_400))
+        input.cancelKeepingRecording()
+        let offered: String? = if case .failed(let failure) = input.phase { failure.retryID } else { nil }
+        let kept = db.listHistory().filter { $0.state == .cancelled && $0.canRetry && !$0.needsRetry }
+        checks["cancelKeepsRecording"] = kept.count == 1 && kept.first?.id == offered && target.field.text == beforeHide
+        input.clearFailure()
+        checks["twoResults"] = db.listHistory().filter { $0.state == .delivered && $0.selectionOriginal == nil }.count == 2
+        for (name, passed) in await continuousChecks(input, target: target, database: db, coordinator: coordinator,
+                                                     waitFor: waitFor) { checks[name] = passed }
         input.refreshFromHost(hasFullAccess: false)
         input.startDictation()
         checks["accessRevoked"] = input.blocker == .fullAccessOff && !input.phase.isBusy
-        checks["twoResults"] = db.listHistory().filter { $0.state == .delivered }.count == 2
         let before = target.field.text
         input.testAction = .openEmoji
         checks["emojiOpens"] = await waitFor { input.emojiPanelReady }
@@ -711,9 +985,9 @@ public enum KeyboardSelfTest {
         let original = await waitFor { target.field.text == "taht " }
         await freshField()
         input.testAction = .typeExample("taht ")
-        let kept = await waitFor { target.field.text == "taht " }
+        let stays = await waitFor { target.field.text == "taht " }
         // One Undo holds until the keyboard closes. Two are remembered.
-        checks["repeatedUndo"] = fixed && original && kept && !CorrectionPreferences.loadLocal().suppresses(
+        checks["repeatedUndo"] = fixed && original && stays && !CorrectionPreferences.loadLocal().suppresses(
             typed: "taht", replacement: "that")
         await freshField()
         input.testAction = .typeExample("taht")
@@ -794,6 +1068,21 @@ public enum KeyboardSelfTest {
         input.testAction = .learnLocalWords(false)
         try? await Task.sleep(for: .milliseconds(160))
         await freshField()
+        // Ordinary words through the real key handlers, timed from the request until the field is seen to
+        // hold them all. The handlers run in one go, so this is their cost for the paragraph, not the
+        // delay somebody feels at one key.
+        let paragraph = "the quick brown fox jumps over the lazy dog and then the dog sleeps in the warm sun all day long for a week "
+        let typingStart = ProcessInfo.processInfo.systemUptime
+        input.testAction = .typeExample(paragraph)
+        var typedKeysMicroseconds = -1
+        for _ in 0..<1_500 {
+            if target.field.text.lowercased() == paragraph {
+                typedKeysMicroseconds = Int(1_000_000 * (ProcessInfo.processInfo.systemUptime - typingStart))
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(2))
+        }
+        await freshField()
         let cycle = ["hello", "world", "good", "morning"]
         var timings: [Double] = []
         var contiguous = true
@@ -808,8 +1097,14 @@ public enum KeyboardSelfTest {
             try? await Task.sleep(for: .milliseconds(30))
         }
         checks["hundredSwipes"] = contiguous
-        let p95 = timings.sorted()[94]
+        let ordered = timings.sorted()
+        let p95 = ordered[94]
         checks["warmSwipeUnder100ms"] = p95 < 100
+        func microseconds(_ milliseconds: Double) -> Int { Int((milliseconds * 1000).rounded()) }
+        measured = ["swipeMedianMicroseconds": microseconds(ordered[ordered.count / 2 - 1]),
+                    "swipeP95Microseconds": microseconds(p95),
+                    "swipeSlowestMicroseconds": microseconds(ordered.last ?? -0.001),
+                    "typedKeys": paragraph.count, "typedKeysMicroseconds": typedKeysMicroseconds]
         let stable = target.field.text
         _ = replaySwipe("world", in: host.view, beforeLift: { target.documentID = nil })
         hostChanged()
@@ -853,8 +1148,24 @@ public enum KeyboardSelfTest {
         return routed && stroke.startedGliding
     }
 
-    private struct OfflineTranscript: CloudHTTPTransport {
+    /// Answers from memory and keeps what it was asked. Nothing leaves the simulator.
+    private final class OfflineTranscript: CloudHTTPTransport, @unchecked Sendable {
+        private let lock = NSLock()
+        private var bodies = [String](), answer = ""
+        var sent: [String] {
+            get { lock.withLock { bodies } }
+            set { lock.withLock { bodies = newValue } }
+        }
+        var rewrite: String {
+            get { lock.withLock { answer } }
+            set { lock.withLock { answer = newValue } }
+        }
+
         func send(_ request: URLRequest) async throws -> HTTPResponse {
+            if request.url?.path.hasSuffix("/chat/completions") == true {
+                sent.append(String(decoding: request.httpBody ?? Data(), as: UTF8.self))
+                return try KeyboardLayoutPreview.written(rewrite)
+            }
             guard request.url?.path.hasSuffix("/audio/transcriptions") == true,
                   let data = request.httpBody, data.count > 8_000,
                   data.range(of: Data("RIFF".utf8)) != nil else { throw URLError(.badURL) }
