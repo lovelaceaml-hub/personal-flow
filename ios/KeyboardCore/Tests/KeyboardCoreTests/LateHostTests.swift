@@ -72,6 +72,16 @@ struct LateHostTests {
         for text in ["", "a", "ab"] { #expect(host.expected(at: field(text), edits: 3, now: 10.5).before == text) }
     }
 
+    @Test("Text that is over says nothing about where the app is now")
+    func sameTextLater() {
+        var host = LateHost()
+        host.moved(from: field(""), to: field("a"), start: 0, edits: 1, now: 10)
+        host.saw(field("a"), now: 10)
+        host.moved(from: field("a"), to: field(""), start: 1, edits: 2, now: 10.2)
+        host.saw(field(""), now: 10.2)
+        #expect(host.expected(at: field("a"), edits: 2, now: 10.3).before == "a")
+    }
+
     @Test("Older text that comes back is never a reason to delete, also after the app has shown newer text")
     func olderTextAgain() {
         var host = typing("So if").host
@@ -83,6 +93,7 @@ struct LateHostTests {
         host.moved(from: field("So i"), to: field("So i "), start: 5, edits: 6, now: 10.5)
         #expect(host.isBehind(at: field("So i"), edits: 6, now: 10.55))
         #expect(!host.isBehind(at: field("So i "), edits: 6, now: 10.55))
+        #expect(host.isBehind(at: field("So "), edits: 6, now: 10.55))
         // "So i" was left at 10.5 for the last time.
         #expect(!host.isBehind(at: field("So i"), edits: 6, now: 11.6))
     }
