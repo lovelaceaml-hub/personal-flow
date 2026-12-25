@@ -70,7 +70,7 @@ struct RecordingSheet: View {
             VStack(alignment: .leading, spacing: 12) {
                 Toggle("Transcript while recording", isOn: $notetaker.wantsLive).frame(minHeight: 44)
                     .disabled(!notetaker.wantsLive && !notetaker.host.config.hasDeepgramKey)
-                Text((notetaker.host.config.hasDeepgramKey ? "" : "Add a Deepgram key in Settings first. ") + "The sound of the meeting, with everyone’s voices, goes to Deepgram while you record. This costs about 30 US cents an hour, on top of the transcript after you stop. Deepgram is asked not to keep it or learn from it.")
+                Text((notetaker.host.config.hasDeepgramKey ? "" : notetaker.host.isFamilyPhone ? "Scan the family code in Settings first. " : "Add a Deepgram key in Settings first. ") + "The sound of the meeting, with everyone’s voices, goes to Deepgram while you record. This costs about 30 US cents an hour, on top of the transcript after you stop. Deepgram is asked not to keep it or learn from it.")
                     .font(.footnote).foregroundStyle(.secondary)
                 Toggle("Everyone has agreed to recording", isOn: $notetaker.hasConsent).frame(minHeight: 44)
                     .padding(.top, 8)

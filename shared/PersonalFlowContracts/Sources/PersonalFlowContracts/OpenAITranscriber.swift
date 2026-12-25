@@ -149,7 +149,7 @@ final class OpenAITranscriber: Sendable {
             try Task.checkCancellation()
         } catch {
             try Task.checkCancellation()
-            if error is CancellationError { throw error }
+            if error is CancellationError || error is CloudError { throw error }
             if error.isTimeout { silent.withLock { $0[providerName] = Date().addingTimeInterval(Self.silentPause) } }
             throw CloudError(
                 code: "network_unreachable",

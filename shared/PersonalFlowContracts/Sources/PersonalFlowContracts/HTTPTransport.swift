@@ -30,10 +30,12 @@ public struct URLSessionCloudTransport: CloudHTTPTransport {
     }
 
     public func send(_ request: URLRequest) async throws -> HTTPResponse {
-        let (data, response) = try await session.data(for: request)
+        let relayed = try FamilyRelay.turned(request)
+        let (data, response) = try await session.data(for: relayed ?? request, delegate: relayed == nil ? nil : NoRedirects())
         guard let http = response as? HTTPURLResponse else {
             throw URLError(.badServerResponse)
         }
+        if relayed != nil, let refusal = FamilyRelay.refusal(http.statusCode) { throw refusal }
         return HTTPResponse(statusCode: http.statusCode, data: data, retryAfter: http.value(forHTTPHeaderField: "retry-after").flatMap(Double.init))
     }
 
@@ -43,6 +45,10 @@ public struct URLSessionCloudTransport: CloudHTTPTransport {
         req.timeoutInterval = 4
         for (k, v) in headers {
             req.setValue(v, forHTTPHeaderField: k)
+        }
+        // Only the connection has to be open. The relay's own page for that needs no credential.
+        if let family = FamilyRelay.connection(in: req) {
+            req = URLRequest(url: URL(string: "https://\(family.host)/health")!, timeoutInterval: 4)
         }
         _ = try? await session.data(for: req)
     }

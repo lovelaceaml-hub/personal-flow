@@ -28,7 +28,7 @@ flowchart LR
 | Keyboard | `ios/KeyboardCore` | Store typed text or swipe traces |
 | iPhone app | `ios/AppCore` | Move a control because of learning |
 | Mac app and Hub | `mac-app` | Paste into a secure field |
-| Family phone | `family/worker` and the `codex/family-signing-refresh` branch | Join the owner's vault |
+| Family phones | `family/worker`, `FamilyConnection` in the shared package and `scripts/add-family-phone.sh` | Hold a key of the owner, or join the owner's vault |
 | Personal Flow Desk, the private app for this project | `docs/project-app` | Hold dictated text, or record an answer Anthony did not give |
 | Building, signing, renewal | `scripts` | Put an older app on the phone |
 | Checks before a merge | `verify.yml` and `ci_scope.py` | Skip the Mac check for a file it does not know |

@@ -8,11 +8,12 @@ CODE_SIGN_IDENTITY = Apple Development
 
 // Free Apple Developer team: 7-day provisioning profiles, 10 App IDs per rolling week,
 // 3 apps per device. All three bundle ids count against that budget.
+// These are the owner's. For a family phone, scripts/resign-iphone.sh gives its own on the command line.
 PF_BUNDLE_ID_PREFIX = com.anthony.personalflow
 PF_APP_GROUP = group.com.anthony.personalflow
 
-MARKETING_VERSION = 3.16
-CURRENT_PROJECT_VERSION = 45
+MARKETING_VERSION = 3.17
+CURRENT_PROJECT_VERSION = 46
 IPHONEOS_DEPLOYMENT_TARGET = 26.0
 SWIFT_VERSION = 6.0
 TARGETED_DEVICE_FAMILY = 1

@@ -9,7 +9,7 @@ Approved by Anthony on December 16, 2026 for the owner iPhone. Keep these choice
 | Keyboard | Compact keybed with no brand title. Wide blank spacebar, emoji beside it, three lines at the upper left, wand and waveform at the upper right. |
 | iPhone Duo, open on its side | Match Apple's keyboard: Full or Split, chosen under the three lines at the upper left. The waveform sits beside Return in Apple's microphone place. Decided by Anthony on December 23, 2026. See [Duo keyboard](design/iphone-duo.md#keyboard-on-the-open-screen). |
 | Three lines | Formatting first, then Typing, Swipe, Privacy and Layout in a 2 by 2 grid. Full or Split above them on the open Duo. App settings in the header. |
-| App settings | Live transcription first. Owner and family controls stay separate. |
+| App settings | Live transcription first. Owner and family controls stay separate: a family iPhone has **Family connection** where yours has Sync, Set up from Mac and Providers. |
 | Icon | Five-bar waveform in the six iPhone appearances. See [app icon](design/app-icon.md). |
 | Library | One word library per person, synced only inside that person's own vault. See [word library](design/word-library.md). |
 | Quick edits | Short edits apply at once with Undo. Longer ones show a preview. Approved December 17, 2026. |

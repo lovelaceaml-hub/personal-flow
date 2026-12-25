@@ -1,11 +1,12 @@
 #!/bin/bash
-# Build, verify, and install Personal Flow on the paired iPhone.
+# Build, verify, and install Personal Flow on every iPhone: the owner's first, then each family phone on the private list
+# in ~/.personal-flow/phones.json. One that fails does not stop the others. PF_PHONE=owner or PF_PHONE=ID does only that
+# one. add-family-phone.sh fills the list.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 STATUS_DIR="$HOME/.personal-flow"
-STATUS_FILE="$STATUS_DIR/iphone-signing-status.json"
-DERIVED="${PF_IOS_DERIVED_DATA:-/tmp/pf-ios-device}"
+PHONES="$STATUS_DIR/phones.json"
 MODE="${1:---auto}"
 ALLOW_OLDER="${2:-}"
 case "$#:$MODE $ALLOW_OLDER" in
@@ -16,6 +17,41 @@ esac
 umask 077
 mkdir -p "$STATUS_DIR"
 decide() { python3 -B "$ROOT/scripts/iphone_signing.py" "$@"; }
+
+if [ -z "${PF_PHONE:-}" ]; then
+  status=0
+  PF_PHONE=owner /bin/bash "$0" "$@" || status=$?
+  if ! family="$(decide phones "$PHONES")"; then
+    echo "The list of family phones could not be read." >&2
+    exit 1
+  fi
+  for id in $family; do
+    echo "Family phone $id:"
+    PF_PHONE="$id" /bin/bash "$0" "$@" || status=$?
+  done
+  exit "$status"
+fi
+
+config() { awk -v name="$1" '$1 == name {print $3}' "$ROOT/ios/Config/Shared.xcconfig"; }
+if [ "$PF_PHONE" = owner ]; then
+  STATUS_FILE="$STATUS_DIR/iphone-signing-status.json"
+  IPHONE="your iPhone"
+  THE_IPHONE="Your iPhone"
+  DEVICE="${PF_IOS_DEVICE:-}"
+  TEAM="$(config DEVELOPMENT_TEAM)"
+  TARGET_BUNDLE="$(config PF_BUNDLE_ID_PREFIX)"
+  TARGET_GROUP="$(config PF_APP_GROUP)"
+  DERIVED="${PF_IOS_DERIVED_DATA:-/tmp/pf-ios-device}"
+else
+  mkdir -p "$STATUS_DIR/phones"
+  STATUS_FILE="$STATUS_DIR/phones/$PF_PHONE.json"
+  IPHONE="a family iPhone"
+  THE_IPHONE="A family iPhone"
+  ids="$(decide phone "$PHONES" "$PF_PHONE")" || exit 1
+  read -r DEVICE TEAM TARGET_BUNDLE TARGET_GROUP <<<"$ids"
+  # Family phones have the same ids, so they share this folder and a build takes less time after the first.
+  DERIVED="${PF_IOS_DERIVED_DATA:-/tmp/pf-ios-device}-family"
+fi
 REMAINING_HOURS="$(decide hours "$STATUS_FILE")"
 # Checks run at 8:00 AM and 11:30 PM. A new profile lasts 168 hours, so this renews every other day.
 RENEW_BELOW=126
@@ -26,14 +62,14 @@ urgent() { below 72; }
 
 # Only the scheduled job sends notices. Someone who runs this by hand sees the output.
 notify() {
-  local title="Personal Flow stops opening in $REMAINING_HOURS hours"
+  local title="Personal Flow stops opening on $IPHONE in $REMAINING_HOURS hours"
   [ "$MODE" = "--auto" ] || return 0
   if [ "$REMAINING_HOURS" = "unknown" ]; then
-    title="Personal Flow iPhone renewal stopped"
+    title="The renewal of Personal Flow on $IPHONE stopped"
   elif [ "$REMAINING_HOURS" -lt 0 ]; then
-    title="Personal Flow has expired on your iPhone"
+    title="Personal Flow has expired on $IPHONE"
   elif [ "$REMAINING_HOURS" -ge 72 ]; then
-    title="Personal Flow iPhone update stopped"
+    title="The update of Personal Flow on $IPHONE stopped"
   fi
   osascript -e 'on run argv' -e 'display notification (item 1 of argv) with title (item 2 of argv)' \
     -e 'end run' "$1" "$title" >/dev/null 2>&1 || true
@@ -108,16 +144,17 @@ read_source() {
 refuse_older() {
   if [ "$1" -gt "$TARGET_BUILD" ] && [ -z "$ALLOW_OLDER" ]; then
     if [ "$MODE" = "--force" ]; then echo "To go back on purpose, use --force --allow-older." >&2; fi
-    refuse "The iPhone has build $1 and this checkout holds the older build $TARGET_BUILD."
+    refuse "$THE_IPHONE has build $1 and this checkout holds the older build $TARGET_BUILD."
   fi
 }
 
-TARGET_BUILD="$(awk '$1 == "CURRENT_PROJECT_VERSION" {print $3}' "$ROOT/ios/Config/Shared.xcconfig")"
-TARGET_VERSION="$(awk '$1 == "MARKETING_VERSION" {print $3}' "$ROOT/ios/Config/Shared.xcconfig")"
+TARGET_BUILD="$(config CURRENT_PROJECT_VERSION)"
+TARGET_VERSION="$(config MARKETING_VERSION)"
 [[ "$TARGET_BUILD" =~ ^[0-9]+$ && "$TARGET_VERSION" =~ ^[0-9]+[.][0-9]+$ ]] || stop "Shared.xcconfig has no usable version or build."
-TARGET_BUNDLE="$(awk '$1 == "PF_BUNDLE_ID_PREFIX" {print $3}' "$ROOT/ios/Config/Shared.xcconfig")"
-[[ "$TARGET_BUNDLE" =~ ^[a-zA-Z0-9]+([.][a-zA-Z0-9-]+)+$ ]] || stop "Shared.xcconfig has no usable bundle id."
-export TARGET_BUNDLE
+[[ "$TARGET_BUNDLE" =~ ^[a-zA-Z0-9]+([.][a-zA-Z0-9-]+)+$ ]] || stop "There is no usable bundle id."
+[[ "$TARGET_GROUP" =~ ^group([.][a-zA-Z0-9-]+)+$ ]] || stop "There is no usable app group."
+[[ "$TEAM" =~ ^[A-Z0-9]{10}$ ]] || stop "There is no usable signing team."
+export TARGET_BUNDLE TARGET_GROUP TARGET_TEAM="$TEAM"
 
 # A newer build does not wait for the renewal day. It goes out at this check and takes a new profile along.
 NEWEST_BUILD="$(decide newest-build "$STATUS_FILE")"
@@ -139,17 +176,22 @@ if [ "$MODE" != "--build-only" ]; then
   fi
 fi
 
-WARNING="This Mac could not look for your iPhone. $SEE_LOG"
+WARNING="This Mac could not look for $IPHONE. $SEE_LOG"
 xcrun devicectl list devices --timeout 20 --json-output "$DEV_JSON" > /dev/null
 
-DEVICE_ID="$(decide device "$DEV_JSON" "$STATUS_FILE" "${PF_IOS_DEVICE:-}")"
+DEVICE_ID="$(decide device "$DEV_JSON" "$STATUS_FILE" "$DEVICE" "$PHONES")"
+DEVICE_UDID="$(decide udid "$DEV_JSON" "$DEVICE_ID")"
 # Test only the selected phone. A disconnected phone can have a stale wired label.
 if [ "$MODE" != "--build-only" ]; then
   if [ -z "$DEVICE_ID" ] || ! xcrun devicectl device info apps --device "$DEVICE_ID" \
       --bundle-id "$TARGET_BUNDLE" --timeout 15 --json-output "$DEV_JSON" > /dev/null 2>&1; then
     echo "The paired iPhone is unreachable over Wi-Fi or USB." >&2
-    WARNING="Your iPhone is locked or away. Unlock it on Wi-Fi or plug it in."
+    WARNING="$THE_IPHONE is locked or away. Unlock it on Wi-Fi or plug it in."
     if [ "$MODE" = "--auto" ] && [ "$REMAINING_HOURS" != "unknown" ] && [ "$REMAINING_HOURS" -gt 0 ]; then exit 0; fi
+    if [ "$MODE $REMAINING_HOURS" = "--auto unknown" ] && [ "$PF_PHONE" != owner ]; then
+      WARNING=  # On the list and never installed. There is nothing on it that could stop.
+      exit 0
+    fi
     exit 1
   fi
   # An install from Xcode leaves no receipt, so ask the phone as well.
@@ -158,8 +200,11 @@ if [ "$MODE" != "--build-only" ]; then
 fi
 
 echo "Building and signing Personal Flow..."
-TEAM="$(awk '$1 == "DEVELOPMENT_TEAM" {print $3}' "$ROOT/ios/Config/Shared.xcconfig")"
-[[ "$TEAM" =~ ^[A-Z0-9]{10}$ ]] || stop "Shared.xcconfig has no usable signing team."
+# An iPhone that never had the app may be new to the Apple team, and Xcode adds only the one it builds for.
+DESTINATION=("generic/platform=iOS")
+if [ "$PF_PHONE" != owner ] && [ "$NEWEST_BUILD" -eq 0 ] && [ -n "$DEVICE_UDID" ]; then
+  DESTINATION=("platform=iOS,id=$DEVICE_UDID" -allowProvisioningDeviceRegistration)
+fi
 # This Mac runs one heavy build at a time (see verify.sh). The limit is only on waiting for a turn,
 # so a build that is waiting for the keychain is never interrupted.
 TURN=(lockf -k -s -t "${PF_BUILD_WAIT:-1800}" "$HOME/.mac-build.lock")
@@ -171,8 +216,9 @@ fi
 status=0
 "${TURN[@]}" python3 "$ROOT/scripts/refresh_profiles.py" "$REFRESH_BELOW" "$TEAM" "$TARGET_BUNDLE" \
   xcodebuild build -project "$ROOT/ios/PersonalFlow.xcodeproj" -scheme PersonalFlow \
-  -configuration Release -destination "generic/platform=iOS" -derivedDataPath "$DERIVED" \
-  -jobs 2 -allowProvisioningUpdates >"$XCODE_LOG" 2>&1 || status=$?
+  -configuration Release -destination "${DESTINATION[@]}" -derivedDataPath "$DERIVED" \
+  -jobs 2 -allowProvisioningUpdates "DEVELOPMENT_TEAM=$TEAM" "PF_BUNDLE_ID_PREFIX=$TARGET_BUNDLE" \
+  "PF_APP_GROUP=$TARGET_GROUP" >"$XCODE_LOG" 2>&1 || status=$?
 if [ "$status" -eq 75 ]; then
   stop "Another build kept this Mac busy, so the iPhone build did not start."
 elif [ "$status" -ne 0 ]; then
@@ -180,7 +226,7 @@ elif [ "$status" -ne 0 ]; then
   if [ "$(decide build-failure "$XCODE_LOG")" = "signing" ]; then
     stop "Apple account or signing failed. Check your account in Xcode Settings." "$SEE_LOG"
   fi
-  stop "The iPhone app did not build. Your iPhone is not the problem." "$SEE_LOG"
+  stop "The iPhone app did not build. The iPhone is not the problem." "$SEE_LOG"
 fi
 # Someone may have edited or switched the checkout while Xcode was reading it.
 BUILT_COMMIT="$SOURCE_COMMIT"
@@ -216,12 +262,12 @@ fi
 if ! xcrun devicectl device install app --timeout 90 --device "$DEVICE_ID" "$APP" >"$XCODE_LOG" 2>&1; then
   show_errors
   case "$(decide install-failure "$XCODE_LOG")" in
-    phone) stop "The install did not finish because your iPhone is locked or away. Unlock it on Wi-Fi or plug it in." ;;
-    signing) stop "The iPhone rejected the app's signature or profile." "$SEE_LOG" ;;
-    *) stop "The iPhone did not accept the app." "$SEE_LOG" ;;
+    phone) stop "The install did not finish because $IPHONE is locked or away. Unlock it on Wi-Fi or plug it in." ;;
+    signing) stop "$THE_IPHONE rejected the app's signature or profile." "$SEE_LOG" ;;
+    *) stop "$THE_IPHONE did not accept the app." "$SEE_LOG" ;;
   esac
 fi
-WARNING="The app was sent, but your iPhone did not confirm it. Unlock it and check again."
+WARNING="The app was sent, but $IPHONE did not confirm it. Unlock it and check again."
 if ! xcrun devicectl device info apps --device "$DEVICE_ID" --bundle-id "$TARGET_BUNDLE" \
     --timeout 20 --json-output "$DEV_JSON" >"$XCODE_LOG" 2>&1; then
   echo "The iPhone did not confirm the installation. Signing status was not updated." >&2

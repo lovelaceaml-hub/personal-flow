@@ -530,18 +530,30 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
         resignOutput = ""
         defer { isResigning = false }
 
-        let script = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Projects/personal-flow/scripts/resign-iphone.sh").path
-        guard FileManager.default.isExecutableFile(atPath: script) else {
-            resignResult = "The renewal script is missing on this Mac."
-            resignOutput = script
-            return
-        }
+        let (renewed, output) = await Self.install("resign-iphone.sh", ["--force"], phone: "owner")
+        resignResult = renewed
+            ? "Your iPhone app was renewed." : "The iPhone app was not renewed. Open Details for the reason."
+        resignOutput = output
+        loadIPhoneSigningStatus()
+    }
 
-        let (renewed, output): (Bool, String) = await Task.detached(priority: .userInitiated) {
+    /// Runs one of the scripts that put the app on a family iPhone. Only one installation runs at a time.
+    func runInstaller(_ name: String, _ arguments: [String], phone: String? = nil) async -> (done: Bool, output: String) {
+        guard !isResigning else { return (false, "Another installation is running.") }
+        isResigning = true
+        defer { isResigning = false }
+        return await Self.install(name, arguments, phone: phone)
+    }
+
+    /// `phone` is the only one to do. The output is the last lines, which end with the reason.
+    private static func install(_ name: String, _ arguments: [String], phone: String?) async -> (Bool, String) {
+        let script = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Projects/personal-flow/scripts/\(name)").path
+        guard FileManager.default.isExecutableFile(atPath: script) else { return (false, "The script is missing on this Mac: \(script)") }
+        return await Task.detached(priority: .userInitiated) {
             let proc = Process()
             proc.executableURL = URL(fileURLWithPath: "/bin/bash")
-            proc.arguments = [script, "--force"]
+            proc.arguments = [script] + arguments
+            if let phone { proc.environment = ProcessInfo.processInfo.environment.merging(["PF_PHONE": phone]) { $1 } }
             let pipe = Pipe()
             proc.standardOutput = pipe
             proc.standardError = pipe
@@ -555,10 +567,5 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
                 return (false, error.localizedDescription)
             }
         }.value
-
-        resignResult = renewed
-            ? "Your iPhone app was renewed." : "The iPhone app was not renewed. Open Details for the reason."
-        resignOutput = output
-        loadIPhoneSigningStatus()
     }
 }

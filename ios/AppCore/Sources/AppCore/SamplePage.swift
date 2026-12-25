@@ -2,7 +2,7 @@
 import UIKit
 
 /// Opens one page for a screenshot: `-pfPage today`, `scratchpad` or `note`, each also with `-end` (scrolled down),
-/// `voice`, `settings`, `sounds` (Settings at Touch and sound), `insights` or `listening` (Continuous dictation). The records were put there before.
+/// `voice`, `settings`, `family` (its page in Settings), `sounds` (Settings at Touch and sound), `insights` or `listening` (Continuous dictation). The records were put there before.
 @MainActor
 enum SamplePage {
     static let name = UserDefaults.standard.string(forKey: "pfPage")
@@ -47,6 +47,9 @@ enum SamplePage {
             if let first = host.records.rows(in: .notes).first { host.records.open(first.id) }
         case "voice": host.go(to: .tab(.myVoice))
         case "settings", "sounds": host.go(to: .side(.settings))
+        case "family":
+            host.go(to: .side(.settings))
+            host.settingsPage = .family
         case "insights": host.go(to: .side(.insights))
         case "listening": host.pretendDictation(seconds: 74)
         default: break

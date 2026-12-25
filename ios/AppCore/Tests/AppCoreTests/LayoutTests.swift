@@ -96,6 +96,9 @@ struct LayoutTests {
         // Keys that cannot be read are still there, so nothing asks for new ones.
         #expect(HomeAttention.items(.init(keysUnavailable: true, canTranscribe: false)).map(\.fix) == [nil])
         #expect(HomeAttention.items(.init(canTranscribe: false)).first?.fix == .settings(.provider(.openAI)))
+        // A family phone has no keys of its own to add.
+        #expect(HomeAttention.items(.init(canTranscribe: false, isFamilyPhone: true)).first?.fix == .settings(.family))
+        #expect(HomeAttention.items(.init(isFamilyPhone: true, appExpires: now), now: now).first?.text.contains("the family’s Mac") == true)
         #expect(HomeAttention.items(.init(appExpires: now.addingTimeInterval(72 * 3600)), now: now).isEmpty)
         #expect(HomeAttention.items(.init(appExpires: now.addingTimeInterval(47 * 3600)), now: now).map(\.id) == ["renewal"])
         #expect(HomeAttention.items(.init(appExpires: now.addingTimeInterval(-60)), now: now).first?.text.contains("needs renewing") == true)

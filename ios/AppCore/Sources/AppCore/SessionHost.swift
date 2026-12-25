@@ -745,12 +745,23 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
 
     // MARK: - Sync & Keychain Actions
 
-    func applyQRCode(_ qrString: String) throws {
-        let payload = try QRProvisioningPayload.decode(from: qrString)
-        try vault.updateConfig { $0 = payload.applying(to: $0) }
-        reloadAll()
-        messages.showNotice(Self.setupMessage)
-        Task { await syncNow() }
+    /// Somebody in the family uses this iPhone, or will: it has no provider keys and no sync.
+    var isFamilyPhone: Bool { config.profile == .family || !AppIdentity.current.isOwners }
+
+    /// Sets this iPhone up from a scanned code. Its history, words, styles and settings stay as they are.
+    func applyQRCode(_ code: String) async throws {
+        switch try PhoneSetup.read(code, on: vault.loadConfigOrThrow()) {
+        case .owner(let payload):
+            try vault.updateConfig { $0 = payload.applying(to: $0) }
+            reloadAll()
+            messages.showNotice(Self.setupMessage)
+            Task { await syncNow() }
+        case .family(let invitation):
+            let connection = try await invitation.pair()
+            try vault.updateConfig { if $0.profile != .owner { $0.use(family: connection) } }
+            reloadAll()
+            messages.showNotice("Connected. Dictation is ready.")
+        }
     }
 
     /// Changes stored settings. Returns the reason when nothing was saved.

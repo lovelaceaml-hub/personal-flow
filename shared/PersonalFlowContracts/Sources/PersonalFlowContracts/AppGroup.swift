@@ -1,8 +1,38 @@
 import Foundation
 
+/// The ids this copy of the app was built with. The code is the same on every iPhone and the ids are not: a family
+/// phone may use another Apple team. They come from the build settings by way of each Info.plist.
+public struct AppIdentity: Sendable, Equatable {
+    /// The app's own bundle id. The extensions add to it.
+    let bundle: String
+    let group: String
+    let keychainGroup: String
+
+    static let owner = AppIdentity(bundle: "com.anthony.personalflow", group: "group.com.anthony.personalflow",
+                                   keychainGroup: "U68DJQ225F.com.anthony.personalflow.shared")
+    public static let current = AppIdentity(info: Bundle.main.infoDictionary ?? [:])
+
+    init(bundle: String, group: String, keychainGroup: String) {
+        (self.bundle, self.group, self.keychainGroup) = (bundle, group, keychainGroup)
+    }
+
+    /// The Mac app and the tests carry no ids, so they use the owner's.
+    init(info: [String: Any]) {
+        guard let bundle = info["PFBundlePrefix"] as? String, let group = info["PFAppGroup"] as? String,
+              let keychainGroup = info["PFKeychainGroup"] as? String, ![bundle, group, keychainGroup].contains("") else {
+            self = .owner
+            return
+        }
+        self.init(bundle: bundle, group: group, keychainGroup: keychainGroup)
+    }
+
+    /// A copy built for somebody in the family never takes the owner's keys or library.
+    public var isOwners: Bool { bundle == Self.owner.bundle }
+}
+
 /// Shared storage for the iPhone app and keyboard extension.
 public enum AppGroup {
-    public static let identifier = "group.com.anthony.personalflow"
+    public static let identifier = AppIdentity.current.group
 
     /// `nil` when the App Group is unavailable — which on a free Apple Developer team is
     /// a real possibility. Callers must surface

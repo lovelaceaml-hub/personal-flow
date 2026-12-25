@@ -449,7 +449,8 @@ public final class DictationCoordinator: Sendable {
 
         let styled: StyledText
         do {
-            styled = try await write(asrResult.text, in: tone, context: context, profile: profile, config: config)
+            styled = try await write(asrResult.text, in: tone, context: context, profile: profile,
+                                     config: asrResult.model == OfflineEnglish.model ? CloudConfig() : config)
         } catch {
             markCancelled(&item)
             throw CancellationError()
@@ -1180,7 +1181,17 @@ public final class DictationCoordinator: Sendable {
         try Task.checkCancellation()
         let uploadURL = await compressIfLarge(url: audioURL)
         defer { if uploadURL != audioURL { try? FileManager.default.removeItem(at: uploadURL) } }
-        return try await transcriber.transcribeWithConfig(audioURL: uploadURL, config: config, silence: silence, deadline: deadline)
+        do {
+            return try await transcriber.transcribeWithConfig(audioURL: uploadURL, config: config, silence: silence, deadline: deadline)
+        } catch let error as CloudError {
+            #if os(iOS)
+            // The recording itself is not the problem, so the iPhone may still know the words.
+            if config.offlineReady, !["no_speech", "audio_invalid"].contains(error.code),
+               let local = try? await OfflineEnglish.transcribe(audioURL) { return local }
+            try Task.checkCancellation()
+            #endif
+            throw error
+        }
     }
 
     func persistAudioToDatabaseFolder(requestID: String, sourceURL: URL) throws -> String {

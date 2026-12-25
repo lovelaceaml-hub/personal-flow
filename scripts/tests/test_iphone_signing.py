@@ -57,6 +57,16 @@ class DeviceTests(unittest.TestCase):
     def test_an_unreadable_receipt_names_no_phone(self):
         self.assertEqual(self.choose([phone("one")], "not json"), "one")
 
+    def test_a_family_phone_is_never_taken_for_the_owners(self):
+        with tempfile.TemporaryDirectory(prefix="test-flow-device-") as tmp:
+            folder = pathlib.Path(tmp)
+            (folder / "phones.json").write_text(json.dumps({
+                "team": "TESTTEAM01", "bundle": "com.example.family", "group": "group.com.example.family",
+                "phones": [{"id": "0000000a", "name": "First", "device": "two"}]}))
+            for devices, expected in ([phone("two")], None), ([phone("one"), phone("two")], "one"):
+                (folder / "devices.json").write_text(json.dumps({"result": {"devices": devices}}))
+                self.assertEqual(signing.device(folder / "devices.json", folder / "none.json", "", folder / "phones.json"), expected)
+
     def test_only_a_paired_iphone_in_reach_counts(self):
         others = [phone("simulator", reality="simulated"), phone("tablet", marketingName="iPad"),
                   phone("stranger", pairingState="unpaired"), phone("asleep", tunnelState="unavailable"),

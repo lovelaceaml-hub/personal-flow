@@ -2,17 +2,16 @@ import Foundation
 import Observation
 import PersonalFlowContracts
 
-/// Both Personal Flow variants register the last component of their group
-/// identifier as the containing app's scheme. No text or user ID goes in a link.
+/// The links from the keyboard to its app. No text or user ID goes in one.
 public enum KeyboardAppRoute: String, CaseIterable, Sendable {
     case home, settings, setup
     /// Starts the dictation the keyboard has just asked for in the shared storage.
     case dictate
 
-    public static let scheme = String(AppGroup.identifier.split(separator: ".").last ?? "")
+    public static let scheme = "personalflow"
 
     public var url: URL {
-        // The scheme is a build constant, checked against the app's Info.plist.
+        // The scheme is a constant, checked against the app's Info.plist.
         URL(string: Self.scheme + "://" + rawValue)!
     }
 
