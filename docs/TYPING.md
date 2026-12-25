@@ -28,7 +28,7 @@ These are never replaced: saved names and learned words, short forms of chat, co
 A keyboard from the App Store gets the spelling checker, and contact names and text shortcuts through `UILexicon`. It does not get Apple's correction, language model or learned words. It cannot underline a word or draw next to the cursor, so the pending correction and the original word are in the bar.
 
 ## What it replaced
-The search replaced four separate ones: neighbor keys and two-letter slips in `TypingLexicon`, joined words in `JoinedWords`, second guesses from touch points in `TapCalibration`, and the ranking of the checker's guesses.
+The search replaced four separate ones: neighbor keys and two-letter slips in `TypingLexicon`, joined words in `JoinedWords`, second guesses from touch points and the learned key edges of **Personalize taps** in `TapCalibration`, and the ranking of the checker's guesses.
 
 ## Word lists
 | File | Source | Licence |

@@ -9,10 +9,8 @@ struct SwipeTouchSurface: UIViewRepresentable {
     let canTrack: () -> Bool
     let onStart: () -> KeyboardDocument?
     var swiping = true
-    var calibration: TapCalibration? = nil
-    var typingLayout: TapCalibration.Layout? = nil
     let link: Link
-    let onTap: (String, TapCalibration.Evidence?, KeyboardDocument) -> Void
+    let onTap: (String, TouchEvidence?, KeyboardDocument) -> Void
     let onSwipe: ([CGPoint], KeyboardDocument) -> Void
 
     /// Lets the keys outside this surface type the letters still held on it first.
@@ -142,8 +140,7 @@ struct SwipeTouchSurface: UIViewRepresentable {
 
         private func typeLetter(_ stroke: SwipeStroke) {
             guard let surface else { return }
-            let evidence = TapCalibration.touchEvidence(letter: stroke.letter, point: stroke.points[0], grid: surface.grid,
-                                                        layout: surface.typingLayout)
+            let evidence = TouchEvidence(letter: stroke.letter, point: stroke.points[0], grid: surface.grid)
             surface.onTap(stroke.letter, evidence, stroke.document)
         }
 
@@ -249,8 +246,7 @@ struct SwipeTouchSurface: UIViewRepresentable {
         }
 
         private func letter(at point: CGPoint) -> String? {
-            guard let surface else { return nil }
-            return surface.calibration?.letter(at: point, in: surface.grid, layout: surface.typingLayout) ?? surface.grid.letter(at: point)
+            surface?.grid.letter(at: point)
         }
     }
 }

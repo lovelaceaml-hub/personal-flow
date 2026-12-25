@@ -8,7 +8,7 @@ final class TypingSpelling {
     private let checker = UITextChecker()
     private var currentWord: String?
     private var completions: [String]?
-    private var assessment: (document: KeyboardDocument, context: String, automaticInitial: Bool, evidence: [TapCalibration.Evidence], level: CorrectionLevel, protected: Set<String>, result: TapCorrection.Ranking?)?
+    private var assessment: (document: KeyboardDocument, context: String, automaticInitial: Bool, evidence: [TouchEvidence], level: CorrectionLevel, protected: Set<String>, result: TapCorrection.Ranking?)?
 
     func reset() {
         currentWord = nil
@@ -40,7 +40,7 @@ final class TypingSpelling {
     }
 
     func ranking(for word: String, before: String, document: KeyboardDocument,
-                 automaticInitial: Bool, evidence: [TapCalibration.Evidence],
+                 automaticInitial: Bool, evidence: [TouchEvidence],
                  privateTyping: Bool, protected: Set<String>, level: CorrectionLevel) -> TapCorrection.Ranking? {
         begin(word)
         guard !word.isEmpty, !document.hasSelection else { return nil }

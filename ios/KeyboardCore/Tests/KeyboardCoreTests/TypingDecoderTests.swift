@@ -43,7 +43,7 @@ struct TypingDecoderTests {
         // The finger lands near the edge of S toward A.
         let clear = [("s", 0.0), ("n", 0.0), ("d", 0.0)], unsure = [("s", -0.45), ("n", 0.0), ("d", 0.0)]
         func score(_ taps: [(String, Double)]) -> Float {
-            let evidence = taps.map { TapCalibration.Evidence(layout: .portrait, letter: $0.0, x: $0.1, y: 0) }
+            let evidence = taps.map { TouchEvidence(letter: $0.0, x: $0.1, y: 0) }
             let made = TouchModel.taps(WordTree.letters("snd")!, evidence: evidence)
             return decoder.readings(made, after: nil, limit: 20).first { $0.text == "and" }!.score - decoder.literal("snd", made, after: nil)
         }

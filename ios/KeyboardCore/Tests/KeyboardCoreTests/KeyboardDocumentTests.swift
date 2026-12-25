@@ -41,7 +41,7 @@ struct KeyboardDocumentTests {
     }
 
     @Test func backspaceKeepsTheTouchPointsOfTheLettersThatStay() throws {
-        func touch(_ letter: String) -> TapCalibration.Evidence { .init(layout: .portrait, letter: letter, x: 0.2, y: 0.1) }
+        func touch(_ letter: String) -> TouchEvidence { .init(letter: letter, x: 0.2, y: 0.1) }
         let first = try #require(TypedToken.recording("a", before: snapshot(before: ""), revision: 2, previous: nil,
                                                       evidence: touch("a")))
         let second = try #require(TypedToken.recording("b", before: snapshot(revision: 3, before: "a"), revision: 4,

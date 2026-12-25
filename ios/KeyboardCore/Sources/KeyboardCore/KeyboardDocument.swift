@@ -79,12 +79,12 @@ struct TypedToken {
     let document: KeyboardDocument
     let preceding: [String]
     let previousSplit: String?
-    let evidence: [TapCalibration.Evidence]
+    let evidence: [TouchEvidence]
     let automaticInitial: Bool
 
     static func recording(_ character: String, before: KeyboardDocument,
                           revision: Int, previous: TypedToken?,
-                          context: TypedContext? = nil, evidence: TapCalibration.Evidence? = nil,
+                          context: TypedContext? = nil, evidence: TouchEvidence? = nil,
                           automaticShift: Bool = false) -> TypedToken? {
         guard character.count == 1, let key = character.first, !before.hasSelection else { return nil }
         let apostrophe = key == "'" || key == "’"
@@ -94,7 +94,7 @@ struct TypedToken {
         let preceding: [String]
         var previousSplit: String?
         var automaticInitial = automaticShift && key.isUppercase
-        var samples = [TapCalibration.Evidence]()
+        var samples = [TouchEvidence]()
         if let previous, previous.document.sameInsertionPoint(as: before), previous.literal.count < 80 {
             automaticInitial = previous.automaticInitial
             start = previous.document

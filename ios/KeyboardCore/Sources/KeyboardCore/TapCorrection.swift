@@ -50,7 +50,7 @@ enum TapCorrection {
         for typed: String, before: String?, after: String?,
         personalWords: Set<String> = [],
         level: CorrectionLevel = .balanced, automaticInitial: Bool = false,
-        evidence: [TapCalibration.Evidence] = [], isKnownWord: (String) -> Bool
+        evidence: [TouchEvidence] = [], isKnownWord: (String) -> Bool
     ) -> Ranking? {
         guard let found = weighed(typed, before: before, after: after, personalWords: personalWords,
                                   automaticInitial: automaticInitial, evidence: evidence, isKnownWord: isKnownWord) else { return nil }
@@ -78,7 +78,7 @@ enum TapCorrection {
     }
 
     static func weighed(_ typed: String, before: String?, after: String?, personalWords: Set<String>, automaticInitial: Bool,
-                        evidence: [TapCalibration.Evidence], isKnownWord: (String) -> Bool) -> Weighed? {
+                        evidence: [TouchEvidence], isKnownWord: (String) -> Bool) -> Weighed? {
         let normalized = typed.replacingOccurrences(of: "’", with: "'")
         let source = normalized.lowercased()
         let context = before.map { String($0.suffix(160)) }

@@ -591,16 +591,12 @@ struct KeyboardSettingsPanel: View {
 
     private var typingLearningSettings: some View {
         settingsCard {
-            settingsToggle("Personalize taps", isOn: preferences.$personalizeTaps)
-            Text("Adjusts the edges of letter keys as you type. Your keyboard layout stays the same.")
-                .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 10)
-            Divider()
             settingsToggle("Learn from Undo", isOn: preferences.$learnFromUndo)
             Text("Undo the same correction twice to keep your spelling. Tap the suggestion to accept it again.")
                 .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 10)
             Divider()
             if resettingTyping {
-                settingsAction("Clear tap and Undo learning", role: .destructive) {
+                settingsAction("Clear Undo learning", role: .destructive) {
                     resetInput()
                     adaptation.clearAdjustments()
                     resettingTyping = false
@@ -609,7 +605,7 @@ struct KeyboardSettingsPanel: View {
                 settingsAction("Cancel") { resettingTyping = false }
             } else {
                 settingsAction("Reset typing adjustments") { resettingTyping = true }
-                    .disabled(adaptation.taps.isEmpty && adaptation.corrections.isEmpty)
+                    .disabled(adaptation.corrections.isEmpty)
             }
         }
     }
