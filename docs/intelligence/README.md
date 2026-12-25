@@ -103,7 +103,7 @@ flowchart LR
 | D-51 | A repaired cleanup can still drop two small words or tear off a half sentence | Planned | confirmed |  | Skip words only when the cleaned text had none of them there, and drop the limit of three words at a torn edge |
 | D-53 | A changed "not" gets through when the same word was said twice behind a comma | In progress | verified |  | Installed on the Mac with 2.19 on December 25, 2026, and in main for iPhone 3.14. Say "I can't, Omar can." and "No, we have no milk." on both, and look at what is pasted |
 | D-54 | A "not", a day or a name that moves to another person gets through | Identified | verified |  | Count in the real answers of the comparison from December 25, 2026 how often a service moves a "not" from one person to another at all. That number decides whether a rule is needed |
-| D-55 | A second "no" right behind the first, and one of two equal numbers, can be lost | Identified | verified |  | Refuse a repair that leaves two units behind one number, then count what it costs to keep a "no" that is said twice |
+| D-55 | A second "no" right behind the first, and one of two equal numbers, can be lost | In progress | verified |  | The unit now goes back with its number, so "30 dollars euros" is gone: 24 of 252 made-up cleanups had two units, now none has. Before a rule for the rest, count in the real answers of the comparison from December 25, 2026 how often a service does any of this |
 | D-56 | Each text field leaves an old keyboard in memory | In progress | confirmed |  | The view is emptied when its keyboard goes, and the self-test fails when something stays. It is done when that is released |
 
 ## Risks and assumptions
