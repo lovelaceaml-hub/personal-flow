@@ -15,7 +15,7 @@ public enum KeyboardSelfTest {
                                          waitFor: @MainActor (() -> Bool) async -> Bool) async -> [String: Bool] {
         var checks: [String: Bool] = [:]
         let app = ContinuousDictationStore(database: database)
-        let text = target.field.text ?? ""
+        let text = target.field.text ?? "", cursor = target.field.selectedRange
         func start() -> String? {
             input.requestContinuousDictation()
             guard let request = app.takeRequest(), (try? app.begin(request)) != nil else { return nil }
@@ -148,7 +148,9 @@ public enum KeyboardSelfTest {
         input.testTone(440)
         input.clearFailure()
 
+        // The checks after these go on where the cursor was.
         target.field.text = text
+        target.field.selectedRange = cursor
         target.documentRevision += 1
         input.hostFieldDidChange()
         return checks
