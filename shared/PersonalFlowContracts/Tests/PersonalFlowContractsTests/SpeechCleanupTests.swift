@@ -192,6 +192,34 @@ struct SpeechCleanupTests {
         #expect(accepts("The hall costs $300. That is with tax. No. Wait. It costs $350.", "The hall costs $350, with tax."))
     }
 
+    @Test("A mistake of the service is not taken for a correction", arguments: [
+        // Numbers that changed places.
+        ("Dana gets 5 boxes and Omar gets 9 boxes.", "Dana gets 9 boxes and Omar gets 5 boxes."),
+        ("On Monday we meet at 3, and on Tuesday we meet at 5.", "On Monday we meet at 5, and on Tuesday we meet at 3."),
+        ("Rent goes from $900 to $950 in March.", "Rent goes from $950 to $900 in March."), ("Move the meeting from 3 to 5 on Friday.", "Move the meeting from 5 to 3 on Friday."),
+        ("Dana works from 9 to 5.", "Dana works from 5 to 9."), ("The price went from 40 to 60 dollars last week.", "The price went from 60 to 40 dollars last week."),
+        // Only the day or the name was corrected, and "not" stays.
+        ("Dana is not coming on Friday, sorry, Saturday.", "Dana is coming on Saturday."), ("Don't send the invoice to Dana, sorry, Omar.", "Send the invoice to Omar."),
+        ("We can't meet Dana on Monday, I mean Tuesday.", "We can meet Dana on Tuesday."), ("Please don't pay Dana, sorry, Omar, more than $50.", "Please pay Omar more than $50."),
+        ("We never got the keys from Omar, sorry.", "We got the keys."), ("Do not park at the gate. Meet at 4. No. Wait. At 5.", "Park at the gate. Meet at 5."),
+        ("Do not call the hall on Monday, no wait, Tuesday.", "Call the hall on Tuesday."), ("I might not need the van on Friday, actually Saturday.", "I need the van on Saturday."),
+        // Here "wait" is something to do.
+        ("Boil it for 10 minutes, wait 5 minutes, then serve.", "Boil it, wait 5 minutes, then serve."), ("Heat the oven to 200, wait 10 minutes, then bake.", "Heat the oven, wait 10 minutes, then bake."),
+        // A date or a floor does not stand in for an amount.
+        ("Bring 4 chairs on July 4th, please.", "Bring chairs on July 4th, please."), ("Order 6 boxes before 6:00 today.", "Order boxes before 6:00 today."),
+        ("Bring 4 chairs to the fourth floor.", "Bring chairs to the fourth floor."), ("I will not. Not today.", "I will. Not today."),
+    ])
+    func mistakesOfTheService(_ said: String, _ written: String) { #expect(!accepts(said, written)) }
+
+    @Test("What was really taken back may go", arguments: [
+        ("I'm not going, sorry, I'm staying home.", "I'm staying home."), ("Do not call the hall, I mean, call the hall.", "Call the hall."),
+        ("Dana is not coming on Friday, sorry, Saturday.", "Dana is not coming on Saturday."), ("Bring 4 chairs on July 4th, please.", "Please bring four chairs on July 4."),
+        ("We can't meet Tuesday, sorry, we can meet Wednesday.", "We can meet Wednesday."),
+        ("We need 3 people on the third floor.", "We need three people on the 3rd floor."), ("Meet at 4:00, not 4:30.", "Meet at 4, not 4:30."),
+        ("Delete the last page, actually no, not delete, just move it to the end.", "Move the last page to the end."),
+    ])
+    func takenBackForReal(_ said: String, _ written: String) { #expect(accepts(said, written)) }
+
     @Test("A time is written as a person writes it", arguments: [
         ("Meet at 04:30.", "Meet at 4:30."), ("From 09:15 to 10:45, then 04:30 PM.", "From 9:15 to 10:45, then 4:30 PM."),
         ("From 16:30 to 04:30.", "From 16:30 to 04:30."), ("It ran 00:30.", "It ran 00:30."), ("2026-01-05 04:30 failed", "2026-01-05 04:30 failed"),
