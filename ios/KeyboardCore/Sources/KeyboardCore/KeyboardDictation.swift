@@ -763,7 +763,9 @@ public final class KeyboardDictation {
             // An interrupted capture is never transcribed or pasted.
             if summary.interrupted {
                 streamer?.cancel()
-                self.endProcessing(reqID: reqID, phase: .failed(Self.interruptedFailure(savedID: self.save(summary, reqID: reqID))))
+                let saved = self.save(summary, reqID: reqID)
+                self.sounds.afterStop(asked: asked, kept: saved != nil)
+                self.endProcessing(reqID: reqID, phase: .failed(Self.interruptedFailure(savedID: saved)))
                 return
             }
             guard WebMicDecisions.hasSpeech(seconds: summary.seconds, speechSeconds: summary.speechSeconds) else {

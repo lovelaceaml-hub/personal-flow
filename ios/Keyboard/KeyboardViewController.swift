@@ -25,6 +25,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     private var hostHeightLimit: NSLayoutConstraint?
     private var isOnScreen = false
 
+    /// Does nothing when the keyboard has hidden before. Otherwise a recording that is still running is kept here.
+    isolated deinit { dictation?.keyboardDidHide() }
+
     override func viewDidLoad() {
         super.viewDidLoad()
 
