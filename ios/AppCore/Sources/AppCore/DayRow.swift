@@ -71,7 +71,8 @@ struct DayRow<Menu: View>: View {
             // A label in a list keeps a wide place for its icon.
             Text("\(Image(systemName: "checkmark")) Copied").foregroundStyle(.tint)
         } else if let badge = item?.badge {
-            Text("\(Text(badge).foregroundStyle(item?.needsAttention == true ? AnyShapeStyle(FlowTheme.attention) : AnyShapeStyle(.secondary))) · \(facts)")
+            // The line is secondary already. Said again here, it would make the word too pale to read.
+            Text("\(item?.needsAttention == true ? Text(badge).foregroundStyle(FlowTheme.attention) : Text(badge)) · \(facts)")
         } else {
             Text(facts)
         }
