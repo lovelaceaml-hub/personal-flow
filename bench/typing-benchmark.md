@@ -63,6 +63,8 @@ python3 scripts/typing-simulation.py score results.jsonl
 
 **What is counted.** A word counts as mistyped when the key nearest to each tap would give something else, so every keyboard gets the same list. A word that lacks only its apostrophe is counted apart. It is made right when the finished text has the intended word. Good words broken are words whose keys were right and that the keyboard changed. The keep lists hold names, slang, codes and words of other languages that must stay. Capitals and punctuation are not typed in messages. A word on the keep lists that needs Shift is counted by itself, and not for another keyboard.
 
+**Where the messages come from.** Claude wrote the messages and the keep lists for this benchmark on December 24, 2026. They are made up. They are taken from no dataset and from no one's messages, so no outside licence applies to them.
+
 **Held-out messages.** `bench/typing-messages-heldout.txt` and `bench/typing-keep-heldout.tsv` are only counted, never read: for the table below, which was counted again when the counting itself was corrected, and once when an engine is finished. Do not print their failures or tune with them. The script refuses to list their failures.
 
 ### Before the decoder
