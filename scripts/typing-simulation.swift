@@ -55,7 +55,7 @@ extension Bundle { static var module: Bundle { .main } }
 
   init(checker: Checker, level: CorrectionLevel) { self.checker = checker; self.level = level }
 
-  func start(_ before: String) { text = before; token = nil; context = nil; spaceIsLast = false; bar = [] }
+  func start(_ before: String) { last = nil; weights = []; text = before; token = nil; context = nil; spaceIsLast = false; bar = [] }
 
   private var document: KeyboardDocument {
     KeyboardDocument(id: id, revision: revision, before: text, after: "", hasSelection: false)
@@ -70,13 +70,34 @@ extension Bundle { static var module: Bundle { .main } }
   /// The letter a finger types, or nil for Space.
   func letter(at point: CGPoint) -> String? { taps.letter(at: point, in: grid) ?? grid.letter(at: point) }
 
-  private func ranking(_ word: String) -> TapCorrection.Ranking? {
+  private func rankedNow(_ word: String) -> TapCorrection.Ranking? {
     let context = String(text.suffix(112)), evidence = token?.evidence ?? []
     guard word.count >= TapCorrection.minimumLength(for: word) else { return nil }
     return SentenceCorrection.ranked(for: word, before: context, after: "", personalWords: [])
       ?? TapCorrection.ranked(for: word, before: context, after: "", candidates: checker.guesses(word), level: level,
                               automaticInitial: token?.automaticInitial == true, evidence: evidence,
                               isKnownWord: checker.knows)
+  }
+
+  /// Space uses the answer of the last key, as TypingSpelling does when nothing changed since.
+  private var last: (text: String, result: TapCorrection.Ranking?)?
+  private func ranking(_ word: String) -> TapCorrection.Ranking? {
+    if let last, last.text == text { return last.result }
+    let result = rankedNow(word)
+    last = (text, result)
+    return result
+  }
+
+  /// With WEIGHTS set: each typed word, what the decoder found and how sure it was. For tuning the margins.
+  var weights: [String] = []
+  private func weigh(_ literal: TypedToken, _ word: String) {
+    #if DECODER
+    guard ProcessInfo.processInfo.environment["WEIGHTS"] != nil else { return }
+    if let w = TapCorrection.weighed(word, before: String(text.suffix(112)), after: "", personalWords: [],
+                                     automaticInitial: literal.automaticInitial, evidence: literal.evidence, isKnownWord: checker.knows) {
+      weights.append("\(word)>\(w.readings.joined(separator: "|"))>\(w.lead)>\(w.kind)>\(w.onlyApostrophe)>\(w.mayReplace)")
+    } else { weights.append("\(word)>>>>>") }
+    #endif
   }
 
   private func refresh() {
@@ -124,6 +145,7 @@ extension Bundle { static var module: Bundle { .main } }
     context = nil
     if let literal, literal.matches(current, beforeCursor: text),
        let word = TypingBehavior.suggestionWord(before: text, after: ""), word == literal.literal {
+      weigh(literal, word)
       let result = SentenceOrTap(literal, word)
       if let edit = result.edit {
         text = text.dropLast(edit.typed.count) + edit.replacement + " "
@@ -185,7 +207,7 @@ for line in try String(contentsOfFile: arguments[1], encoding: .utf8).split(sepa
       typed += " "
     }
   }
-  print(fields[0], typed, session.text, bars.joined(separator: "/"), separator: "\t")
+  print(fields[0], typed, session.text, bars.joined(separator: "/"), session.weights.joined(separator: "/"), separator: "\t")
 }
 for (name, times) in [("key", keyTimes.sorted()), ("space", spaceTimes.sorted())] where !times.isEmpty {
   func at(_ share: Double) -> Double { times[min(times.count - 1, Int(Double(times.count) * share))] }
