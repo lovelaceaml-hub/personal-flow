@@ -135,7 +135,7 @@ enum SpokenCorrection {
                 // Said again by the same person: "we can't meet Tuesday, sorry, we can meet Wednesday". "Sorry, can you come?" is something else.
                 func bare(_ word: String) -> Substring { word.prefix { $0 != "'" } }
                 let subject = words(ns.substring(with: NSRange(location: reach.range.location, length: match.range.location - reach.range.location)))
-                if again.contains(next), let first = again.first, first == next || reach.isSure || subject.contains(where: { bare($0) == bare(first) }) { return true }
+                if again.contains(next), let first = again.first, first == next || reach.isSure || first == ns.substring(with: match.range).lowercased() || subject.contains(where: { bare($0) == bare(first) }) { return true }
                 if left.contains(next) { return false }
                 let isReplaced = isDay(next) && after.contains(where: isDay) || isNumber(next) && after.contains(where: isNumber)
                 // "I can't come, sorry, I have to work" takes nothing back. "It's not Tuesday, sorry, it's Wednesday" does.

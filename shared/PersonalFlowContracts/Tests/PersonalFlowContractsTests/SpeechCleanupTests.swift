@@ -236,6 +236,7 @@ struct SpeechCleanupTests {
         ("We need 3 people on the third floor.", "We need three people on the 3rd floor."), ("Meet at 4:00, not 4:30.", "Meet at 4, not 4:30."),
         ("We're not meeting at 3, sorry, um, we're meeting at 4.", "We're meeting at 4."), ("I can't come on Friday, sorry, well, I can come on Friday after 6.", "I can come on Friday after 6."),
         ("Come on May 3rd with 3 cakes, sorry, 5 cakes.", "Come on May 3rd with 5 cakes."), ("Come on May 3rd, sorry, May 5th, with 3 cakes.", "Come on May 5th with 3 cakes."),
+        ("Please tell her not to come Tuesday, sorry, not to come Wednesday.", "Please tell her not to come Wednesday."),
         ("The party is not Tuesday, sorry, it's Wednesday.", "The party is Wednesday."), ("The 3rd floor needs 3 chairs.", "The third floor needs 3 chairs."),
         ("Meet at half past 4 on the 4th.", "Meet at 4:30 on the 4th."), ("The code is 3 0 1 7 for the third floor.", "The code is 3017 for the third floor."),
         ("Delete the last page, actually no, not delete, just move it to the end.", "Move the last page to the end."),
