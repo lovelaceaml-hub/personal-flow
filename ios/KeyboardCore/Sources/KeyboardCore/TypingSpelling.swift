@@ -23,8 +23,8 @@ final class TypingSpelling {
         }
     }
 
+    /// Only the checker decides. The frequency list has common slips too, such as "te".
     private func known(_ word: String) -> Bool {
-        if TypingLexicon.frequency(word) != nil { return true }
         let range = NSRange(location: 0, length: word.utf16.count)
         return checker.rangeOfMisspelledWord(in: word, range: range, startingAt: 0,
                                               wrap: false, language: "en_US").location == NSNotFound
