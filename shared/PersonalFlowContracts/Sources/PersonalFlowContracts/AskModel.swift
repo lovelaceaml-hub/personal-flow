@@ -123,12 +123,18 @@ public final class AskModel {
     public private(set) var request: Request?
     public private(set) var problem: String?
 
+    /// Off until the person turns it on, on each device. Then dictations and notes are read as well as meetings.
+    public var readsAll = false {
+        didSet { if readsAll != oldValue { defaults?.set(readsAll, forKey: Self.readsAllKey) } }
+    }
+    /// What may be sent to the AI service, after the person's yes to each question.
+    private var kinds: Set<AskSource.Kind> { readsAll ? [.meeting, .dictation, .note] : [.meeting] }
+
     typealias Answerer = @Sendable (String, [RecordPassage], [(question: String, answer: String)], CloudConfig) async throws -> RecordAnswerer.Reply
 
     /// Questions that need no topic. Each reads the last two weeks or the time it names.
     public static let ready = ["What do I still have to do?", "Recap this week", "What did we decide lately?"]
-    /// What may be sent to the AI service, after the person's yes to each question.
-    private static let sendable: Set<AskSource.Kind> = [.meeting]
+    private static let readsAllKey = "ask_reads_dictations_and_notes"
     /// How many earlier answers a follow-up question takes along.
     private static let remembered = 3
     /// How many matching passages are listed when there is no answer.
@@ -137,21 +143,22 @@ public final class AskModel {
     @ObservationIgnored private unowned let records: RecordsModel
     @ObservationIgnored private let store: AskStore
     @ObservationIgnored private let answerer: Answerer
-    @ObservationIgnored private let kinds: Set<AskSource.Kind>
+    @ObservationIgnored private let defaults: UserDefaults?
     @ObservationIgnored private var work: Task<Void, Never>?
 
     convenience init(records: RecordsModel) {
-        self.init(records: records, directory: records.archive.directory, kinds: Self.sendable) {
+        self.init(records: records, directory: records.archive.directory, defaults: .standard) {
             try await RecordAnswerer.ask($0, passages: $1, earlier: $2, config: $3)
         }
     }
 
-    init(records: RecordsModel, directory: URL, kinds: Set<AskSource.Kind>, answerer: @escaping Answerer) {
+    init(records: RecordsModel, directory: URL, defaults: UserDefaults?, answerer: @escaping Answerer) {
         self.records = records
         self.answerer = answerer
-        self.kinds = kinds
+        self.defaults = defaults
         store = AskStore(directory: directory)
         conversations = store.load()
+        readsAll = defaults?.bool(forKey: Self.readsAllKey) ?? false
     }
 
     public static func canAsk(_ config: CloudConfig) -> Bool { config.hasAnthropicKey || config.hasASRKey }
@@ -239,7 +246,10 @@ public final class AskModel {
                                   outcome: .notAsked("Add an Anthropic or OpenAI key in Settings to get an answer."), read: Set(passages.map(\.source.id))))
         }
         request = Request(question: question, passages: passages,
-                          earlier: Array(current.turns.filter { $0.outcome == .answered }.suffix(Self.remembered)))
+                          earlier: Array(current.turns.filter { turn in
+                              // An answer from dictations or notes stays here once they are switched off.
+                              turn.outcome == .answered && turn.read.allSatisfy { id in kinds.contains { id.hasPrefix($0.rawValue + " ") } }
+                          }.suffix(Self.remembered)))
     }
 
     func ask(_ request: Request, config: CloudConfig) async {

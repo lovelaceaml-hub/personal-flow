@@ -111,11 +111,11 @@ The numbers cover what is still kept on the device, so two devices can differ. T
 
 **Search**, at the top right of Notetaker, looks through meetings, dictations and notes together. It works on the iPhone, without a network. On the Mac use the search in **Records**.
 
-**Ask AI** answers a question from your meetings. It is beside Search on iPhone and in **Records → Meetings** on the Mac.
+**Ask AI** answers a question from your meetings. It is beside Search on iPhone and in **Records → Meetings** on the Mac. To let it read dictations and notes as well, start a new conversation and turn on **Also read dictations and notes**. The switch is off until you turn it on, and each device has its own.
 
-- **What is sent:** the device first picks the passages that fit your question. Before anything leaves, it says how many passages from how many meetings would go, and to which service. After **Send and ask**, these passages with their titles and dates, among them **My thoughts** when they fit, your question and up to three earlier answers of the same conversation go to Claude (`claude-sonnet-5-5`), or to OpenAI (`gpt-6.1-terra`) if Claude does not answer. At most 24,000 characters of passages go with one question. **Only show matches** sends nothing.
-- **What comes back:** an answer with the meetings it used. Tap one to open it at that place. If nothing in your meetings answers the question, it says so. Check important answers in the transcript.
-- **What stays:** conversations are kept on this device only. When you delete a meeting, the answers that used it are removed too.
+- **What is sent:** the device first picks the passages that fit your question. Before anything leaves, it says how many passages from how many meetings, dictations and notes would go, and to which service. After **Send and ask**, these passages with their titles and dates, among them **My thoughts** when they fit, your question and up to three earlier answers of the same conversation go to Claude (`claude-sonnet-5-5`), or to OpenAI (`gpt-6.1-terra`) if Claude does not answer. At most 24,000 characters of passages go with one question. **Only show matches** sends nothing. While the switch is off, nothing from dictations or notes is sent, and neither are earlier answers that used them.
+- **What comes back:** an answer with the records it used. Tap one to open it, a meeting at the place where it was said. If nothing it reads answers the question, it says so. Check important answers in the record.
+- **What stays:** conversations are kept on this device only. When you delete a record, the answers that used it are removed too.
 - **Without a network or a key** you still get the matching passages.
 
 ## Connections

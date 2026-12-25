@@ -134,7 +134,9 @@ struct AskModelTests {
     }
 
     private func ask(_ records: RecordsModel, _ root: URL, _ answerer: @escaping AskModel.Answerer) -> AskModel {
-        AskModel(records: records, directory: root, kinds: [.meeting, .note, .dictation], answerer: answerer)
+        let model = AskModel(records: records, directory: root, defaults: nil, answerer: answerer)
+        model.readsAll = true
+        return model
     }
 
     /// Asks and says yes to sending.
@@ -235,6 +237,33 @@ struct AskModelTests {
             await send("paint", to: model, key)
             await model.find("Is the paint green?", config: key)
             #expect(model.request?.contents == "Your question, with the question and answer before it, and 1 passage from 1 note, with titles and dates,")
+        }
+    }
+
+    @Test func dictationsAndNotesAreReadOnlyAfterTheSwitchIsOn() async throws {
+        try await withModel { records, database, root in
+            let name = "pf-ask-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name))
+            defer { defaults.removePersistentDomain(forName: name) }
+            try database.upsertNote(QuickNote(id: "n", title: "Porch", body: "The paint is green"))
+            try await records.archive.save(MeetingRecord(title: "Shed", segments: [MeetingSegment(start: 0, end: 5, text: "Fix the roof.")]))
+            await records.reloadMeetings()
+            func model() -> AskModel {
+                AskModel(records: records, directory: root, defaults: defaults) { _, passages, _, _ in .init(text: "Green.", used: Array(passages.indices)) }
+            }
+            let first = model()
+            #expect(!first.readsAll)
+            await first.find("paint", config: key)
+            #expect(first.request == nil && first.current.turns.map(\.outcome) == [.nothingFound])
+            first.readsAll = true
+            #expect(model().readsAll, "It is remembered")
+            await send("paint", to: first, key)
+            #expect(first.current.turns.last?.outcome == .answered)
+            await first.find("roof", config: key)
+            #expect(first.request?.earlier.count == 1)
+            first.stop()
+            first.readsAll = false
+            await first.find("roof", config: key)
+            #expect(first.request?.earlier.isEmpty == true, "What came from a note no longer goes along")
         }
     }
 

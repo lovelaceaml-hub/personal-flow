@@ -127,6 +127,13 @@ public struct AskView: View {
             Text(canAsk ? "Answers come only from what you recorded, with links to where it was said."
                  : "Without an AI key in Settings you get the matching passages, and nothing leaves this device.")
                 .foregroundStyle(.secondary)
+            Toggle("Also read dictations and notes", isOn: $model.readsAll)
+                .frame(minHeight: FlowTheme.target)
+                .disabled(model.asking != nil)
+                .padding(.top, 8)
+            Text(canAsk ? "Off, only meetings are read. On, passages that fit from dictations and notes also go to \(AskModel.service(config)), after your yes to each question."
+                 : "Off, only meetings are searched. Nothing leaves this device either way.")
+                .font(.footnote).foregroundStyle(.secondary)
         }
         .padding(.top, 8)
     }
@@ -270,7 +277,7 @@ private struct AskTurnView: View {
         switch turn.outcome {
         case .answered: nil
         case .matches: "Nothing was sent. These passages match."
-        case .nothingFound: "Your records do not say. Try other words, or name a time such as last week."
+        case .nothingFound: "Nothing in the records Ask AI reads says this. Try other words, or name a time such as last week."
         case .notAsked(let reason): reason
         case .removed: "A record this answer came from was deleted, so the answer is gone too."
         }
