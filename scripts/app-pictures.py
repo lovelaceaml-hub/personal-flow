@@ -124,26 +124,34 @@ def simctl(*words: str, seconds: int = 40) -> str:
     return subprocess.run(["xcrun", "simctl", *words], check=True, capture_output=True, text=True, timeout=seconds).stdout.strip()
 
 
+SCREENS = {}  # The ones that gave a picture, by device. Another can take a minute to say no each time.
+
+
 def photograph(device: str, picture: Path) -> None:
     """On a phone with two screens "internal" can fit both. Then the one with the most to see is kept, because a
     screen that is off gives a black picture."""
-    try:
-        simctl("io", device, "screenshot", "--display=internal", str(picture))
-        return
-    except subprocess.CalledProcessError as error:
-        if "display" not in error.stderr:
-            raise
-        refused = error
-    seen = []
-    for screen in range(1, 5):
+    refused = None
+    if device not in SCREENS:
+        try:
+            simctl("io", device, "screenshot", "--display=internal", str(picture))
+            return
+        except subprocess.CalledProcessError as error:
+            if "display" not in error.stderr:
+                raise
+            refused = error
+    seen, screens = [], []
+    for screen in SCREENS.get(device, range(1, 5)):
         one = picture.with_name(f"{picture.stem}-screen{screen}.png")
         try:
             simctl("io", device, "screenshot", f"--display={screen}", str(one))
             seen.append(one)
-        except subprocess.CalledProcessError:
+            screens.append(screen)
+        except subprocess.SubprocessError as error:
             one.unlink(missing_ok=True)
+            refused = refused or error
     if not seen:
         raise refused
+    SCREENS.setdefault(device, screens)
     seen.sort(key=lambda one: one.stat().st_size)
     seen.pop().replace(picture)
     for one in seen:
@@ -212,7 +220,8 @@ def main() -> int:
             taken += 1
         except subprocess.SubprocessError as error:
             # simctl names the file type first, also when all goes well. The reason comes after it, on more lines.
-            lines = (getattr(error, "stderr", "") or str(error)).splitlines()
+            said = getattr(error, "stderr", "") or str(error)
+            lines = (said.decode(errors="replace") if isinstance(said, bytes) else said).splitlines()  # Bytes after a time limit.
             why = " ".join(line.strip() for line in lines if line.strip() and not line.startswith("Detected file type"))
             print(f"No {picture}: {why[:300]}")
     simctl("ui", device, "appearance", "light")
