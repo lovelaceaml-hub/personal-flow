@@ -30,7 +30,7 @@ struct SettingsTab: View {
                 } header: {
                     Text("Dictation")
                 } footer: {
-                    Text("With Continuous dictation the microphone stays on after you leave the keyboard, and iPhone shows its orange dot. It stops by itself after just under 4 minutes. Open the keyboard again to stop it sooner.")
+                    Text("With Continuous dictation the microphone stays on after you leave the keyboard, and iPhone shows its orange dot. It stops by itself after just under 4 minutes. Open the keyboard again to stop it sooner. Between dictations the microphone is off.")
                 }
                 HiddenSoundSection(host: host)
                 Section {

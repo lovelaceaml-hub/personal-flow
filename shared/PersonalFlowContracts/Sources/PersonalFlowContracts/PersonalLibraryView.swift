@@ -7,6 +7,7 @@ public struct PersonalLibraryView: View {
     private let selected: String?
     private let save: (SnippetDraft, Bool) -> RecordsModel.SnippetResult
     private let search: Binding<String>?
+    private let closesSheets: Bool
     private let willImport: () -> Void
     private let delete: (SnippetEntry) -> Void
     private let reload: () -> Void
@@ -14,18 +15,23 @@ public struct PersonalLibraryView: View {
     @State private var query = ""
     @State private var favorites = false
     @State private var importing = false
+    /// Here, so that text pasted for an import is still there when a dictation closed the sheet.
+    @State private var importText = ""
     @State private var typedEnabled = false
     @State private var message: String?
 
     /// `edit` opens a snippet in the caller's own page. `selected` marks the one open beside the list. With
-    /// `search` the caller shows the search field, above the list like the others.
+    /// `search` the caller shows the search field, above the list like the others. `closesSheets` is true while
+    /// a dictation runs, because a sheet would hide that the microphone is on.
     public init(database: FlowDatabase, entries: [SnippetEntry], selected: String? = nil, search: Binding<String>? = nil,
+                closesSheets: Bool = false,
                 save: @escaping (SnippetDraft, Bool) -> RecordsModel.SnippetResult, willImport: @escaping () -> Void = {},
                 delete: @escaping (SnippetEntry) -> Void, reload: @escaping () -> Void, edit: @escaping (SnippetEntry) -> Void) {
         self.database = database
         self.entries = entries
         self.selected = selected
         self.search = search
+        self.closesSheets = closesSheets
         self.willImport = willImport
         self.save = save
         self.delete = delete
@@ -101,8 +107,9 @@ public struct PersonalLibraryView: View {
             } }
         }
         .onAppear { typedEnabled = database.getSettingBool(SnippetExpansion.typedEnabledSetting, default: false) }
-        .sheet(isPresented: $importing) {
-            SnippetImportView(database: database) { reload(); importing = false }
+        .onChange(of: closesSheets) { _, closes in if closes { importing = false } }
+        .sheet(isPresented: $importing, onDismiss: { if !closesSheets { importText = "" } }) {
+            SnippetImportView(database: database, csv: $importText) { reload(); importing = false }
         }
         .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK", role: .cancel) {}
@@ -247,8 +254,8 @@ public struct SnippetEditorView: View {
 private struct SnippetImportView: View {
     @Environment(\.dismiss) private var dismiss
     let database: FlowDatabase
+    @Binding var csv: String
     let completed: () -> Void
-    @State private var csv = ""
     @State private var rows: [SnippetCSV.Row] = []
     @State private var snapshot: [SnippetEntry] = []
     @State private var replacements = Set<Int>()

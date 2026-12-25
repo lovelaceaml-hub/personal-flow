@@ -60,7 +60,7 @@ struct MyVoiceTab: View {
                 case .snippets:
                     PersonalLibraryView(
                         database: host.database, entries: host.shownSnippets, selected: arrangement == .single ? nil : openSnippetID,
-                        search: $snippetSearch, save: host.saveSnippet, willImport: host.records.finishSnippetDelete, delete: delete, reload: host.reloadAll, edit: {
+                        search: $snippetSearch, closesSheets: host.isDictating, save: host.saveSnippet, willImport: host.records.finishSnippetDelete, delete: delete, reload: host.reloadAll, edit: {
                             UIApplication.endTyping()
                             show(.snippet($0.id))
                         }
