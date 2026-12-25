@@ -114,6 +114,7 @@ public enum KeyboardSelfTest {
         } && app.current == nil && HiddenCapture.live == nil
             && handed.map { FileManager.default.fileExists(atPath: coordinator.continuousRecording($0.id).path) } == true
         next.cancelDictation()
+        next.keyboardDidHide() // Or it goes on watching, and takes the news the checks below look for.
         nextHost.removeFromSuperview()
 
         // Cancelled by the same keyboard after it was away: the microphone is let go and nothing is offered.
