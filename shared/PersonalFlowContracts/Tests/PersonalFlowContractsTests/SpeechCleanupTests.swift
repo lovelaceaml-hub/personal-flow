@@ -208,6 +208,15 @@ struct SpeechCleanupTests {
         // A date or a floor does not stand in for an amount.
         ("Bring 4 chairs on July 4th, please.", "Bring chairs on July 4th, please."), ("Order 6 boxes before 6:00 today.", "Order boxes before 6:00 today."),
         ("Bring 4 chairs to the fourth floor.", "Bring chairs to the fourth floor."), ("I will not. Not today.", "I will. Not today."),
+        ("Dana gets 5 boxes and Omar gets, you know, 9 boxes.", "Dana gets 9 boxes and Omar gets 5 boxes."),
+        // The speaker ended on "don't".
+        ("Call the hall, sorry, don't call the hall.", "Call the hall."), ("Lock the back door, actually no, don't lock the back door.", "Lock the back door."),
+        ("Ruben is coming on Friday, sorry, not coming on Friday.", "Ruben is coming on Friday."), ("Order the paint. Scratch that. Don't order the paint.", "Order the paint."),
+        // This is not the month.
+        ("This may be the wrong key.", "This is the wrong key."), ("This is the right road.", "This may be the right road."), ("I think this may hurt the plants.", "I think this will hurt the plants."),
+        // One part was replaced, and "not" belongs to the rest.
+        ("The room is not for Lena, sorry, Ruben and his team.", "The room is for Ruben and his team."), ("It is not for Lena, I mean Ruben, the new guy.", "It is for Ruben, the new guy."),
+        ("It might be the pump, I mean the old water filter.", "It is the old water filter."), ("Don't pay Lena, I mean Ruben, before I pay the rent.", "Pay Ruben before I pay the rent."),
     ])
     func mistakesOfTheService(_ said: String, _ written: String) { #expect(!accepts(said, written)) }
 
@@ -216,6 +225,10 @@ struct SpeechCleanupTests {
         ("Dana is not coming on Friday, sorry, Saturday.", "Dana is not coming on Saturday."), ("Bring 4 chairs on July 4th, please.", "Please bring four chairs on July 4."),
         ("We can't meet Tuesday, sorry, we can meet Wednesday.", "We can meet Wednesday."),
         ("We need 3 people on the third floor.", "We need three people on the 3rd floor."), ("Meet at 4:00, not 4:30.", "Meet at 4, not 4:30."),
+        ("We're not meeting at 3, sorry, um, we're meeting at 4.", "We're meeting at 4."), ("I can't come on Friday, sorry, well, I can come on Friday after 6.", "I can come on Friday after 6."),
+        ("Come on May 3rd with 3 cakes, sorry, 5 cakes.", "Come on May 3rd with 5 cakes."), ("Come on May 3rd, sorry, May 5th, with 3 cakes.", "Come on May 5th with 3 cakes."),
+        ("The party is not Tuesday, sorry, it's Wednesday.", "The party is Wednesday."), ("The 3rd floor needs 3 chairs.", "The third floor needs 3 chairs."),
+        ("Meet at half past 4 on the 4th.", "Meet at 4:30 on the 4th."), ("The code is 3 0 1 7 for the third floor.", "The code is 3017 for the third floor."),
         ("Delete the last page, actually no, not delete, just move it to the end.", "Move the last page to the end."),
     ])
     func takenBackForReal(_ said: String, _ written: String) { #expect(accepts(said, written)) }
