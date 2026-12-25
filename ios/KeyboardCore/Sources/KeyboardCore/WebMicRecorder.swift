@@ -55,6 +55,8 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
     private var pageLoad: WKNavigation?
     private var pageLoading = false
     private var failedLoads = 0
+    /// How often the page was loaded. More than once means that a load failed or iOS ended the page's process.
+    private(set) var pageLoads = 0
     private var readyWaiters: [CheckedContinuation<Void, Never>] = []
     private var readyTimeout: Task<Void, Never>?
     private var startContinuation: CheckedContinuation<Void, Error>?
@@ -152,6 +154,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
     private func loadPage() {
         pageReady = false
         pageLoading = true
+        pageLoads += 1
         pageLoad = webView?.loadHTMLString(Self.html, baseURL: URL(string: "https://localhost/"))
     }
 
@@ -163,12 +166,12 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
     #if DEBUG
     /// TEST ONLY: waits for the page before the first start. A simulator that has just started can need longer for its
     /// first page than the 6 seconds a person is made to wait. Never cuts a load short, and begins a new one only after one failed.
-    public func waitForPage(seconds: Int) async -> Bool {
+    public func waitForPage(seconds: Int) async -> (isReady: Bool, loads: Int) {
         for _ in 0..<(seconds * 20) where !pageReady {
             reloadPage(after: .startRequested)
             try? await Task.sleep(for: .milliseconds(50))
         }
-        return pageReady
+        return (pageReady, pageLoads)
     }
     #endif
 

@@ -87,9 +87,10 @@ public enum WebMicSelfTest {
         let attached = Date()
         recorder.attach(to: view)
         // With the page ready, `start` has nothing to wait for. The time is reported, so a slow page is still seen.
-        let isPageReady = await recorder.waitForPage(seconds: 60)
+        let page = await recorder.waitForPage(seconds: 60)
         out["pageLoadMS"] = Int(Date().timeIntervalSince(attached) * 1000)
-        guard isPageReady else {
+        out["pageLoads"] = page.loads
+        guard page.isReady else {
             out["startError"] = "The microphone page did not load within 60 seconds."
             return
         }

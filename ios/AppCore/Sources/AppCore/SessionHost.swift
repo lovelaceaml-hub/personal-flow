@@ -562,7 +562,6 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
             // After Stop no keyboard turns it into words, so the app does, once it is saved and nothing else is being
             // sent. Only that one: a keyboard may be sending another right now.
             if let stopped = stoppedKeyboardID, live?.id != stopped, !retryingOffline, activity == .idle {
-                stoppedKeyboardID = nil
                 Task { await retryOfflinePending(only: stopped) }
             }
             followed = live?.id
@@ -754,6 +753,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     func retryOfflinePending(only id: String? = nil) async {
         guard !retryingOffline, activity == .idle else { return }
         retryingOffline = true
+        if let id, id == stoppedKeyboardID { stoppedKeyboardID = nil } // Not before: a note may have started since.
         defer { retryingOffline = false }
         let failed = coordinator.automaticRetryItems(only: id)
         // One may have been cancelled in the keyboard while the ones before it were sent.

@@ -978,8 +978,8 @@ public final class DictationCoordinator: Sendable {
         // The other device may still have its text or know that it was deleted, so the first sync goes before it.
         // That time has no fractions of a second.
         let waitsForSync = lastSync < started.addingTimeInterval(-1) && vault.loadConfig().hasSyncConfig
-        let items = database.listRetryableHistory(limit: 50).filter {
-            (id == nil || $0.id == id) && temporary.contains($0.errorCode ?? "") && !(waitsForSync && $0.updatedAt == FlowDatabase.foundRecordingTime)
+        let items = database.listRetryableHistory(limit: 50).filter { id == nil || $0.id == id }.filter {
+            temporary.contains($0.errorCode ?? "") && !(waitsForSync && $0.updatedAt == FlowDatabase.foundRecordingTime)
                 && !(isUnclear && $0.errorMessage == FlowDatabase.interruptedMessage && $0.source == .iPhoneKeyboard && $0.toneID == nil)
         }
         return Array(retryLog.withLock { log in

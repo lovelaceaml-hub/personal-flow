@@ -377,7 +377,10 @@ extension DictationCoordinator {
     public func stopContinuousDictation(in store: ContinuousDictationStore) -> (id: String, isOurs: Bool)? {
         rescueContinuousDictation(in: store)
         guard let running = store.current, running.isLive else { return nil }
-        return (running.id, store.finish(running.id))
+        if store.finish(running.id) { return (running.id, true) }
+        // The shared file can be busy for a moment. Without a second try the microphone would stay on.
+        let stillRecords = store.current.map { $0.id == running.id && $0.phase == .recording } ?? false
+        return (running.id, stillRecords && store.finish(running.id))
     }
 
     /// Saves a recording whose recorder was closed or stopped by iOS. `appStarted` is for the app itself: it records
