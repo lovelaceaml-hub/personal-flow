@@ -420,7 +420,7 @@ struct NearVoiceStreamTests {
 
     /// The whole way of a dictation, with a live service that heard the person and a video, and a saved
     /// recording in which every word is heard.
-    private func withCoordinator(on: Bool, _ body: (DictationCoordinator, Data, URL) async throws -> Void) async throws {
+    private func withCoordinator(on: Bool, whileListening: @escaping @Sendable () throws -> Void = {}, _ body: (DictationCoordinator, Data, URL) async throws -> Void) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("pf-near-voice-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         var scene = Scene(playing: -54)
@@ -434,7 +434,9 @@ struct NearVoiceStreamTests {
         let coordinator = DictationCoordinator(
             database: try FlowDatabase(rootDirectory: root), vault: KeychainVault(backend: FlakyKeychain(config), accessGroup: nil),
             transport: ScriptedTransport { request in
-                request.url?.host() == "api.deepgram.com" ? HTTPResponse(statusCode: 200, data: file) : HTTPResponse(statusCode: 400, data: Data())
+                guard request.url?.host() == "api.deepgram.com" else { return HTTPResponse(statusCode: 400, data: Data()) }
+                try whileListening()
+                return HTTPResponse(statusCode: 200, data: file)
             },
             polishLimit: { _ in 6 },
             liveFactory: SceneFactory(connection: SceneConnection(answers: [try answer(scene.words)], expected: pcm.count))
@@ -487,6 +489,43 @@ struct NearVoiceStreamTests {
             #expect(item.leftOutWords == 0 && !item.canRetryWithEveryVoice)
             #expect(coordinator.database.listNotes().first?.body == again.text)
         }
+    }
+
+    @Test("a note edited by hand stays, and Retry says where the words are")
+    func everyVoiceBesideAnEdit() async throws {
+        try await withCoordinator(on: true) { coordinator, _, wav in
+            let database = coordinator.database
+            try FileManager.default.copyItem(at: wav, to: database.recordingsDirectory.appendingPathComponent("n.wav"))
+            try database.savePipelineHistory(leftOut("n", source: .iPhoneNote, state: .savedToNotes),
+                                             note: QuickNote(id: "n", title: "Bill", body: "Pay it on Monday."))
+            let result = try await coordinator.retryFailedItem(id: "n")
+            #expect(result.styleNotice?.contains("under Original") == true)
+            #expect(database.listNotes().first?.body == "Pay it on Monday.")
+            #expect(database.historyItem(id: "n")?.rawText == "Pay $80 on Friday. Welcome back to the show.")
+        }
+    }
+
+    @Test("a rewrite made while Retry listens is not overwritten")
+    func everyVoiceDuringARewrite() async throws {
+        let rewrite = OSAllocatedUnfairLock(initialState: (@Sendable () throws -> Void)?.none)
+        try await withCoordinator(on: true, whileListening: { try rewrite.withLock { $0 }?() }) { coordinator, _, wav in
+            let database = coordinator.database
+            try FileManager.default.copyItem(at: wav, to: database.recordingsDirectory.appendingPathComponent("n.wav"))
+            try database.upsertHistory(leftOut("n", source: .macDictation, state: .delivered))
+            rewrite.withLock { $0 = {
+                guard var item = database.historyItem(id: "n") else { return }
+                item.deliveredText = "The bill is due on Friday."
+                try database.upsertHistory(item)
+            } }
+            await #expect(throws: CloudError.self) { try await coordinator.retryFailedItem(id: "n") }
+            let item = try #require(database.historyItem(id: "n"))
+            #expect(item.deliveredText == "The bill is due on Friday." && item.canRetryWithEveryVoice)
+        }
+    }
+
+    private func leftOut(_ id: String, source: AudioSourceKind, state: FlowRequestState) -> HistoryItem {
+        HistoryItem(id: id, source: source, state: state, rawText: "Pay $80 on Friday.", deliveredText: "Pay $80 on Friday.",
+                    audioRelPath: "\(id).wav", asrModel: "deepgram-nova-3+near5+realtime", durationMS: 2_000)
     }
 
     @Test("without the recording, or when the service fails, the dictation keeps its text")

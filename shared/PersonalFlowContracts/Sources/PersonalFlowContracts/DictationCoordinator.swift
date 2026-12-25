@@ -809,10 +809,20 @@ public final class DictationCoordinator: Sendable {
         item.deliveredText = styled.text
         item.wordCount = styled.text.split(whereSeparator: \.isWhitespace).count
         item.updatedAt = Date()
-        _ = try database.saveRestyled(item, heardBefore: stored.rawText, title: makeNoteTitle(from:))
+        let hasNote: Bool
+        do {
+            hasNote = try database.saveRestyled(item, replacing: stored, title: makeNoteTitle(from:))
+        } catch is CancellationError {
+            // Rewritten here or on another device while the service was listening. That text stays.
+            throw CloudError(code: "bad_request", message: "This dictation was changed meanwhile. Try again.", retryable: true)
+        }
         triggerBackgroundSync()
+        var notice = styled.refusal?.notice(style: styled.style?.name ?? "Cleanup")
+        if !hasNote, database.listNotes().contains(where: { $0.id == item.id }) {
+            notice = "You edited this note, so it stays as it is. Every voice is under Original."
+        }
         return DictationPipelineResult(item: item, text: styled.text, rawText: heard.text, polished: styled.polished,
-                                       styleNotice: styled.refusal?.notice(style: styled.style?.name ?? "Cleanup"), refusal: styled.refusal)
+                                       styleNotice: notice, refusal: styled.refusal)
     }
 
     /// Failed items worth sending again by themselves: a temporary cause, at most three tries this

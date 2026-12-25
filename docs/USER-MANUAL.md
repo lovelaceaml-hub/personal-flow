@@ -27,10 +27,10 @@ The Mac window and the iPhone app have the same five places.
 **Distant voices:** the app can leave out words from a video or from people talking across the room while you dictate. It is off until you switch it on, on each device: **Settings → Leave out distant voices** on iPhone, **Settings → Dictation** on the Mac.
 
 - It goes by loudness. A voice nearly as loud as yours still gets in, so hold the device close.
-- It only acts while voices or music play on in your pauses. In a quiet room, or with only a fan or traffic, every word stays, also from someone who joins in.
+- It only acts while voices or music play on in your pauses. In a quiet room, or with only a fan or traffic, your words stay, and normally so does someone who joins in.
 - When in doubt it keeps the words, so some background words still get in. While you speak, background words can show for a few seconds and then disappear.
-- It can still leave out your own words, most likely when you turn away, whisper or speak much more softly while a video plays, or when someone beside you does.
-- The recording keeps everything. The record says how many words were left out, and **Retry with every voice** brings them back for as long as the recording is kept.
+- It can still leave out your own words, most likely when you turn away, whisper or speak much more softly while a video or music plays, or when someone beside you does.
+- The recording keeps everything. The record says how many words were left out, and **Retry with every voice** brings them back for as long as the recording is kept. A note you edited stays as it is, and you find them under **Original**.
 - It works on the live words from Deepgram. When those fail, and in **Retry**, meetings and changing selected text by voice, every voice is used.
 
 **How long things stay:** dictations 30 days, their recordings 14 days. A recording that failed stays until you retry or delete it. A cancelled one stays 14 days. Notes and meetings stay until you delete them.

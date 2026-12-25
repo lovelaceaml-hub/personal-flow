@@ -92,17 +92,20 @@ private struct LeftOutLine: View {
     var body: some View {
         if let item, item.canRetryWithEveryVoice {
             let isRetrying = model.retryingIDs.contains(item.id)
+            let count = item.leftOutWords == 1 ? "1 word of a distant voice left out" : "\(item.leftOutWords) words of distant voices left out"
+            // The new text would stay hidden behind an edit.
+            let isEdited = model.isEdited(item)
             let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
                 : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
             layout {
-                Text(item.leftOutWords == 1 ? "1 word of a distant voice left out" : "\(item.leftOutWords) words of distant voices left out")
+                Text(isEdited ? count + ". Reset your edit to get them back." : count)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button(isRetrying ? "Retrying…" : "Retry with every voice") { Task { await model.retry(item) } }
                     .recordAction()
-                    .disabled(isRetrying)
+                    .disabled(isRetrying || isEdited)
             }
         }
     }
