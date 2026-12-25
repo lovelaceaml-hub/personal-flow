@@ -55,7 +55,12 @@ extension Bundle { static var module: Bundle { .main } }
     return result
   }
   func knows(_ word: String) -> Bool {
-    TypingLexicon.frequency(word) != nil || (enabled && kept(word, &known, isKnown))
+    #if DECODER
+    // Only the checker decides what is a word, as in the keyboard. Without it, the list has to.
+    return enabled ? kept(word, &known, isKnown) : TypingLexicon.frequency(word) != nil
+    #else
+    return TypingLexicon.frequency(word) != nil || (enabled && kept(word, &known, isKnown))
+    #endif
   }
   func guesses(_ word: String) -> [String] { enabled ? kept(word, &guessed, findGuesses) : [] }
   func completions(_ word: String) -> [String] { enabled ? kept(word, &completed, findCompletions) : [] }
