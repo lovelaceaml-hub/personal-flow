@@ -70,8 +70,8 @@ cat > "$STAGE/Contents/Info.plist" <<PLIST
   <key>CFBundleName</key><string>$APP_NAME</string>
   <key>CFBundleDisplayName</key><string>$APP_NAME</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>2.18</string>
-  <key>CFBundleVersion</key><string>33</string>
+  <key>CFBundleShortVersionString</key><string>2.19</string>
+  <key>CFBundleVersion</key><string>34</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>LSUIElement</key><true/>
   <key>PFStyleCheck</key><integer>4</integer>
