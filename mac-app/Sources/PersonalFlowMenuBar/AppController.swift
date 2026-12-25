@@ -342,11 +342,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func handle(_ action: HotkeyManager.Action, at timestamp: Timestamp) {
         if case .commandDown = action { pressClosedTransform = transformSession != nil }
-        switch action {
-        // The wand on the pill is clicked while the key is still held. Letting go of it closes nothing.
-        case .dictateUp, .clickUp, .clickReleaseMissed, .controlUp, .commandUp, .commandChord, .commandTapped: break
-        default: cancelTransform()
-        }
+        if action.closesWand { cancelTransform() }
         switch action {
         case .dictateDown, .clickDown:
             // The click that ends a command, or belongs to the double click before it, is no new dictation.

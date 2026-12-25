@@ -5,7 +5,7 @@ import PersonalFlowCore
 @MainActor
 final class HotkeyManager {
 
-    enum Action {
+    enum Action: CaseIterable {
         case dictateDown
         case dictateUp
         case dictateChord
@@ -23,6 +23,16 @@ final class HotkeyManager {
         case commandChord
         /// The command key was tapped once, with nothing before, during or after it.
         case commandTapped
+
+        /// Whether it puts the wand's list, or a style being written, away before it does its own work. Every press that
+        /// starts something does, so the wand and a recording or a command are never open together. The wand on the
+        /// pill is clicked while the key is still held, so letting go of it closes nothing.
+        var closesWand: Bool {
+            switch self {
+            case .dictateDown, .dictateChord, .clickDown, .controlDown, .cancel, .pasteLast, .commandDown: true
+            case .dictateUp, .clickUp, .clickReleaseMissed, .controlUp, .commandUp, .commandChord, .commandTapped: false
+            }
+        }
     }
 
     var onAction: ((Action, Timestamp) -> Void)?

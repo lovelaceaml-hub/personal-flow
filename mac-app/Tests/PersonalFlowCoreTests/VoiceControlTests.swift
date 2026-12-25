@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import PersonalFlowCore
+@testable import PersonalFlowMenuBar
 
 private let id = UUID(uuidString: "11111111-2222-3333-4444-555555555555")!
 
@@ -232,5 +233,32 @@ struct ControlStateMachineTests {
         #expect(machine.handle(.heard(requestID: id, "Make me a sandwich", bundleID: "com.example.editor"))
             == [.drop(requestID: id), .tell("No command: “Make me a sandwich”")])
         #expect(!machine.isBusy)
+    }
+    @Test("the wand is put away by every press that starts something, and by no release")
+    func pressesCloseTheWand() {
+        let closing: Set<HotkeyManager.Action> = [
+            .dictateDown, .dictateChord, .clickDown, .controlDown, .cancel, .pasteLast, .commandDown
+        ]
+        for action in HotkeyManager.Action.allCases { #expect(action.closesWand == closing.contains(action), "\(action)") }
+    }
+
+    @Test("the wand stays closed while a command listens, is understood, asks or runs")
+    func wandWaits() {
+        func opens(_ machine: ControlStateMachine) -> [TransformCommandPolicy.Opening] {
+            [true, false].map {
+                TransformCommandPolicy.opening(byTap: $0, isBusy: machine.isBusy, secureInput: false, isPasswordApp: false, selected: "Draft")
+            }
+        }
+        for words in ["Quit", "Scroll down"] {
+            var machine = listening()
+            #expect(opens(machine) == [.stayQuiet, .stayQuiet])
+            _ = machine.handle(.stop(at: 1))
+            #expect(opens(machine) == [.stayQuiet, .stayQuiet])
+            // The first one asks, the second one runs.
+            _ = machine.handle(.heard(requestID: id, words, bundleID: "com.example.editor"))
+            #expect(opens(machine) == [.stayQuiet, .stayQuiet])
+            _ = machine.handle(.cancel)
+            #expect(opens(machine) == [.open, .open])
+        }
     }
 }
