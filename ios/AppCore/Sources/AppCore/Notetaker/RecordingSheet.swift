@@ -171,8 +171,14 @@ private struct LiveTranscriptPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(status).font(.footnote).foregroundStyle(needsAttention ? AnyShapeStyle(FlowTheme.attention) : AnyShapeStyle(.secondary))
-                .padding(.horizontal, 20)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(status).font(.footnote).foregroundStyle(needsAttention ? AnyShapeStyle(FlowTheme.attention) : AnyShapeStyle(.secondary))
+                if maySend {
+                    Button { live.stop() } label: { Text("Stop sending").frame(minHeight: 30) }.buttonStyle(.bordered)
+                        .accessibilityHint("Ends the preview. The recording goes on.")
+                }
+            }
+            .padding(.horizontal, 20)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     ForEach(live.words.lines) { line in
@@ -202,7 +208,14 @@ private struct LiveTranscriptPage: View {
 
     private func missing(from start: TimeInterval, until end: TimeInterval?) -> String {
         let gap = end.map { "from \(RecordingBarState.timer(start)) to \(RecordingBarState.timer($0))" } ?? "since \(RecordingBarState.timer(start))"
-        return "No connection \(gap). These words come when you stop."
+        return "No connection \(gap). The final transcript has these words."
+    }
+
+    private var maySend: Bool {
+        switch live.status {
+        case .connecting, .listening, .paused, .noConnection: !isSaving
+        case .refused, .ended, .stopped: false
+        }
     }
 
     private var needsAttention: Bool { !isSaving && (live.status == .noConnection || live.status == .refused) }
@@ -210,11 +223,13 @@ private struct LiveTranscriptPage: View {
     private var status: String {
         if isSaving { return "Preview. The transcript from the recording is on its way." }
         return switch live.status {
+        case .connecting: "Connecting. The sound goes to Deepgram as soon as it answers."
         case .listening: live.words.lines.isEmpty && live.words.current.isEmpty ? "Listening. The words appear here." : "Preview. The final transcript comes when you stop."
         case .paused: "Paused. Nothing is sent."
-        case .noConnection: "No connection. The recording goes on, and the missing words come when you stop."
-        case .refused: "Deepgram refused the connection. Check its key in Settings. The recording goes on, and the transcript comes when you stop."
+        case .noConnection: "No connection, or Low Data Mode is on. The recording goes on, and the missing words come when you stop."
+        case .refused: "Deepgram refused the connection. Check its key in Settings and your credit at Deepgram. The recording goes on, and the transcript comes when you stop."
         case .ended: "This preview ends after \(MeetingLiveTranscript.maxHours) hours to limit its cost. The recording goes on, and the transcript comes when you stop."
+        case .stopped: "You ended the preview. No more sound is sent while you record, and the transcript comes when you stop."
         }
     }
 }

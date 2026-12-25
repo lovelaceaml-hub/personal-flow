@@ -25,6 +25,7 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         var onStop: @Sendable (CloudError) -> Void
         /// How often the connection is asked whether it still lives. A dead one can look open for minutes.
         var pingSeconds: TimeInterval = 10
+        var answerSeconds: TimeInterval = 10
     }
 
     private var connection: (any RealtimeWebSocketConnection)?
@@ -150,12 +151,12 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         ingestTask = Task { [weak self] in
             await self?.ingestLoop(conn: conn)
         }
-        if let every = meeting?.pingSeconds {
+        if let meeting {
             pingTask = Task { [weak self] in
                 while !Task.isCancelled {
                     do {
-                        try await Task.sleep(for: .seconds(every))
-                        try await BoundedSend.run(timeout: every, timeoutMessage: Self.dropped) { try await conn.ping() }
+                        try await Task.sleep(for: .seconds(meeting.pingSeconds))
+                        try await BoundedSend.run(timeout: meeting.answerSeconds, timeoutMessage: Self.dropped) { try await conn.ping() }
                     } catch {
                         if !Task.isCancelled { await self?.giveUp(Self.dropped) }
                         return
@@ -274,9 +275,10 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
             } catch {
                 // A send failure is never silent, before or during finish: the stream is incomplete.
                 if !isClosed && terminalError == nil {
-                    terminalError = finishRequested
+                    // A refused connection fails here or in the receive loop, whichever is first.
+                    terminalError = refusal(conn) ?? (finishRequested
                         ? Self.incomplete("Deepgram audio send failed during finish: \(error.localizedDescription)")
-                        : CloudError(code: "network_unreachable", message: Self.dropped, retryable: true)
+                        : CloudError(code: "network_unreachable", message: Self.dropped, retryable: true))
                 }
                 // Stop buffering now. Later enqueues are rejected instead of growing memory with no consumer.
                 chunkContinuation.finish()

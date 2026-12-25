@@ -41,7 +41,12 @@ final class NotetakerModel {
     var page = Page.thoughts
     var title = "" { didSet { if title != oldValue { writeSoon() } } }
     var thoughts = "" { didSet { if thoughts != oldValue { writeSoon() } } }
-    var hasConsent = false
+    /// The others agreed to what the page says at that moment. With a key that arrives later it says something else.
+    var hasConsent: Bool {
+        get { agreedToLive == sendsLive }
+        set { agreedToLive = newValue ? sendsLive : nil }
+    }
+    private var agreedToLive: Bool?
     /// The transcript appears while a meeting is being recorded, and the sound goes to Deepgram for it.
     var wantsLive: Bool {
         didSet {
@@ -108,7 +113,6 @@ final class NotetakerModel {
         ownsMicrophone = true
         defer { isStarting = false }
         do {
-            // Not sent when the page did not say so, for example with a key that came from the Mac a moment ago.
             try await capture.start(title: named, live: saidLive ? host.coordinator.meetingLiveTranscript() : nil)
             isPreparing = false
             pages.meetingStarted()

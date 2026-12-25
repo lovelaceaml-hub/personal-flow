@@ -61,7 +61,7 @@ struct MeetingLiveTranscriptTests {
         try await until { live.words.current == "Robin" }
         service.lines[0].drop()
         try await until { service.lines.count == 2 }
-        #expect(live.status == .noConnection && service.lines[0].isCancelled)
+        #expect(live.status == .connecting && service.lines[0].isCancelled)
         #expect(live.words.current.isEmpty && live.words.lines.map(\.content) == [.words("The shed is cedar. Robin"), .missing(until: nil)])
         #expect(service.lines[1].bytes == 0, "The missed sound is not sent later")
         speak(live, seconds: 5)
@@ -114,7 +114,7 @@ struct MeetingLiveTranscriptTests {
         service.lines[0].say("Too late", 59, 60)
         try await until { live.words.lines.count == 2 }
         #expect(live.words.lines.map(\.content) == [.words("Before the call"), .words("After the call.")])
-        #expect(live.words.lines[1].start == 63)
+        #expect(live.words.lines.map(\.start) == [57, 63])
     }
 
     @Test func aPauseWithoutAConnectionStopsTrying() async throws {
@@ -144,6 +144,31 @@ struct MeetingLiveTranscriptTests {
         speak(live, seconds: 5)
         #expect(live.status == .ended && service.lines.count == 1)
         #expect(live.words.lines.map(\.content) == [.words("Still here.")])
+    }
+
+    @Test func theLimitHoldsAfterAPauseToo() {
+        let service = Service(), live = service.transcript(maxSeconds: 20)
+        live.begin(at: 0)
+        speak(live, seconds: 50)
+        live.pause()
+        live.begin(at: 50)
+        #expect(live.status == .ended && service.lines.count == 1)
+    }
+
+    @Test func whoStopsItSendsNothingMoreInThisMeeting() async throws {
+        let service = Service(), live = service.transcript()
+        live.begin(at: 0)
+        speak(live, seconds: 5)
+        service.lines[0].say("The shed is cedar.", 1, 4)
+        try await until { live.status == .listening }
+        live.stop()
+        speak(live, seconds: 5)
+        live.pause()
+        live.begin(at: 10)
+        speak(live, seconds: 5)
+        #expect(live.status == .stopped && service.lines.count == 1)
+        #expect(service.lines[0].isCancelled && service.lines[0].bytes == 5 * 32_000)
+        #expect(live.words.lines.map(\.content) == [.words("The shed is cedar.")], "What was heard stays")
     }
 
     @Test func twoHoursKeepEveryWordInShortLines() {
@@ -213,19 +238,21 @@ struct MeetingLiveTranscriptTests {
         private let closed = OSAllocatedUnfairLock(initialState: false)
         let refusedStatus: Int?
         let answers: Bool
+        /// The refusal reaches the sound first, and the answer never.
+        let onlySendingFails: Bool
 
-        init(inbox: [String] = [], refusedStatus: Int? = nil, answers: Bool = true) {
+        init(inbox: [String] = [], refusedStatus: Int? = nil, answers: Bool = true, onlySendingFails: Bool = false) {
             self.inbox = OSAllocatedUnfairLock(initialState: inbox)
-            (self.refusedStatus, self.answers) = (refusedStatus, answers)
+            (self.refusedStatus, self.answers, self.onlySendingFails) = (refusedStatus, answers, onlySendingFails)
         }
 
         func sendText(_ text: String) async throws {}
-        func sendData(_ data: Data) async throws {}
+        func sendData(_ data: Data) async throws { if refusedStatus != nil { throw URLError(.networkConnectionLost) } }
         func ping() async throws { if !answers { try await Task.sleep(for: .seconds(60)) } }
         func close() { closed.withLock { $0 = true } }
 
         func receiveText() async throws -> String {
-            if refusedStatus != nil { throw URLError(.badServerResponse) }
+            if refusedStatus != nil, !onlySendingFails { throw URLError(.badServerResponse) }
             while !closed.withLock({ $0 }) {
                 if let next = inbox.withLock({ $0.isEmpty ? nil : $0.removeFirst() }) { return next }
                 try await Task.sleep(for: .milliseconds(5))
@@ -245,11 +272,11 @@ struct MeetingLiveTranscriptTests {
         }
     }
 
-    private func stream(_ socket: Socket, ping: TimeInterval = 10) async -> (DeepgramRealtimeStreamer, OSAllocatedUnfairLock<([HeardPiece], [CloudError])>) {
+    private func stream(_ socket: Socket, ping: TimeInterval = 10, answer: TimeInterval = 10) async -> (DeepgramRealtimeStreamer, OSAllocatedUnfairLock<([HeardPiece], [CloudError])>) {
         let heard = OSAllocatedUnfairLock(initialState: ([HeardPiece](), [CloudError]()))
         let streamer = DeepgramRealtimeStreamer(
             apiKey: "test-key",
-            meeting: .init(onPiece: { piece in heard.withLock { $0.0.append(piece) } }, onStop: { error in heard.withLock { $0.1.append(error) } }, pingSeconds: ping),
+            meeting: .init(onPiece: { piece in heard.withLock { $0.0.append(piece) } }, onStop: { error in heard.withLock { $0.1.append(error) } }, pingSeconds: ping, answerSeconds: answer),
             factory: Sockets { socket }
         )
         await streamer.start()
@@ -282,16 +309,24 @@ struct MeetingLiveTranscriptTests {
         }
     }
 
+    @Test func aRefusalThatStopsTheSoundFirstIsStillARefusal() async throws {
+        let (streamer, heard) = await stream(Socket(refusedStatus: 401, onlySendingFails: true))
+        streamer.enqueuePCM16_16kHz(Self.second)
+        try await until { heard.withLock { !$0.1.isEmpty } }
+        #expect(heard.withLock { $0.1.map(\.retryable) } == [false])
+        streamer.cancel()
+    }
+
     @Test func aConnectionThatDoesNotAnswerIsGivenUp() async throws {
-        let (streamer, heard) = await stream(Socket(answers: false), ping: 0.1)
+        let (streamer, heard) = await stream(Socket(answers: false), ping: 0.05, answer: 0.1)
         try await until { heard.withLock { !$0.1.isEmpty } }
         #expect(heard.withLock { $0.1.map(\.retryable) } == [true])
         streamer.cancel()
     }
 
     @Test func aConnectionThatAnswersStays() async throws {
-        let (streamer, heard) = await stream(Socket(), ping: 0.5)
-        try await Task.sleep(for: .milliseconds(1_300))
+        let (streamer, heard) = await stream(Socket(), ping: 0.05)
+        try await Task.sleep(for: .milliseconds(500))
         #expect(heard.withLock { $0.1.isEmpty })
         streamer.cancel()
     }

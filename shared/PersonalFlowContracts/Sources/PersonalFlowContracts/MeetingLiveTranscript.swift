@@ -18,7 +18,9 @@ public struct MeetingLiveWords: Equatable, Sendable {
     public private(set) var lines: [Line] = []
     /// The sentence being spoken. It still changes.
     public private(set) var current = ""
-    /// Everything before this was heard, or is marked as missing.
+    private var currentStart: TimeInterval = 0
+    /// Everything before this was heard, or is marked as missing. The last moment before a pause is neither,
+    /// because its answer is not waited for. The final transcript has it.
     private(set) var heardUntil: TimeInterval = 0
 
     /// A pause this long, or this much text, starts a new line.
@@ -29,9 +31,9 @@ public struct MeetingLiveWords: Equatable, Sendable {
     /// `offset` is where in the recording the connection began.
     mutating func hear(_ piece: HeardPiece, offset: TimeInterval) {
         closeGap(at: offset)
-        guard piece.isFinal else { return current = piece.text }
-        current = ""
         let start = offset + piece.start
+        guard piece.isFinal else { return (current, currentStart) = (piece.text, start) }
+        current = ""
         if !piece.text.isEmpty { add(piece.text, from: start) }
         heardUntil = max(heardUntil, offset + piece.end)
     }
@@ -46,7 +48,7 @@ public struct MeetingLiveWords: Equatable, Sendable {
 
     /// The connection ends, by itself or because the recording paused. What was being said stays as it is.
     mutating func settle() {
-        if !current.isEmpty { add(current, from: heardUntil) }
+        if !current.isEmpty { add(current, from: max(heardUntil, currentStart)) }
         current = ""
     }
 
@@ -78,11 +80,15 @@ public final class MeetingLiveTranscript {
     public static let maxHours = 3
 
     public enum Status: Equatable, Sendable {
+        /// Sound goes out, and nothing came back yet.
+        case connecting
         case listening, paused, noConnection
         /// A wrong key or no credit. It is not tried again in this meeting.
         case refused
         /// `maxHours` were sent.
         case ended
+        /// The person ended it, for example because somebody in the meeting objects.
+        case stopped
     }
 
     enum Event: Sendable {
@@ -115,8 +121,8 @@ public final class MeetingLiveTranscript {
     public func begin(at elapsed: TimeInterval) {
         feed.move(to: elapsed)
         guard status == .paused else { return }
+        if feed.isUsedUp { return end(.ended) }
         failures = 0
-        status = .listening
         open()
     }
 
@@ -124,10 +130,17 @@ public final class MeetingLiveTranscript {
     public func pause() {
         close()
         words.settle()
-        if status == .listening || status == .noConnection { status = .paused }
+        switch status {
+        case .connecting, .listening, .noConnection: status = .paused
+        case .paused, .refused, .ended, .stopped: break
+        }
     }
 
+    /// Nothing more is sent in this meeting. The recording goes on.
+    public func stop() { end(.stopped) }
+
     private func open() {
+        status = .connecting
         let (events, report) = AsyncStream.makeStream(of: Event.self)
         let offset = feed.connect(connect { report.yield($0) })
         listener = Task { [weak self] in
