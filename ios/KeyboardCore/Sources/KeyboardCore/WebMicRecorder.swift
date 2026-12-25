@@ -160,6 +160,18 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
                                        failedLoads: failedLoads) { loadPage() }
     }
 
+    #if DEBUG
+    /// TEST ONLY: waits for the page before the first start. A simulator that has just started can need longer for its
+    /// first page than the 6 seconds a person is made to wait. Never cuts a load short, and begins a new one only after one failed.
+    public func waitForPage(seconds: Int) async -> Bool {
+        for _ in 0..<(seconds * 20) where !pageReady {
+            reloadPage(after: .startRequested)
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return pageReady
+    }
+    #endif
+
     // MARK: Recording
 
     public func start(to url: URL, onPCM16Chunk: (@Sendable (Data) -> Void)?) async throws {
@@ -533,7 +545,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
             closeFile()
             resumeStop(flushed: false)
         }
-        resumeReadyWaiters()
+        // A start waiting for the page keeps waiting while it loads again, for its 6 seconds.
         loadPage()
     }
 
