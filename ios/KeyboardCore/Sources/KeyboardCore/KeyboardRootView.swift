@@ -563,9 +563,8 @@ public struct KeyboardRootView: View {
             HStack(spacing: 0) {
                 keyboardSettings
                 if let notice = dictation.lastInsertedUndoInfo?.styleNotice {
-                    // Two messages, one per line, need the smaller size to be read whole.
-                    let isDouble = notice.contains("\n")
-                    Text(notice).font(.caption.weight(.medium)).lineLimit(isDouble ? 3 : 2).minimumScaleFactor(isDouble ? 0.7 : 0.8)
+                    // Two messages have a line each, and the second may need two.
+                    Text(notice).font(.caption.weight(.medium)).lineLimit(notice.contains("\n") ? 3 : 2).minimumScaleFactor(0.7)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     Spacer(minLength: 0)

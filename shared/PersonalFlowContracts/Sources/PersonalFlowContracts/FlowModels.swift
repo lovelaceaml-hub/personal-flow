@@ -183,12 +183,12 @@ public struct HistoryItem: Codable, Sendable, Identifiable, Equatable {
         (asrModel ?? "").split(separator: "+").lazy.compactMap { $0.hasPrefix("near") ? Int($0.dropFirst(4)) : nil }.first ?? 0
     }
 
-    /// Says so in a few words, or nil when every word is there.
+    /// Says so, short enough for the bar of a small keyboard, or nil when every word is there.
     var leftOutNotice: String? {
         switch leftOutWords {
         case 0: nil
-        case 1: "1 word of a distant voice left out"
-        default: "\(leftOutWords) words of distant voices left out"
+        case 1: "1 distant word left out"
+        default: "\(leftOutWords) distant words left out"
         }
     }
 

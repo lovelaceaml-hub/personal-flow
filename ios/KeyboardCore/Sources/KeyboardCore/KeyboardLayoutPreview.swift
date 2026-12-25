@@ -20,6 +20,8 @@ public enum KeyboardLayoutPreview {
         var caption = "See you at the lake"
         var textSize = UIContentSizeCategory.large
         var style: String?
+        /// What the bar says after an automatic insert.
+        var notice: String?
     }
 
     /// Made-up words, numbered so a picture shows which ones are in view.
@@ -84,12 +86,12 @@ public enum KeyboardLayoutPreview {
         // The style in the recording panel, with a long name, and what a refused style says in the bar.
         let refused = KeyboardDictation.Phase.ready(.init(text: "See you at 3.", rawText: "see you at 3", mayAutoInsert: true,
                                                           styleNotice: "Kept your words. Professional changed a number."))
-        // The longest message: a refused style and words of distant voices left out.
-        let leftOut = KeyboardDictation.Phase.ready(.init(
-            text: "See you at 3.", rawText: "see you at 3", mayAutoInsert: true,
-            styleNotice: "Kept your words. Professional was not available.\n12 words of distant voices left out"))
-        for width in [320, 390] as [CGFloat] {
-            result.append(Shot(name: "phone-\(Int(width))-left-out", width: width, phase: leftOut))
+        // Words of distant voices left out, alone and with the longest message about a style.
+        let leftOut = "12 distant words left out"
+        for width in [320, 390, 440] as [CGFloat] {
+            result.append(Shot(name: "phone-\(Int(width))-left-out", width: width, notice: leftOut))
+            result.append(Shot(name: "phone-\(Int(width))-left-out-refused", width: width,
+                               notice: leftOut + "\nKept your words. Professional was not available."))
         }
         for width in [320, 390, 440] as [CGFloat] {
             for dark in [false, true] {
@@ -188,6 +190,10 @@ public enum KeyboardLayoutPreview {
             }
             if let phase = shot.phase {
                 input.preview(phase, seconds: 7, caption: shot.caption, style: shot.style)
+                try? await Task.sleep(for: .milliseconds(1200))
+            }
+            if let notice = shot.notice {
+                input.markInserted(text: "See you at 3.", rawText: "see you at 3", styleNotice: notice)
                 try? await Task.sleep(for: .milliseconds(1200))
             }
             let format = UIGraphicsImageRendererFormat()
