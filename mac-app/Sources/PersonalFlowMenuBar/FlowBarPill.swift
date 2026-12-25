@@ -176,8 +176,8 @@ struct FlowPillView: View {
                         Text(question)
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.white)
-                            .lineLimit(2)
-                            .frame(maxWidth: 320, alignment: .leading)
+                            .lineLimit(3)
+                            .frame(width: Self.questionWidth(question), alignment: .leading)
                         Button("Do It") { model.onApprove?() }
                             .font(.system(size: 11, weight: .semibold))
                             .padding(.horizontal, 10)
@@ -297,6 +297,13 @@ struct FlowPillView: View {
         case .hidden, .processing, .toast:
             return false
         }
+    }
+
+    /// A yes must not cover words that were cut off. The panel asks for the ideal size, which is one
+    /// line, so a long question needs a fixed width before it wraps.
+    private static func questionWidth(_ question: String) -> CGFloat? {
+        let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        return (question as NSString).size(withAttributes: [.font: font]).width > 320 ? 320 : nil
     }
 
     private func formatTime(_ seconds: Int, maxSeconds: Int) -> String {

@@ -265,7 +265,7 @@ private extension VoiceCommand {
         case .quit: "Quit \(app)?"
         case .redo: "Redo in \(app)?"
         case .paste: "Paste into \(app)?"
-        case .type(let words): "Type “\(words.count > 70 ? String(words.prefix(70)) + "…" : words)” in \(app)?"
+        case .type(let words): "Type “\(words.count > 100 ? String(words.prefix(100)) + "…" : words)” in \(app)?"
         case .press(let chord): "Press \(chord.displayName) in \(app)?"
         default: "Do this in \(app)?"
         }
