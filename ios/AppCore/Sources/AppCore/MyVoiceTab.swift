@@ -20,8 +20,9 @@ struct MyVoiceTab: View {
     }
 
     let host: SessionHost
-    /// The open list, `nil` on the first page.
-    @State private var opened: Part?
+    @State private var part: Part = .words
+    /// Its list is open. On two pages that changes nothing, because the list is always there.
+    @State private var showsPart = false
     @State private var search = ""
     @State private var snippetSearch = ""
     @State private var page: Page?
@@ -30,13 +31,11 @@ struct MyVoiceTab: View {
     @State private var newStyle = StyleDraft.new()
     @State private var problem: String?
 
-    private var part: Part { opened ?? .words }
-
     var body: some View {
-        Panes(host: host, showsList: Binding(get: { opened != nil }, set: { if !$0 { opened = nil } }),
+        Panes(host: host, showsList: $showsPart,
               showsMain: Binding(get: { page != nil }, set: { if !$0 { page = nil } })) { _ in
             List(Part.allCases) { part in
-                Button { opened = part } label: {
+                Button { open(part) } label: {
                     HStack(spacing: 8) {
                         Text(part.rawValue)
                         Spacer(minLength: 8)
@@ -80,7 +79,7 @@ struct MyVoiceTab: View {
             .safeAreaBar(edge: .top) {
                 ListHeader(search: listSearch, prompt: part == .words ? "Find a word" : "Find a snippet") {
                     if arrangement != .single {
-                        Picker("Show", selection: Binding(get: { part }, set: { opened = $0 })) {
+                        Picker("Show", selection: Binding(get: { part }, set: open)) {
                             ForEach(Part.allCases) { Text($0.rawValue).tag($0) }
                         }
                     }
@@ -109,11 +108,18 @@ struct MyVoiceTab: View {
         .problemAlert($problem)
         .onAppear(perform: host.reloadLibrary)
         .onChange(of: part) { page = nil }
+        // Folding the phone during a search stays with it.
+        .onChange(of: search + snippetSearch) { _, words in if !words.isEmpty { showsPart = true } }
+    }
+
+    private func open(_ part: Part) {
+        self.part = part
+        showsPart = true
     }
 
     /// Folding the phone leaves this page over the list it came from.
     private func show(_ page: Page) {
-        opened = part
+        showsPart = true
         self.page = page
     }
 

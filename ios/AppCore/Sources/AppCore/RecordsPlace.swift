@@ -19,6 +19,9 @@ struct RecordsPlace<Top: View, Bottom: View, Empty: View>: View {
     @ViewBuilder let bottom: Bottom
     @ViewBuilder let empty: Empty
 
+    /// Moves on at midnight, also when the app slept through it.
+    @State private var now = Date()
+
     private var rows: [FlowRecord] { records.rows(in: kind) }
     private var query: String { records.query(in: kind) }
 
@@ -50,13 +53,13 @@ struct RecordsPlace<Top: View, Bottom: View, Empty: View>: View {
         return List {
             top(arrangement)
             if query.isEmpty {
-                ForEach(RecordList.byDay(rows)) { day in
+                ForEach(RecordList.byDay(rows, now: now)) { day in
                     Section(day.title) {
                         ForEach(day.records) { row($0, showsDay: day.title == "Pinned", insets, arrangement) }
                     }
                 }
             } else {
-                ForEach(rows) { row($0, showsDay: true, insets, arrangement) }
+                ForEach(rows) { row($0, showsDay: true, showsPin: true, insets, arrangement) }
             }
             if kind == .dictations, records.filter == kind, records.hasMore, query.isEmpty, !records.showsAttention {
                 ProgressView()
@@ -79,14 +82,15 @@ struct RecordsPlace<Top: View, Bottom: View, Empty: View>: View {
                 ToolbarItem(placement: .topBarTrailing) { Button(add.name, systemImage: "plus", action: add.action) }
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in now = Date() }
         .refreshable {
             await records.reloadMeetings()
             await host.syncNow()
         }
     }
 
-    private func row(_ record: FlowRecord, showsDay: Bool, _ insets: EdgeInsets, _ arrangement: PaneArrangement) -> some View {
-        DayRow(record: record, showsDay: showsDay, isRetrying: isRetrying(record), open: { open(record.id) }, copy: host.copyText,
+    private func row(_ record: FlowRecord, showsDay: Bool, showsPin: Bool = false, _ insets: EdgeInsets, _ arrangement: PaneArrangement) -> some View {
+        DayRow(record: record, showsDay: showsDay, showsPin: showsPin, isRetrying: isRetrying(record), open: { open(record.id) }, copy: host.copyText,
                retry: { item in Task { await records.retry(item) } }) {
             RecordMenu(model: records, record: record, delete: remove)
         }

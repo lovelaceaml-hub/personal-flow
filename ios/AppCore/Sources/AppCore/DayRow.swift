@@ -8,11 +8,14 @@ struct DayRow<Menu: View>: View {
     let record: FlowRecord
     /// The day is not said above it, as in search results.
     let showsDay: Bool
+    /// Nor that it is pinned.
+    var showsPin = false
     let isRetrying: Bool
     let open: () -> Void
     let copy: (String) -> Void
     let retry: (HistoryItem) -> Void
     @ViewBuilder let menu: Menu
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var copies = 0
     @State private var showsCopied = false
 
@@ -21,13 +24,15 @@ struct DayRow<Menu: View>: View {
     private var copied: String? { item == nil ? nil : record.copyText }
 
     var body: some View {
-        HStack(spacing: 0) {
+        // Very large words get the whole width, with the buttons below them.
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        layout {
             Button(action: tap) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(record.title)
                         .fontWeight(record.isTitled ? .semibold : .regular)
-                        .lineLimit(record.isTitled ? 1 : 2)
-                    below.font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                        .lineLimit(record.isTitled && !typeSize.isAccessibilitySize ? 1 : 2)
+                    below.font(.footnote).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 }
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, minHeight: FlowTheme.target, alignment: .leading)
@@ -53,12 +58,12 @@ struct DayRow<Menu: View>: View {
             if item != nil { OpenArrow(label: "Open", action: open) }
         }
         .task(id: copies) {
-            guard copies > 0 else { return }
-            showsCopied = true
-            AccessibilityNotification.Announcement("Copied").post()
+            guard showsCopied else { return }
             do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
             showsCopied = false
         }
+        // The task starts again when the row comes back, and then nothing was copied.
+        .onDisappear { showsCopied = false }
     }
 
     @ViewBuilder private var below: some View {
@@ -74,7 +79,8 @@ struct DayRow<Menu: View>: View {
 
     private var facts: String {
         let time = showsDay ? FlowWords.moment(record.date) : record.date.formatted(date: .omitted, time: .shortened)
-        return [time, item == nil ? nil : record.sourceLabel, record.detail].compactMap(\.self).joined(separator: " · ")
+        let pin: String? = if showsPin, case .note(let note) = record, note.pinned { "Pinned" } else { nil }
+        return [pin, time, item == nil ? nil : record.sourceLabel, record.detail].compactMap(\.self).joined(separator: " · ")
     }
 
     private var spoken: String {
@@ -88,6 +94,8 @@ struct DayRow<Menu: View>: View {
         guard let copied else { return open() }
         copy(copied)
         copies += 1
+        showsCopied = true
+        AccessibilityNotification.Announcement("Copied").post()
     }
 }
 #endif

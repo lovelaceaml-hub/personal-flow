@@ -116,8 +116,7 @@ public struct MeetingListing: Identifiable, Equatable, Sendable {
 public struct RecordDay: Identifiable, Equatable, Sendable {
     public let title: String
     public internal(set) var records: [FlowRecord]
-    /// The first record, because two parts of a list can carry the same title.
-    public var id: FlowRecord.ID? { records.first?.id }
+    public var id: String { title }
 }
 
 /// Decides what Records shows and in what order.
@@ -158,7 +157,11 @@ public enum RecordList {
         for row in rows {
             let isPinned = if case .note(let note) = row { note.pinned } else { false }
             let title = isPinned ? "Pinned" : FlowWords.day(row.date, now: now, calendar: calendar)
-            if days.last?.title == title { days[days.count - 1].records.append(row) } else { days.append(RecordDay(title: title, records: [row])) }
+            if let day = days.lastIndex(where: { $0.title == title }) {
+                days[day].records.append(row)
+            } else {
+                days.append(RecordDay(title: title, records: [row]))
+            }
         }
         return days
     }

@@ -543,14 +543,20 @@ public final class RecordsModel {
         }
     }
 
-    /// Adds dictated words below what a note says, also while it is being edited. False when the note is gone.
-    public func append(_ words: String, toNote id: String) -> Bool {
-        guard pendingDelete?.recordID != .note(id), var draft = noteDrafts[id] ?? notes.first(where: { $0.id == id }).map(draft(of:)) else { return false }
+    public enum Appended { case added, newNote, failed }
+
+    /// Adds dictated words below what a note says, also while it is being edited. When the note is gone, or
+    /// was left before it said anything, the words become a note of their own.
+    public func append(_ words: String, toNote id: String) -> Appended {
+        guard pendingDelete?.recordID != .note(id), var draft = noteDrafts[id] ?? notes.first(where: { $0.id == id }).map(draft(of:)) else {
+            return save(QuickNote(title: "", body: words)) ? .newNote : .failed
+        }
         let body = draft.edited.body
         draft.edited.body = body.isEmpty || body.hasSuffix("\n") ? body + words : body + "\n" + words
         editNote(draft)
-        saveDraft(id)
-        return true
+        // Its page asks about a conflict. Without the page nobody would.
+        if selection == .note(id) { saveDraft(id) } else { settle(.note(id)) }
+        return .added
     }
 
     @discardableResult

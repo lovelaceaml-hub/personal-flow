@@ -34,7 +34,7 @@ How it is built, so the next change keeps it:
 
 | Item | Decision |
 | --- | --- |
-| One owner | `RecordsModel` in the shared package owns the list, search, filter, open item, drafts, delete with Undo, retry, rewrite and Teach word on both devices. `RecordRow`, `RecordMenu` and `RecordDetailView` are the only row, menu and open page. |
+| One owner | `RecordsModel` in the shared package owns the list, search, filter, open item, drafts, delete with Undo, retry, rewrite and Teach word on both devices. `RecordMenu` and `RecordDetailView` are the only menu and open page. The row is `RecordRow` on the Mac and `DayRow` on iPhone. |
 | Rows on the Mac | Where it came from, the words, the time. A status only when there is a problem. Copy is on the row where the open item is not beside it. |
 | Rows on iPhone | Under the day, the words first and one small line with the time and the source. A tap on a dictation copies it and says Copied in the row, and the arrow opens it. Notes and meetings open with a tap. |
 | Delete | A note, dictation, snippet, word or style of your own goes at once with Undo for 8 seconds. **Delete** inside the snippet or style editor asks first. A waiting delete is carried out before the next save of the same kind. The database marks a recording that waits for its delete, on this device only, so no retry sends it and no late transcription turns it into a note. A note that changed on another device meanwhile stays. A meeting asks first. |

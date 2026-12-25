@@ -29,8 +29,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     private var pickedStyleID: String?
     private(set) var defaultStyleID = ToneProfile.automaticID
     private(set) var keyboardStyleID = ToneProfile.automaticID
-    /// The note that gets the words being recorded.
-    private var targetNoteID: String?
+    private let noteTargets = NoteTargets()
     private(set) var config = CloudConfig()
     /// The Keychain refused a read. The keys still exist, so nothing should ask for new ones.
     private(set) var keysUnavailable = false
@@ -312,8 +311,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         }
         guard !meetingCaptureActive, !checkingMicrophone, noteActivity.canRecord else { return }
         stopPlayback()
-        targetNoteID = note
-        beginRecording()
+        beginRecording(into: note)
     }
 
     func finishQuickNote() { finishRecording(.asked) }
@@ -347,7 +345,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         database.recordingsDirectory.appendingPathComponent("\(requestID).wav")
     }
 
-    private func beginRecording() {
+    private func beginRecording(into note: String?) {
         let requestID = UUID().uuidString.lowercased()
         let streamer = coordinator.startStreamingSession()
         do {
@@ -360,6 +358,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         activeStreamer = streamer
         recordedSeconds = 0
         noteActivity.startRecording(requestID)
+        if let note { noteTargets.set(note, for: requestID) { database.historyItem(id: $0) != nil } }
         startMeter()
         startLiveActivity()
     }
@@ -418,7 +417,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     private func transcribe(_ requestID: String, audioURL: URL, seconds: Double,
                             streamer: (any RealtimeTranscriptionStreamer)?) {
         noteActivity.stopRecording(transcribing: true)
-        let styleID = pickedStyle?.id, noteID = targetNoteID
+        let styleID = pickedStyle?.id, isNewNote = noteTargets.note(for: requestID) == nil
         updateLiveActivity(phase: "processing", statusText: "Transcribing…")
         let shownActivity = liveActivity?.id
         Task {
@@ -426,16 +425,13 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
                 try await coordinator.processRecording(
                     requestID: requestID, audioURL: audioURL, source: .iPhoneNote,
                     durationMS: max(200, Int(seconds * 1000)), toneOverrideID: styleID,
-                    saveToNotes: noteID == nil, activeStreamer: streamer
+                    saveToNotes: isNewNote, activeStreamer: streamer
                 )
             }
             var tryAgain = true
             switch result {
             case .success(let done):
                 if let notice = coordinator.notice(for: done) { messages.showNotice(notice, recordingID: requestID) }
-                if let noteID, !records.append(done.text, toNote: noteID) {
-                    messages.showNotice("That note is gone. Your words are in Today.", recordingID: requestID)
-                }
             case .failure(is CancellationError): break // Kept for Retry, which starts below.
             case .failure(let error):
                 messages.showProblem(error.localizedDescription, recordingID: requestID)
@@ -461,9 +457,20 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         }
         defer { background.end() }
         let result = await work.result
+        if case .success(let done) = result { deliver(done, requestID) }
         // It ended after the person left, so nothing else will send it before they return.
         if UIApplication.shared.applicationState == .background { syncInBackground() }
         return result
+    }
+
+    /// Adds the words to the note they were spoken for, at the first try or a later one.
+    private func deliver(_ done: DictationPipelineResult, _ requestID: String) {
+        guard let note = noteTargets.take(requestID), !done.text.isEmpty else { return }
+        switch records.append(done.text, toNote: note) {
+        case .added: break
+        case .newNote: messages.showNotice("The note was no longer there, so your words are in a new one.", recordingID: requestID)
+        case .failed: messages.showNotice("The note could not be saved. Your words are in Today.", recordingID: requestID)
+        }
     }
 
     private func startMeter() {
@@ -526,7 +533,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     }
 
     public func retryRecording(id: String) async -> RetryResult {
-        let result = await finishInBackground(id) { [coordinator] in try await coordinator.retryFailedItem(id: id) }
+        let isNewNote = noteTargets.note(for: id) == nil
+        let result = await finishInBackground(id) { [coordinator] in try await coordinator.retryFailedItem(id: id, savesNote: isNewNote) }
         reloadHistory()
         switch result {
         case .success(let done):
@@ -545,7 +553,10 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         defer { retryingOffline = false }
         let failed = coordinator.automaticRetryItems()
         for item in failed {
-            let result = await finishInBackground(item.id) { [coordinator] in try await coordinator.retryFailedItem(id: item.id) }
+            let isNewNote = noteTargets.note(for: item.id) == nil
+            let result = await finishInBackground(item.id) { [coordinator] in
+                try await coordinator.retryFailedItem(id: item.id, savesNote: isNewNote)
+            }
             // Only that a style was not used. News that is told once waits for a dictation the person is looking at.
             if case .success(let done) = result, let notice = done.styleNotice { messages.showNotice(notice, recordingID: item.id) }
         }
