@@ -12,7 +12,6 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | G-31 | Pay for the Apple Developer Program? | 99 USD a year | Yes, if a second renewal failure happens or the December 27 run fails. Otherwise decide by January 15 |
 | G-4 | Delete these six local commits for good? | No money. The unreachable commits, 36 on December 23, cannot be brought back afterwards | Yes, together with G-3 |
 | G-6 | Add a rule to main and turn on Dependabot and extra secret alerts? | No money while the repository is public | Yes, as part of G-3. Do not require the Mac check, because documents skip it on purpose |
-| G-15 | Keep Copilot Agent Merge or switch it off? | 0 USD so far. A merge it makes can leave the last commit of a pull request with no check, as on December 24 | Switch it off. Sessions already merge main |
 | G-16 | Keep the Codex review bot, add credits, or switch it off? | Credits cost extra (price not checked). The replacement review uses the Claude plan | Keep it on without buying credits, and use a Claude review when it is out |
 | G-20 | Keep these backups for 14 days, or accept about 8 weeks and say so in the manual? | No money. A shorter limit means fewer versions to go back to | 14 daily copies and no weekly ones |
 | G-22 | Should deleting a note, snippet or word erase its text everywhere? | No money. A deleted note could no longer be recovered | Yes |
@@ -26,14 +25,14 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 [RECORD.md](RECORD.md) holds what is not listed here:
 
-- Made, not yet verified: 43, each still waiting for someone to see the real result
+- Made, not yet verified: 48, each still waiting for someone to see the real result
 - Lessons: 21
 - Opportunities: 23
 - Verified or closed: 1
 
 ## Systems, privacy, cost and jobs
 
-49 findings, 39 not yet verified or closed. [All findings](FINDINGS.md)
+49 findings, 38 not yet verified or closed. [All findings](FINDINGS.md)
 
 ## Work
 
@@ -42,9 +41,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | W-1 | Split keyboard for the open iPhone Duo (iPhone 3.4) | In progress | Merged, installed on the iPhone and tried with two thumbs | Anthony types a paragraph with two thumbs on the open Duo |
 | W-9 | Pull requests test the real iPhone screens | In progress | The simulator check runs on changes to ios or shared, and a suite with too few tests fails | Done on December 24, 2026 in pull request 75: the simulator check runs on changes to ios or shared, and to the check's own files. Still open: a suite with too few tests must fail |
 | W-11 | Cleanup styles that rewrite for a purpose | In progress | One list of styles on the keyboard, the Mac and iPhone notes, with one small check of every rewrite, and a measured pass rate for every style | Mac 2.15 build 30 is installed with Professional, Email and AI prompt switched on (docs/HANDOFF.md). Next, change the instructions: a request about the text is followed, a request to somebody is only written down, facts around a request stay, and Precise, Friendly and Short do more. New words for the three released styles go out only after they were measured again, on new dictations from an independent writer. The dictations of the fifth and sixth measurements are known now and cannot release a style. When one of the other four passes, ask Anthony again. If the changed meanings stay over the limit, the second reader comes back (P-7) and no word rules are added. The iPhone comes later, once its screens have been seen |
-| W-16 | Notetaker with a calendar, one search and Ask AI | In progress | Released together with the new frame of the iPhone app, and a meeting, a search and a question were tried on the iPhone | Pictures, then release pull request 88 together with 86. Three choices wait for Anthony and do not hold up the release: explain once instead of asking before every question (it asks every time), let Ask AI read dictations and notes (a switch that is off), and show the transcript during a meeting (W-18) |
-| W-17 | Four places and a side menu in the iPhone app | In progress | Released, nothing from the five places is lost, and Anthony finds a dictation, a note and a meeting without help | Merge pull request 86 with Notetaker (pull request 88), so one search over everything is never missing. Then pull request 93, the new pages. After the install Anthony dictates into an open note, listens to a page with VoiceOver, and folds the Duo with something half typed |
-| W-18 | The transcript while a meeting is being recorded | In progress | Anthony decided whether the sound may be sent, and with a yes a made-up meeting of 10 minutes was tried on the iPhone, with a lost connection and a pause | Compile and test on GitHub, then a second reader. Anthony decides whether the sound may go to Deepgram during a meeting and whether the extra cost is fine. Until then the switch stays off |
+| W-18 | Show the transcript while a meeting is being recorded | In progress | During a real meeting the words appear on the Mac and on the iPhone while people speak, the saved recording is still what the final transcript is made from, and a lost connection costs no speech | Pull request 116 has the iPhone part behind its own switch, which starts off, and a second reader. The Mac part is not built. Anthony decides whether the sound of a meeting may go to Deepgram while it is recorded, for about 0.29 USD more per hour (calculated from the list price) |
 | W-4 | Measurement ledger | Planned | Insights can say how often text landed and which provider was slow, each with a count | W-7 is released, so this can start |
 | W-8 | Analyst and strategist inside the app | Planned | Every suggestion shows its count and can be undone | Wait for W-4 |
 | W-12 | Measure one added safety instruction in Automatic | Planned | Automatic does at least as well with the instruction as without it on the same made-up dictations | Compare both on the same made-up dictations after W-11 is measured. scripts/check-styles.sh now asks only Claude, and Automatic is written by Groq first, so this needs a run of its own |
@@ -54,13 +51,10 @@ flowchart LR
   W1["W-1 Split keyboard for the open iPhone Duo (iPhone 3.4)"]
   W9["W-9 Pull requests test the real iPhone screens"]
   W11["W-11 Cleanup styles that rewrite for a purpose"]
-  W16["W-16 Notetaker with a calendar, one search and Ask AI"]
-  W17["W-17 Four places and a side menu in the iPhone app"]
-  W18["W-18 The transcript while a meeting is being recorded"]
+  W18["W-18 Show the transcript while a meeting is being recorded"]
   W4["W-4 Measurement ledger"]
   W8["W-8 Analyst and strategist inside the app"]
   W12["W-12 Measure one added safety instruction in Automatic"]
-  W16 --> W18
   W4 --> W8
   W11 --> W12
 ```
@@ -103,7 +97,8 @@ flowchart LR
 | D-29 | The app and the keyboard can both change the database after an update | Identified | reported |  | Make adding a column safe to do twice, before the next version that needs a new one |
 | D-31 | The family service counts every compressed recording as ten minutes | Identified | reported |  | Count the real length from the answer, with a test |
 | D-39 | The installed Mac app does not say which commit it was built from | Identified | confirmed |  | Let the Mac build write its commit and whether there were uncommitted changes into the app, and let the handoff page read it from there. No code yet |
-| D-48 | A sentence, a date or an amount can still go with a correction beside it | In progress | verified |  | Refuse all of them in the release after 2.16. The two number cases and the 5 chairs have a repair with tests, which is not released yet. A sentence may go only when what replaces it is there, an amount and a date or time count separately, and a "not" stays unless the same thing is said again. When in doubt, refuse: the spoken words are pasted then. Add the sentences as tests and compare the large made-up set with 2.16 |
+| D-50 | Two messages or titles in the iPhone app can get lost | In progress | confirmed |  | Repaired in pull request 116, with tests. It is done when that is released |
+| D-51 | A repaired cleanup can still drop two small words or tear off a half sentence | Planned | confirmed |  | Skip words only when the cleaned text had none of them there, and drop the limit of three words at a torn edge |
 
 ## Risks and assumptions
 
