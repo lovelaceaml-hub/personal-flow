@@ -104,9 +104,18 @@ The numbers cover what is still kept on the device, so two devices can differ. T
 1. On iPhone open **Notetaker** and tap the round button, or an event under **Coming up** to use its title. On the Mac open **Records → Meetings**, then choose **+** and **Record Meeting**. Opening an event never starts a recording.
 2. Obtain everyone's agreement before recording. Name the meeting and check the source. iPhone captures its microphone. On Mac, optional system audio can include other audio playing on the computer. Use headphones and close unrelated audio sources. Source labels distinguish microphone and system inputs, not identified individuals.
 3. Start, pause and stop explicitly. On iPhone you can write **My thoughts** meanwhile, and pull the page down to use the rest of the app: a bar keeps the time and **Stop**. If you stop within 20 seconds, the iPhone asks whether to keep the recording.
-4. Nothing is sent while you record. After you stop, the audio goes to your transcription service, which may charge for it. When the transcript is saved, the audio on the device is removed and the transcript is the record. If that fails or a recording is cut off, the complete audio stays: on iPhone under **Not saved yet** in Notetaker, on the Mac under **Record Meeting**. If system audio stops on the Mac, the microphone keeps recording.
+4. Nothing is sent while you record, unless you turn on [Transcript while recording](#transcript-while-recording). After you stop, the audio goes to your transcription service, which may charge for it. When the transcript is saved, the audio on the device is removed and the transcript is the record. If that fails or a recording is cut off, the complete audio stays: on iPhone under **Not saved yet** in Notetaker, on the Mac under **Record Meeting**. If system audio stops on the Mac, the microphone keeps recording.
 5. Review decisions and actions against the transcript.
 6. Meetings stay on the device that recorded them and are not synced. Their transcript is sent only when you ask for an AI summary or use Ask AI. [Connections](#connections) covers read-only local access to explicitly shared transcript copies. Revoking a share cannot remove copies a client already received.
+
+### Transcript while recording
+
+On iPhone the page before a meeting has the switch **Transcript while recording**. It is off until you turn it on, and it is separate from live words for dictation. It needs a Deepgram key.
+
+- **What is sent:** while it is on, the sound of the meeting, with everyone's voices, goes to Deepgram as you record. Tell the others before you start. No word of your dictionary goes along. Deepgram is asked not to keep the sound or learn from it (`mip_opt_out=true`). While you pause, nothing is sent, and in Low Data Mode the app asks iOS not to connect.
+- **What it costs:** about 30 US cents an hour, on top of the transcript after you stop. This is an estimate from Deepgram's public price of December 24, 2026. It ends by itself after 3 hours. The recording goes on.
+- **What you see:** the words under **Transcript**, with their time. They are a preview, kept only in the memory of the app and never in a file, in sync or on the Lock Screen. The transcript that is saved comes from the recording after you stop.
+- **Without a connection** the recording goes on, the page marks the gap, and the app tries again by itself. The missing words come when you stop.
 
 ### Search and Ask AI
 

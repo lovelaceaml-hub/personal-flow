@@ -1,5 +1,13 @@
 import Foundation
 
+/// A part of a sentence with its place in the stream, in seconds. An unfinished one is replaced by the next.
+struct HeardPiece: Equatable, Sendable {
+    var text: String
+    var start: Double
+    var end: Double
+    var isFinal: Bool
+}
+
 /// Streams 16 kHz mono PCM16 audio over Deepgram's Nova-3 WebSocket (`/v1/listen`)
 /// for sub-300 ms live captions and post-release transcription.
 actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
@@ -8,10 +16,21 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
     private let vocabularyHint: String
     private let factory: any RealtimeWebSocketFactory
     private let onPartialTranscript: (@Sendable (String) -> Void)?
+    private let meeting: Meeting?
+
+    /// For a stream that may last for hours: it reports every piece by itself and keeps no text.
+    struct Meeting: Sendable {
+        var onPiece: @Sendable (HeardPiece) -> Void
+        /// The stream ended by itself. Called once.
+        var onStop: @Sendable (CloudError) -> Void
+        /// How often the connection is asked whether it still lives. A dead one can look open for minutes.
+        var pingSeconds: TimeInterval = 10
+    }
 
     private var connection: (any RealtimeWebSocketConnection)?
     private var receiveTask: Task<Void, Never>?
     private var ingestTask: Task<Void, Never>?
+    private var pingTask: Task<Void, Never>?
     private let chunkContinuation: AsyncStream<Data>.Continuation
     private let chunkStream: AsyncStream<Data>
     nonisolated let intake: SoundIntake
@@ -29,7 +48,9 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
     /// Nil when every voice is wanted.
     private var nearVoice: NearVoice?
     private var lastPreview = ""
-    private var terminalError: CloudError?
+    private var terminalError: CloudError? {
+        didSet { if oldValue == nil, let terminalError { meeting?.onStop(terminalError) } }
+    }
 
     init(
         apiKey: String,
@@ -37,6 +58,7 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         vocabularyHint: String = "",
         nearVoiceOnly: Bool = false,
         unsentLimit: TimeInterval = DeepgramRealtimeStreamer.unsentLimit,
+        meeting: Meeting? = nil,
         factory: any RealtimeWebSocketFactory = URLSessionRealtimeWebSocketFactory(),
         onPartialTranscript: (@Sendable (String) -> Void)? = nil
     ) {
@@ -46,6 +68,7 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         self.nearVoice = nearVoiceOnly ? NearVoice() : nil
         self.intake = SoundIntake(seconds: unsentLimit)
         self.factory = factory
+        self.meeting = meeting
         self.onPartialTranscript = onPartialTranscript
         // `intake` holds the limit. A bounded stream would discard sound without any error, which splices gaps into the text.
         let (stream, cont) = AsyncStream.makeStream(of: Data.self, bufferingPolicy: .unbounded)
@@ -65,7 +88,7 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         case .full: return
         case .becameFull:
             chunkContinuation.finish()
-            Task { await self.fellBehind() }
+            Task { await self.giveUp(Self.tooSlow) }
             return
         }
         switch chunkContinuation.yield(data) {
@@ -115,6 +138,8 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         var req = URLRequest(url: url)
         req.setValue("Token \(apiKey)", forHTTPHeaderField: "Authorization")
         req.timeoutInterval = 15
+        // An hour of sound is about 115 MB. A meeting's live words can wait, a dictation's cannot.
+        if meeting != nil { req.allowsConstrainedNetworkAccess = false }
 
         let conn = factory.connect(request: req)
         self.connection = conn
@@ -124,6 +149,19 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         }
         ingestTask = Task { [weak self] in
             await self?.ingestLoop(conn: conn)
+        }
+        if let every = meeting?.pingSeconds {
+            pingTask = Task { [weak self] in
+                while !Task.isCancelled {
+                    do {
+                        try await Task.sleep(for: .seconds(every))
+                        try await BoundedSend.run(timeout: every, timeoutMessage: Self.dropped) { try await conn.ping() }
+                    } catch {
+                        if !Task.isCancelled { await self?.giveUp(Self.dropped) }
+                        return
+                    }
+                }
+            }
         }
     }
 
@@ -137,7 +175,7 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         finishRequested = true
         chunkContinuation.finish()
         // The task that says so may not have run yet, and the sound that did wait would look complete.
-        if intake.isFull { fellBehind() }
+        if intake.isFull { giveUp(Self.tooSlow) }
 
         guard let conn = connection else {
             closeInternal()
@@ -203,10 +241,14 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         return TranscriptionResult(text: text, model: "deepgram-\(model)\(leftOut > 0 ? "+near\(leftOut)" : "")+realtime", durationMS: elapsed)
     }
 
-    /// Too much sound waits for the network. Nothing more is sent, and the stream counts as incomplete.
-    private func fellBehind() {
+    private static let tooSlow = "The connection to Deepgram is too slow."
+    private static let dropped = "The connection to Deepgram dropped."
+
+    /// Nothing more is sent, and the stream counts as incomplete.
+    private func giveUp(_ message: String) {
         guard !isClosed, terminalError == nil else { return }
-        terminalError = CloudError(code: "network_unreachable", message: "The connection to Deepgram is too slow.", retryable: true)
+        terminalError = CloudError(code: "network_unreachable", message: message, retryable: true)
+        chunkContinuation.finish()
         ingestTask?.cancel()
         connection?.close()
     }
@@ -234,7 +276,7 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
                 if !isClosed && terminalError == nil {
                     terminalError = finishRequested
                         ? Self.incomplete("Deepgram audio send failed during finish: \(error.localizedDescription)")
-                        : CloudError(code: "network_unreachable", message: "The connection to Deepgram dropped.", retryable: true)
+                        : CloudError(code: "network_unreachable", message: Self.dropped, retryable: true)
                 }
                 // Stop buffering now. Later enqueues are rejected instead of growing memory with no consumer.
                 chunkContinuation.finish()
@@ -257,15 +299,23 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
             } catch {
                 // A socket that drops before Metadata is an incomplete stream, not a finished one.
                 if !isClosed && !serverFinished && terminalError == nil {
-                    terminalError = finishRequested
+                    terminalError = refusal(conn) ?? (finishRequested
                         ? Self.incomplete("Deepgram WebSocket closed before the final transcript: \(error.localizedDescription)")
-                        : CloudError(code: "network_unreachable", message: "The connection to Deepgram dropped.", retryable: true)
+                        : CloudError(code: "network_unreachable", message: Self.dropped, retryable: true))
                 }
                 // A dead socket means no audio will be consumed, so stop buffering as well.
                 chunkContinuation.finish()
                 break
             }
         }
+    }
+
+    /// A wrong key, no credit or a request the service does not take. Another try would end the same way.
+    private func refusal(_ conn: any RealtimeWebSocketConnection) -> CloudError? {
+        // A dictation has its saved recording and tries nothing again, so it keeps the error it always had.
+        guard meeting != nil, let status = conn.refusedStatus, (400...403).contains(status) else { return nil }
+        return CloudError(code: status == 400 ? "bad_request" : "unauthorized", message: "Deepgram refused the connection.",
+                          retryable: false, httpStatus: status)
     }
 
     private func handleServerMessage(_ raw: String) {
@@ -297,6 +347,10 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         let segment = Segment(text: rawTranscript.trimmingCharacters(in: .whitespacesAndNewlines),
                               words: nearVoice == nil ? [] : Self.words(best["words"]))
         let isFinal = obj["is_final"] as? Bool ?? false
+        if let meeting {
+            let start = obj["start"] as? Double ?? 0
+            return meeting.onPiece(HeardPiece(text: segment.text, start: start, end: start + (obj["duration"] as? Double ?? 0), isFinal: isFinal))
+        }
 
         if isFinal {
             if !segment.text.isEmpty { keep(segment) }
@@ -365,6 +419,8 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         receiveTask = nil
         ingestTask?.cancel()
         ingestTask = nil
+        pingTask?.cancel()
+        pingTask = nil
         connection?.close()
         connection = nil
     }

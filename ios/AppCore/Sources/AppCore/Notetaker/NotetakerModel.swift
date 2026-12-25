@@ -42,6 +42,18 @@ final class NotetakerModel {
     var title = "" { didSet { if title != oldValue { writeSoon() } } }
     var thoughts = "" { didSet { if thoughts != oldValue { writeSoon() } } }
     var hasConsent = false
+    /// The transcript appears while a meeting is being recorded, and the sound goes to Deepgram for it.
+    var wantsLive: Bool {
+        didSet {
+            guard wantsLive != oldValue else { return }
+            hasConsent = false // The others agreed to something else.
+            do { try host.database.setSettings([MeetingLiveTranscript.enabledSetting: wantsLive ? "true" : "false"]) } catch {
+                problem = "This choice could not be saved. Check available storage."
+            }
+        }
+    }
+    /// Only Deepgram does this, so without its key nothing is sent.
+    var sendsLive: Bool { wantsLive && host.config.hasDeepgramKey }
     /// A very short recording was stopped, and the person has not said yet whether it stays.
     var asksToKeep = false
     /// Closing the search keeps its words.
@@ -56,6 +68,7 @@ final class NotetakerModel {
 
     init(host: SessionHost) {
         self.host = host
+        wantsLive = host.database.getSettingBool(MeetingLiveTranscript.enabledSetting, default: false)
         #if DEBUG
         calendar = CalendarModel(source: SampleCalendar.requested ?? SystemCalendar())
         #else
@@ -90,11 +103,13 @@ final class NotetakerModel {
     func start() async {
         guard hasConsent, !isStarting, !isRecording else { return }
         guard host.beginMeetingCapture() else { return problem = "Finish your note or dictation first. Then you can record a meeting." }
+        let saidLive = sendsLive
         isStarting = true
         ownsMicrophone = true
         defer { isStarting = false }
         do {
-            try await capture.start(title: named)
+            // Not sent when the page did not say so, for example with a key that came from the Mac a moment ago.
+            try await capture.start(title: named, live: saidLive ? host.coordinator.meetingLiveTranscript() : nil)
             isPreparing = false
             pages.meetingStarted()
             write()

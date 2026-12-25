@@ -42,8 +42,9 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | W-1 | Split keyboard for the open iPhone Duo (iPhone 3.4) | In progress | Merged, installed on the iPhone and tried with two thumbs | Anthony types a paragraph with two thumbs on the open Duo |
 | W-9 | Pull requests test the real iPhone screens | In progress | The simulator check runs on changes to ios or shared, and a suite with too few tests fails | Done on December 24, 2026 in pull request 75: the simulator check runs on changes to ios or shared, and to the check's own files. Still open: a suite with too few tests must fail |
 | W-11 | Cleanup styles that rewrite for a purpose | In progress | One list of styles on the keyboard, the Mac and iPhone notes, with one small check of every rewrite, and a measured pass rate for every style | Mac 2.15 build 30 is installed with Professional, Email and AI prompt switched on (docs/HANDOFF.md). Next, change the instructions: a request about the text is followed, a request to somebody is only written down, facts around a request stay, and Precise, Friendly and Short do more. New words for the three released styles go out only after they were measured again, on new dictations from an independent writer. The dictations of the fifth and sixth measurements are known now and cannot release a style. When one of the other four passes, ask Anthony again. If the changed meanings stay over the limit, the second reader comes back (P-7) and no word rules are added. The iPhone comes later, once its screens have been seen |
-| W-16 | Notetaker with a calendar, one search and Ask AI | In progress | Released together with the new frame of the iPhone app, and a meeting, a search and a question were tried on the iPhone | Pictures, then release pull request 88 together with 86. Three choices wait for Anthony and do not hold up the release: explain once instead of asking before every question (it asks every time), let Ask AI read dictations and notes (a switch that is off), and show the transcript during a meeting (not built) |
+| W-16 | Notetaker with a calendar, one search and Ask AI | In progress | Released together with the new frame of the iPhone app, and a meeting, a search and a question were tried on the iPhone | Pictures, then release pull request 88 together with 86. Three choices wait for Anthony and do not hold up the release: explain once instead of asking before every question (it asks every time), let Ask AI read dictations and notes (a switch that is off), and show the transcript during a meeting (W-18) |
 | W-17 | Four places and a side menu in the iPhone app | In progress | Released, nothing from the five places is lost, and Anthony finds a dictation, a note and a meeting without help | Merge pull request 86 with Notetaker (pull request 88), so one search over everything is never missing. Then pull request 93, the new pages. After the install Anthony dictates into an open note, listens to a page with VoiceOver, and folds the Duo with something half typed |
+| W-18 | The transcript while a meeting is being recorded | In progress | Anthony decided whether the sound may be sent, and with a yes a made-up meeting of 10 minutes was tried on the iPhone, with a lost connection and a pause | Compile and test on GitHub, then a second reader. Anthony decides whether the sound may go to Deepgram during a meeting and whether the extra cost is fine. Until then the switch stays off |
 | W-4 | Measurement ledger | Planned | Insights can say how often text landed and which provider was slow, each with a count | W-7 is released, so this can start |
 | W-8 | Analyst and strategist inside the app | Planned | Every suggestion shows its count and can be undone | Wait for W-4 |
 | W-12 | Measure one added safety instruction in Automatic | Planned | Automatic does at least as well with the instruction as without it on the same made-up dictations | Compare both on the same made-up dictations after W-11 is measured. scripts/check-styles.sh now asks only Claude, and Automatic is written by Groq first, so this needs a run of its own |
@@ -55,9 +56,11 @@ flowchart LR
   W11["W-11 Cleanup styles that rewrite for a purpose"]
   W16["W-16 Notetaker with a calendar, one search and Ask AI"]
   W17["W-17 Four places and a side menu in the iPhone app"]
+  W18["W-18 The transcript while a meeting is being recorded"]
   W4["W-4 Measurement ledger"]
   W8["W-8 Analyst and strategist inside the app"]
   W12["W-12 Measure one added safety instruction in Automatic"]
+  W16 --> W18
   W4 --> W8
   W11 --> W12
 ```
