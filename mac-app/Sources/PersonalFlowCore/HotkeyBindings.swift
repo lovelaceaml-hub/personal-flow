@@ -25,7 +25,7 @@ public enum TriggerBinding: Codable, Sendable, Equatable, Hashable {
         case .rightOption: return "Right Option (⌥)"
         case .rightControl: return "Right Control (⌃)"
         case .rightShift: return "Right Shift (⇧)"
-        case .mouseButton(let btn): return "Mouse Button \(btn)"
+        case .mouseButton(let button): return ClickTrigger.mouse(button).displayName
         }
     }
 
@@ -51,17 +51,57 @@ public enum TriggerBinding: Codable, Sendable, Equatable, Hashable {
 
 public struct HotkeyBindings: Codable, Sendable, Equatable {
     public var dictate: TriggerBinding
+    /// One click starts, the next stops. Works next to the dictation key.
+    public var clickToDictate: ClickTrigger?
     public var commandAndPaste: TriggerBinding
     public var cancelKeyCode: UInt16
 
     public init(
         dictate: TriggerBinding = .fnGlobe,
+        clickToDictate: ClickTrigger? = nil,
         commandAndPaste: TriggerBinding = .rightOption,
         cancelKeyCode: UInt16 = KeyCodes.escape
     ) {
         self.dictate = dictate
+        self.clickToDictate = clickToDictate
         self.commandAndPaste = commandAndPaste
         self.cancelKeyCode = cancelKeyCode
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case dictate, clickToDictate, commandAndPaste, cancelKeyCode
+        /// Build 30 kept the number of the mouse button here.
+        case dictateMouseButton
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        dictate = try c.decode(TriggerBinding.self, forKey: .dictate)
+        // One trigger this version cannot read must not take the other keys with it.
+        clickToDictate = (try? c.decodeIfPresent(ClickTrigger.self, forKey: .clickToDictate))
+            ?? (try? c.decodeIfPresent(Int.self, forKey: .dictateMouseButton)).map(ClickTrigger.mouse)
+        commandAndPaste = try c.decode(TriggerBinding.self, forKey: .commandAndPaste)
+        cancelKeyCode = try c.decode(UInt16.self, forKey: .cancelKeyCode)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(dictate, forKey: .dictate)
+        try c.encodeIfPresent(clickToDictate, forKey: .clickToDictate)
+        try c.encode(commandAndPaste, forKey: .commandAndPaste)
+        try c.encode(cancelKeyCode, forKey: .cancelKeyCode)
+    }
+
+    /// Mouse buttons that act as a click trigger. One chosen as the dictation key in an older version is one too.
+    public var clickButtons: Set<Int> {
+        var buttons: Set<Int> = []
+        if case .mouse(let button) = clickToDictate { buttons.insert(button) }
+        if case .mouseButton(let button) = dictate { buttons.insert(button) }
+        return buttons
+    }
+
+    public var clickChord: KeyChord? {
+        if case .keys(let chord) = clickToDictate { chord } else { nil }
     }
 
     public static let `default` = HotkeyBindings()

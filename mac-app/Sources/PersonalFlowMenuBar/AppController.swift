@@ -171,6 +171,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.hotkeys.updateBindings(newBindings)
             self?.refreshStatusIcon()
         }
+        hubModel.onChoosingTrigger = { [weak self] choosing in self?.hotkeys.isChoosing = choosing }
+        hubModel.isShortcutFree = { [weak self] chord in self?.hotkeys.isFree(chord) ?? true }
+        hubModel.onTestingTriggers = { [weak self] report in self?.hotkeys.onTest = report }
+        hotkeys.onShortcutTrouble = { [weak self] trouble in self?.hubModel.clickShortcutTaken = trouble }
         hubModel.onTogglePause = { [weak self] paused in
             self?.setHotkeysPaused(paused)
         }
@@ -329,30 +333,32 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if case .commandDown = action { pressClosedTransform = transformSession != nil }
         switch action {
         // The wand on the pill is clicked while the key is still held. Letting go of it closes nothing.
-        case .dictateUp, .commandUp, .commandChord, .commandTapped: break
+        case .dictateUp, .clickUp, .clickReleaseMissed, .commandUp, .commandChord, .commandTapped: break
         default: cancelTransform()
         }
         switch action {
-        case .dictateDown:
+        case .dictateDown, .clickDown:
             soundCues.isEnabled = database.getSettingBool("sound_cues_enabled", default: true)
             if let missing = machine.permissions.missing {
                 showMissingPermission(missing)
                 return
             }
-            if let reason = microphoneInUse {
-                FlowLog.event("dictation.refused_microphone_in_use")
-                pill.showNotice(reason)
-                return
-            }
-            guard FlowGate.mayStartDictation(commandBusy: commandMachine.isBusy) else {
+            if let refusal = FlowGate.dictationRefusal(
+                meeting: meetingCapture.holdsMicrophone, microphoneCheck: hubModel.checkingMicrophone,
+                commandBusy: commandMachine.isBusy
+            ) {
                 FlowLog.event("dictation.refused_busy")
-                pill.showNotice(FlowGate.dictationBusyMessage)
+                pill.showNotice(refusal)
                 return
             }
             if !machine.isBusy { captureSaveToNotes = false }
-            send(.hotkeyDown(at: timestamp))
+            send(action == .clickDown ? .clickDown(at: timestamp) : .hotkeyDown(at: timestamp))
         case .dictateUp:
             send(.hotkeyUp(at: timestamp))
+        case .clickUp:
+            send(.clickUp(at: timestamp))
+        case .clickReleaseMissed:
+            send(.clickReleaseMissed(at: timestamp))
         case .dictateChord:
             let wasBusy = machine.isBusy
             send(.triggerUsedInShortcut(at: timestamp))
@@ -377,9 +383,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Why the microphone cannot be used for something new, or nil when it is free.
     private var microphoneInUse: String? {
-        if meetingCapture.holdsMicrophone { return "Finish the meeting recording first." }
-        if hubModel.checkingMicrophone { return "Finish the microphone check first." }
-        return nil
+        FlowGate.microphoneInUse(meeting: meetingCapture.holdsMicrophone, microphoneCheck: hubModel.checkingMicrophone)
     }
 
     private func importPendingKeysIfPresent() {
@@ -425,6 +429,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         captureSaveToNotes = true
+        // Its button has to be able to stop it.
+        hotkeys.onTest = nil
         send(.quickNoteRequested(at: now()))
     }
 

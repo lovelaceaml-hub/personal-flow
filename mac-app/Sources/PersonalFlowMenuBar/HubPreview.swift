@@ -117,6 +117,7 @@ enum HubPreview {
             ("Library-Snippets", { model.libraryPage = .snippets }),
             ("Library-Writing", { model.libraryPage = .writing }),
             ("Settings-Dictation", { model.showSettings(.dictation) }),
+            ("Settings-Dictation-click", { model.bindings.clickToDictate = .middleButton }),
             ("Settings-Providers", { model.showSettings(.providers) }),
             ("Settings-Devices", { model.showSettings(.devices) }),
             ("Settings-Privacy", { model.showSettings(.privacy) })
