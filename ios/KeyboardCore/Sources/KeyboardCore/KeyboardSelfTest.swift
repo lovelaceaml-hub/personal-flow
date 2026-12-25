@@ -1015,7 +1015,7 @@ public enum KeyboardSelfTest {
         }
         checks["lateHostCorrection"] = lateKept
         // Space before the app shows the word leaves it as typed.
-        let early = await leftAfter("So reducndancy ovbiously ", delay: 180)
+        let early = await leftAfter("So reducndancy ovbiously ", delay: 400)
         checks["lateHostTooEarly"] = early == "So reducndancy ovbiously " && target.blindDeletions == 0
         // Short words that start with i are not a lone I, however late the app is.
         let shortWords = await leftAfter("So if it is in ", delay: 150)
