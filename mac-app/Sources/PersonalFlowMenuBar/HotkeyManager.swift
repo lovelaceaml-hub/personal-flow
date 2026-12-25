@@ -238,6 +238,11 @@ final class HotkeyManager {
         }
         runLoopSource = nil
         tap = nil
+        // A shortcut that is let go of here may never report its release. The mouse tap reports its own.
+        let now = ProcessInfo.processInfo.systemUptime
+        for (purpose, shortcut) in shortcuts where held.contains(purpose) {
+            if let chord = shortcut.chord { clicked(.releaseMissed, purpose, name: chord.displayName, at: now) }
+        }
         followClickTriggers()
     }
 
