@@ -168,7 +168,10 @@ def main() -> int:
             photograph(device, folder / picture)
             taken += 1
         except subprocess.SubprocessError as error:
-            print(f"No {picture}: {(getattr(error, 'stderr', '') or str(error)).strip()[:200]}")
+            # simctl names the file type first, also when all goes well. The reason comes after it, on more lines.
+            lines = (getattr(error, "stderr", "") or str(error)).splitlines()
+            why = " ".join(line.strip() for line in lines if line.strip() and not line.startswith("Detected file type"))
+            print(f"No {picture}: {why[:300]}")
     simctl("ui", device, "appearance", "light")
     print(f"{taken} of {len(PICTURES)} pictures of Notetaker")
     return 0 if taken else 1
