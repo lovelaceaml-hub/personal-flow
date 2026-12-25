@@ -363,7 +363,8 @@ final class AnthropicPolisher: @unchecked Sendable {
                     }
                 } else if Self.isAboutAccount(error) {
                     tripAnthropicCircuitBreaker()
-                } else if (error as? CloudError)?.code == "network_unreachable" {
+                } else if ["rate_limited", "provider_unavailable", "network_unreachable"].contains((error as? CloudError)?.code) {
+                    // Like Groq, a busy Claude is not the first to be asked for a while. A 400 is about one text and changes nothing.
                     lock.withLock { anthropicLastUntil = Date().addingTimeInterval(60) }
                 }
                 if !oai.isEmpty {

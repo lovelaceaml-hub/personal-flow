@@ -411,6 +411,22 @@ struct StabilityTests {
         #expect(transport.bodies(host: "api.groq.com").count == 2)
     }
 
+    @Test("A busy Claude is not asked first again for a while, and a refused text changes nothing", arguments: [(429, 1), (503, 1), (400, 2)])
+    func claudePause(status: Int, asked: Int) async throws {
+        let transport = ScriptedTransport { request in
+            request.url?.host() == "api.anthropic.com"
+                ? HTTPResponse(statusCode: status, data: Data())
+                : HTTPResponse(statusCode: 200, data: Data(#"{"choices":[{"message":{"content":"Hi."},"finish_reason":"stop"}]}"#.utf8))
+        }
+        let polisher = AnthropicPolisher(transport: transport)
+        for _ in 0..<2 {
+            let answer = try await polisher.polishDictation(text: "um hi", tone: nil, vocabularyHint: "", context: nil,
+                                                            config: CloudConfig(openAIKey: "o", anthropicKey: "a"))
+            #expect(answer.text == "Hi.")
+        }
+        #expect(transport.bodies(host: "api.anthropic.com").count == asked)
+    }
+
     // MARK: History and sync
 
     @Test("A retry keeps the pin and the original time")

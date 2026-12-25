@@ -26,7 +26,7 @@ For keyboard recording problems, read `Library/Caches/webmic-stats.json` in the 
 
 ## Provider maintenance
 
-- OpenAI Realtime runs only on a device without a Deepgram key and still uses `gpt-4o-transcribe`, which retires on February 26, 2027. The recommendation is to remove it (G-32). If it stays, the successor uses explicit commits and changes live audio handling and pricing. Test quiet short phrases, long capture, silence, reconnects and the saved-file fallback before moving the default. [OpenAI Realtime transcription](https://developers.openai.com/api/docs/guides/realtime-transcription)
+- Live transcription runs on Deepgram only. Without its key the saved recording is transcribed after you stop (G-32).
 - OpenAI reasoning models take `max_completion_tokens` and reject `max_tokens` and temperature. Current Claude models reject any temperature except 1.
 - Saved audio tries Groq, then OpenAI, then Deepgram. A rejected key moves on to the next service. Cancellation and confirmed silence stop.
-- Saved legacy model selections still migrate to current defaults. [OpenAI deprecations](https://developers.openai.com/api/docs/deprecations)
+- The models are part of each version and are not saved with the keys, so changing one in `CloudConfig` reaches every device with the update. [OpenAI deprecations](https://developers.openai.com/api/docs/deprecations)
