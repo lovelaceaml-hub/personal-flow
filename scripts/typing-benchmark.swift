@@ -134,6 +134,24 @@ let vocabulary = Array(
   TypingLexicon.bundledWords.lazy.map { $0.0 }.filter {
     $0.count >= 6 && $0.count <= 12 && $0.utf8.allSatisfy { $0 >= 97 && $0 <= 122 }
   }.prefix(250))
+// The expected words come from a list without capitals. "American" for "american" is right, so a capital passes when
+// the dictionary itself writes the word that way. Any other capital fails, as in "Table" or "AMERICAN".
+func matches(_ result: String, _ expected: String) -> Bool {
+  if result == expected { return true }
+  #if DECODER
+    let words = result.split(separator: " "), wanted = expected.split(separator: " ")
+    return words.count == wanted.count && zip(words, wanted).allSatisfy { word, wanted in
+      word == wanted || (word.lowercased() == wanted.lowercased()
+        && WordTree.shared.id(word.lowercased()).map { WordTree.shared.words[Int($0)] == word } == true)
+    }
+  #else
+    return false
+  #endif
+}
+#if DECODER
+  precondition(matches("in American", "in american"))
+  precondition(!matches("Table", "table") && !matches("AMERICAN", "american") && !matches("Americans", "american"))
+#endif
 @MainActor func run(_ kind: String, _ mutations: [(String, String)]) {
   var success = 0
   var optional = 0
@@ -142,7 +160,7 @@ let vocabulary = Array(
   for (s, expected) in mutations {
     let b = TapCorrection.ranked(for: s, before: s, after: nil, isKnownWord: known)
     if b?.confident == true, let r = b?.words.first {
-      if r == expected { success += 1 } else { wrong.append((s, expected, r)) }
+      if matches(r, expected) { success += 1 } else { wrong.append((s, expected, r)) }
     } else if b?.words.contains(expected) == true {
       optional += 1
     } else {

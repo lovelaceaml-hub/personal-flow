@@ -126,11 +126,16 @@ enum TapCorrection {
         // When every letter is right, only another way to space them competes: "the sea" and "these a".
         let right = bare(best.text) == source
         let next = found.first { plain($0.text) != plain(best.text) && (!right || bare($0.text) == source) }
+        // "Toher" is "to her" without its space at least as often as a slip for "other", so the bar asks.
+        let twoWords = !right && found.contains { reading in
+            reading.words.count == 2 && bare(reading.text) == source
+                && reading.words.allSatisfy { $0.count == 1 || (TypingLexicon.frequency($0) ?? 0) >= 6 }
+        }
         return Weighed(readings: readings.map(\.text), lead: best.score - decoder.literal(source, taps, after: previous, known: kind == .accepted),
                        gap: next.map { best.score - $0.score } ?? .infinity, kind: kind,
                        onlyApostrophe: apostrophe, chosenCapital: chosen, starts: starts,
                        mayReplace: (!chosen || (apostrophe && (starts || best.text.hasPrefix("I'")))) && !stretched(source, best.text)
-                           && !mayBeName && !handle && !isPersonal(likeliest.text))
+                           && !mayBeName && !handle && !twoWords && !isPersonal(likeliest.text))
     }
 
     /// Offers "Keyboards work" for "KeyboardsWork".

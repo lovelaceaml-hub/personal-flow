@@ -92,6 +92,8 @@ struct TypingDecoderTests {
         }
         // Two ways to space the same letters, or two words that are as likely: the bar asks.
         for typed in ["thesea", "gathrr", "interet", "becomea"] { #expect(rank(typed)?.confident == false, "\(typed)") }
+        // The letters as typed make two common words, so another word is only offered.
+        for typed in ["thata", "toher"] { #expect(rank(typed)?.confident == false, "\(typed)") }
         // Offered first, whether or not Space puts it in.
         for (typed, meant) in [("sendthefile", "send the file"), ("theupdatedfile", "the updated file"), ("keyboardswork", "keyboards work"),
                                ("leaveearly", "leave early"), ("ontheway", "on the way"), ("worktoday", "work today")] {
