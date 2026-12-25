@@ -2,9 +2,10 @@ import Foundation
 
 /// Puts the spoken words back where cleanup changed something it may not change, and keeps the rest of the cleanup.
 extension TextPipeline {
-    /// The cleaned text with what is in doubt as it was spoken, or nil when nothing could be put back. A number goes back alone
-    /// when both sides are ways to write the same one. Otherwise the whole spoken sentence goes back, with everything that was
-    /// left out around it, because "ten, no, let's say twelve" may not become "ten". The caller checks the result again.
+    /// The cleaned text with what is in doubt as it was spoken, or nil when nothing could be put back. A number goes back with
+    /// the words that cleanup left out behind it when both sides are ways to write the same one and nothing else was changed there.
+    /// Otherwise the whole spoken sentence goes back, with everything that was left out around it, because "ten, no, let's say twelve"
+    /// may not become "ten". The caller checks the result again.
     static func keepingSpokenParts(source: String, written: String, vocab: [VocabEntry] = []) -> String? {
         let said = words(source), cleaned = words(written)
         guard !said.isEmpty, !cleaned.isEmpty else { return nil }
@@ -37,6 +38,22 @@ extension TextPipeline {
                 word.key.split { !($0.isLetter || $0.isNumber || $0 == "'") }.contains { part in changed.contains { part == $0 || part.hasPrefix($0 + "'") } }
             }
         }
+        /// The number with what cleanup left out behind it, so that "30 euros" for "$30" keeps its unit. Not what is said again right behind it,
+        /// as in "five hundred for the, for the hall", or stands elsewhere now. Nil when that goes on in a sentence of its own, as in "Fifty. I mean euros."
+        func phrase(_ number: ArraySlice<Word>, _ wrote: ArraySlice<Word>, in gap: (said: Range<Int>, cleaned: Range<Int>)) -> String? {
+            var part = said[number.startIndex..<gap.said.upperBound]
+            // "Fifty and" at the end of a sentence or line, or before a comma.
+            if sentences.contains(where: { $0.upperBound == wrote.endIndex }) || written[cleaned[wrote.endIndex - 1].range].contains(/[.,;:!?]$/) {
+                while part.endIndex > number.endIndex, let last = part.last, joining.contains(last.key) || last.key == "like" { part.removeLast() }
+            }
+            guard !part.indices.dropFirst().contains(where: isStop) else { return nil }
+            let left = words(withoutFillers(text(part[number.endIndex...], of: source))).map(\.key).drop { joining.contains($0) && $0 != "or" }
+            let behind = words(withoutFillers(text(said[part.endIndex...], of: source))).map(\.key)
+            let elsewhere = (cleaned[..<gap.cleaned.lowerBound] + cleaned[gap.cleaned.upperBound...]).map(\.key)
+            let isAgain = !isStop(part.endIndex) && behind.starts(with: left)
+            let isElsewhere = left.contains { key in elsewhere.count { $0 == key } >= said.count { $0.key == key } }
+            return withoutFillers(text(isAgain || isElsewhere ? number : part, of: source))
+        }
         for gap in gaps {
             let before = text(said[gap.said], of: source), after = text(cleaned[gap.cleaned], of: written)
             // "3." in front of a list item is no number that was said.
@@ -45,10 +62,10 @@ extension TextPipeline {
                 || swapsPeople(said[gap.said], cleaned[gap.cleaned]) || losesPerson(said, gap) || isIn(gap, meaning.filter { !SpokenNumbers.isPart($0) })
             guard isDoubt || now.contains(where: invented.contains) || here.contains(where: lost.contains) || isIn(gap, meaning) || isMoved && here != now else { continue }
             let number = numberPart(of: said[gap.said]), wrote = numberPart(of: cleaned[gap.cleaned])
-            // The number alone goes back only when nothing else changed beside it. "30 euros" for "30 dollars" would become "30 dollars euros".
-            if !isDoubt, !isMoved, !number.isEmpty, !wrote.isEmpty, wrote.count == gap.cleaned.count,
-               let digits = digits(wrote.map(\.key)), digits == Self.digits(number.map(\.key)) {
-                numbers.append((wrote.startIndex..<wrote.endIndex, text(number, of: source)))
+            // Only when cleanup wrote nothing else there but a list marker. "30 euros" for "30 dollars" would become "30 dollars euros".
+            if !isDoubt, !isMoved, wrote.count == gap.cleaned.count(where: inSentences.contains),
+               let digits = digits(wrote.map(\.key)), digits == Self.digits(number.map(\.key)), let phrase = phrase(number, wrote, in: gap) {
+                numbers.append((wrote.startIndex..<wrote.endIndex, phrase))
             } else {
                 // A sentence that was moved away would come back beside its wrong version.
                 let mine = carried(said[gap.said], withPeople: gap.cleaned.isEmpty)
@@ -151,10 +168,14 @@ extension TextPipeline {
             .filter(["i", "you", "he", "she", "we", "they", "me", "him", "her", "us", "them"].contains))
     }
 
+    private static func withoutFillers(_ text: String) -> String {
+        text.replacingOccurrences(of: #"(?i)\b(?:um+|uh+|erm)\b,?\s*"#, with: "", options: .regularExpression)
+    }
+
     /// Spoken words between cleaned sentences: without "um" and doubled words, with a capital and an end. Nil when they say
     /// nothing by themselves.
     private static func asSentence(_ spoken: String, insteadOf written: String, isNumbered: Bool) -> String? {
-        var spoken = saidOnce(spoken.replacingOccurrences(of: #"(?i)\b(?:um+|uh+|erm)\b,?\s*"#, with: "", options: .regularExpression)
+        var spoken = saidOnce(withoutFillers(spoken)
             .replacingOccurrences(of: #"(?i),\s*(?:you know|like),"#, with: "", options: .regularExpression))
         if isNumbered {
             spoken = spoken.replacingOccurrences(of: #"(?i)^(?:and\s+)?(?:then\s+)?(?:first|second|third|fourth|fifth|sixth)(?:ly)?[,:]\s+"#, with: "", options: .regularExpression)

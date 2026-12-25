@@ -94,8 +94,27 @@ import Testing
         ("won't you need the chairs", "Will you need the chairs?", "Won't you need the chairs?"),
         ("can't come today", "Can you come today?", "Can't come today."),
         ("it's not raining is it", "It's raining, is it?", "It's not raining is it?"),
-        // The unit goes back with its number.
+        // The unit goes back with its number, and so does what was left out behind it.
         ("Dinner is 30 dollars, the bus is 5 dollars.", "Dinner is 30 euros, the bus is 5 euros.", "Dinner is 30 dollars, the bus is 5 dollars."),
+        ("The ticket is 30 euros for each of us.", "The ticket is 30 dollars for each of us.", "The ticket is 30 euros for each of us."),
+        ("It is 30 dollars, I mean euros.", "It is 30 euros.", "It is 30 dollars, I mean euros."),
+        ("It is 30 dollars or euros.", "It is 30 euros.", "It is 30 dollars or euros."),
+        ("It's thirty dollars. I mean euros. Call Lena.", "It's 30 euros. Call Lena.", "It's thirty dollars. I mean euros. Call Lena."),
+        ("it's five below outside", "It's -5 outside.", "It's five below outside."),
+        ("the budget is fifty for flowers uh sixty for food and like seventy for the hall", "Budget:\n- $50 for flowers\n- $60 for food\n- $70 for the hall",
+         "Budget:\n- Fifty for flowers\n- Sixty for food\n- Seventy for the hall"),
+        // With another word changed beside it, the whole sentence goes back.
+        ("the hall costs 30 dollars a month", "The hall costs 30 euros a year.", "The hall costs 30 dollars a month."),
+        ("take it before five", "Take it after 5 pm.", "Take it before five."),
+        ("send 50 euros to Lena", "Get $50 from Lena.", "Send 50 euros to Lena."),
+        // A sentence behind it is not lost, and nothing is torn that begins like the next one.
+        ("The hall costs fifty. I mean euros.", "The hall is $50.", "The hall costs fifty. I mean euros."),
+        ("the hall costs thirty for Lena. Lena will bring the chairs", "The hall costs $30. Lena will bring the chairs.", "The hall costs thirty for Lena. Lena will bring the chairs."),
+        ("the ticket costs 30 euros. Euros are fine.", "The ticket is $30. Euros are fine.", "The ticket costs 30 euros. Euros are fine."),
+        // Moved, so it may not stand there twice.
+        ("it costs thirty if you want we can go", "It costs $30. We can go if you want.", "It costs thirty. We can go if you want."),
+        ("drinks 40 euros and music fifty", "Drinks: $40\nMusic: $50", "Drinks: 40 euros\nMusic: fifty"),
+        ("I owe Ann one fifty a month, and the hall costs forty five", "- Ann: $150\n- Hall: $45", "- Ann: one fifty a month\n- Hall: forty five"),
         ("is that like 15 dollars", "Is it $50?", "Is that like 15 dollars?"),
         // Its words stand in a longer sentence too, and it says something else.
         ("The hall is free. Bring 15 chairs. The hall is free if Lena pays.", "Bring 50 chairs. The hall is free if Lena pays.",
