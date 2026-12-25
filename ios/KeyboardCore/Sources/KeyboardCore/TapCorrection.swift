@@ -33,12 +33,14 @@ enum TapCorrection {
         "im": "I'm", "thats": "that's", "whats": "what's", "theres": "there's", "cant": "can't",
         "hes": "he's", "shes": "she's", "theyll": "they'll", "weve": "we've", "itll": "it'll",
         "youve": "you've", "theyve": "they've", "shouldve": "should've", "couldve": "could've",
-        "wouldve": "would've"
+        "wouldve": "would've", "wont": "won't", "hadnt": "hadn't", "mustnt": "mustn't", "itd": "it'd",
+        "youd": "you'd", "youll": "you'll", "hed": "he'd", "theyd": "they'd", "whos": "who's",
+        "heres": "here's", "wheres": "where's", "hows": "how's", "thatll": "that'll"
     ]
 
     /// Real words that are also a contraction without its apostrophe. Offer only.
     private static let possibleContractions: [String: String] = [
-        "wont": "won't", "lets": "let's", "ill": "I'll", "id": "I'd",
+        "lets": "let's", "ill": "I'll", "id": "I'd",
         "well": "we'll", "were": "we're", "shed": "she'd"
     ]
 

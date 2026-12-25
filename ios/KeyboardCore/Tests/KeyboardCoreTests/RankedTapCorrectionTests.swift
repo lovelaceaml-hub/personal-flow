@@ -199,7 +199,12 @@ struct KeptWordTests {
         #expect(rank("Im", before: "Hi ")?.words.first == "I'm")
         #expect(rank("IM", before: "Send an ")?.confident != true)
         #expect(rank("Thats", before: "Meet ")?.confident != true)
-        for (typed, expected) in [("wont", "won't"), ("lets", "let's"), ("ill", "I'll"), ("id", "I'd"),
+        for (typed, expected) in [("wont", "won't"), ("youd", "you'd"), ("Whos", "Who's"), ("heres", "here's")] {
+            let result = rank(typed)
+            #expect(result?.words.first == expected)
+            #expect(result?.confident == true, "\(typed)")
+        }
+        for (typed, expected) in [("lets", "let's"), ("ill", "I'll"), ("id", "I'd"),
                                   ("well", "we'll"), ("were", "we're"), ("shed", "she'd")] {
             let result = rank(typed, before: "so ")
             #expect(result?.words == [expected])
