@@ -39,10 +39,10 @@ jobs:
           mkdir -p out
           U=$(xcrun simctl create PF-Engine com.apple.CoreSimulator.SimDeviceType.iPhone-17)
           xcrun simctl boot "$U"; xcrun simctl bootstatus "$U"
-          git fetch -q --depth 3 origin claude/typing-decoder:refs/remotes/origin/claude/typing-decoder
+          git fetch -q --depth 1 origin 880fe17aa5df87d8e57d7b2dcc41a94c5bf23c5c claude/typing-decoder:refs/remotes/origin/claude/typing-decoder
           run() { python3 scripts/typing-simulation.py run --simulator "$U" --set tune "$@"; }
           D=origin/claude/typing-decoder
-          echo "== the list decides too, normal"; run --revision "$D~2" --speed normal --misses 400 | tee out/tune-before.txt | head -36
+          echo "== the list decides too, normal"; run --revision 880fe17aa5df87d8e57d7b2dcc41a94c5bf23c5c --speed normal --misses 400 | tee out/tune-before.txt | head -36
           # Without the learned shift of the key borders, since the engine weighs the exact touch point itself.
           sed -i.kept 's/taps.letter(at: point, in: grid) ?? grid.letter(at: point)/grid.letter(at: point)/' scripts/typing-simulation.swift
           ! cmp -s scripts/typing-simulation.swift scripts/typing-simulation.swift.kept
