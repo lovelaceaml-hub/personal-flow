@@ -16,7 +16,7 @@ struct StyleGuardTests {
                 #expect(refusal == nil, "\(style.name) \(refusal?.rawValue ?? ""): \(example.after)")
             }
         }
-        for style in ToneProfile.builtInDefaults where ["auto", "casual"].contains(style.id) {
+        for style in ToneProfile.builtInDefaults where ["auto", "casual", "technical"].contains(style.id) {
             let before = style.exampleBefore ?? "", after = style.exampleAfter ?? ""
             #expect(TextPipeline.protectedWritingLiteralsIntact(source: before, candidate: after), "\(style.name)")
             #expect(!TextPipeline.evaluatePolish(source: before, candidate: after, structured: false).triggered, "\(style.name)")

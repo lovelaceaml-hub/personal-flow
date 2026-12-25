@@ -114,16 +114,54 @@ extension TextPipeline {
         let said = plainQuotes(source), written = plainQuotes(candidate)
         let saidLower = said.lowercased()
         for regex in literalPatterns {
+            let shown = Set(matches(regex, written).map { $0.lowercased() })
             guard matches(regex, said).allSatisfy({ literal in
-                // A quotation may start with a capital: he said "Are you coming?"
-                written.contains(literal) || literal.first == "\"" && written.contains("\"" + literal.dropFirst().prefix(1).uppercased() + literal.dropFirst(2))
+                if written.contains(literal) || isAbbreviation(literal) { return true }
+                let capital = literal.prefix(1).uppercased() + literal.dropFirst()
+                // A quotation may start with a capital: he said "Are you coming?" And so may "example.com" at the start of a sentence.
+                return literal.first == "\"" && written.contains("\"" + literal.dropFirst().prefix(1).uppercased() + literal.dropFirst(2))
+                    || literal.wholeMatch(of: /[a-z\d-]+(?:\.[a-z\d-]+)+/) != nil && written.contains(capital)
+                    // Two sentences without a space between them, and a link that loses its bracket.
+                    || written.contains(literal.replacingOccurrences(of: #"(?<=[a-z])\.(?=[A-Z][a-z])"#, with: ". ", options: .regularExpression))
+                    || literal.hasPrefix("http") && written.contains(literal.trimmingCharacters(in: CharacterSet(charactersIn: ")]>.,;:!?")))
+                    || isLiteralTakenBack(literal, in: said, by: written, others: shown)
             }) else { return false }
             // Quoting or capitalizing something that was said is fine. Adding something is not.
             guard matches(regex, written).allSatisfy({
-                saidLower.contains($0.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "`\".,;:!?")))
+                saidLower.contains($0.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "`\".,;:!?"))) || isAbbreviation($0) || isSpelledOut($0, in: said)
             }) else { return false }
         }
         return true
+    }
+
+    /// "U.S." and "e.g." may gain or lose their points.
+    private static func isAbbreviation(_ literal: String) -> Bool { literal.wholeMatch(of: /\p{L}(?:\.\p{L})+\.?/) != nil }
+
+    /// Whether the speaker took this address, file or flag back and gave another one of its kind instead.
+    static func isLiteralTakenBack(_ literal: String, in said: String, by written: String, others: Set<String>) -> Bool {
+        let ns = said as NSString, place = ns.range(of: literal, options: .caseInsensitive)
+        guard place.location != NSNotFound else { return false }
+        return SpokenCorrection.takenBack(in: said, by: written).contains { reach in
+            NSLocationInRange(place.location, reach.range) && reach.cue.location - NSMaxRange(place) <= 12
+                && others.contains { $0 != literal.lowercased() && ns.substring(from: NSMaxRange(reach.cue)).lowercased().contains($0) }
+        }
+    }
+
+    /// Whether every letter of an added literal was said: "build cache" for buildCache, "config dot json", "dash dash verbose",
+    /// "ann at example dot com", and the words of a quotation.
+    static func isSpelledOut(_ literal: String, in said: String) -> Bool {
+        if literal.first == "\"" {
+            func words(_ text: String) -> String { " " + text.lowercased().split { !($0.isLetter || $0.isNumber || $0 == "'") }.joined(separator: " ") + " " }
+            return words(literal).count > 2 && words(withoutRepeats(said)).contains(words(literal))
+        }
+        var signed = said
+        for (word, sign) in [("(?:double dash|dash dash|minus minus)", "--"), ("dash", "-"), ("dot", "."), ("underscore", "_"), ("slash", "/")] {
+            signed = signed.replacingOccurrences(of: "(?i)\\b" + word + "\\b", with: sign, options: .regularExpression)
+        }
+        if literal.contains("@") { signed = signed.replacingOccurrences(of: #"(?i)\bat\b"#, with: "@", options: .regularExpression) }
+        let letters = literal.trimmingCharacters(in: CharacterSet(charactersIn: "`.,;:!?")).map { NSRegularExpression.escapedPattern(for: String($0)) }
+        guard letters.count > 1 else { return false }
+        return signed.range(of: #"(?i)(?<![\p{L}\p{N}])"# + letters.joined(separator: #"\s*"#) + #"(?![\p{L}\p{N}])"#, options: .regularExpression) != nil
     }
 
     /// For styles that keep the speaker's wording: the literals, and every word that says "no" or "maybe".

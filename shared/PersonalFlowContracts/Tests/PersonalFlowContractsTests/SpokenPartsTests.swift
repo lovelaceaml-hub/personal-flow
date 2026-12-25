@@ -115,6 +115,40 @@ import Testing
         #expect(TextPipeline.changedMeaning(source: said, written: written).isEmpty, "\(TextPipeline.changedMeaning(source: said, written: written))")
     }
 
+    @Test("A dictionary name may be spelled right, however it was heard", arguments: [
+        ("ChatGPT", "ask chat gpt about the van", "Ask ChatGPT about the van."), ("GitHub", "push it to git hub now", "Push it to GitHub now."),
+        ("Eli", "ask ely about the keys", "Ask Eli about the keys."), ("Cara", "ask kara about the keys", "Ask Cara about the keys."),
+        ("CO-OP", "meet at the co op", "Meet at the CO-OP."),
+    ])
+    func dictionaryNames(_ name: String, _ said: String, _ written: String) {
+        #expect(TextPipeline.insertedVocabularyTerms([VocabEntry(wrong: "", correct: name)], raw: said, output: written).isEmpty)
+        #expect(TextPipeline.insertedVocabularyTerms([VocabEntry(wrong: "", correct: name)], raw: "feed the cat", output: "Feed the cat, \(name).") == [name])
+    }
+
+    @Test func aNameHeardAsTwoWordsIsOffered() {
+        #expect(TextPipeline.relevantVocabularyHint([VocabEntry(wrong: "", correct: "ChatGPT"), VocabEntry(wrong: "", correct: "Wexcombridge")], in: "ask chat gpt about it") == "ChatGPT")
+    }
+
+    @Test("Code, files, links and quotes that were said in words", arguments: [
+        ("uh run git status and check the build Cache function", "Run git status and check the buildCache function."),
+        ("Open the file config dot json.", "Open the file config.json."), ("run it with dash dash verbose", "Run it with --verbose."),
+        ("my I phone is broken", "My iPhone is broken."), ("write to ann at example dot com", "Write to ann@example.com."),
+        ("He said yes I'm coming and left.", "He said, \"Yes, I'm coming,\" and left."), ("example.com is down", "Example.com is down."),
+        ("the U.S. team", "The US team."), ("This works.Then it stops.", "This works. Then it stops."),
+        ("Write to ann@example.com, no wait, joe@example.com.", "Write to joe@example.com."), ("run it with --dry-run, no wait, with --force", "Run it with --force."),
+        ("There maybe a problem with the oven.", "There may be a problem with the oven."), ("No what I mean?", "Know what I mean?"),
+        ("We have to kids", "We have two kids."), ("the party is on May 5, sorry, May 6", "The party is on May 6."),
+    ])
+    func saidInWords(_ said: String, _ written: String) { #expect(!refusal(said, written) && TextPipeline.literalsIntact(source: said, candidate: written)) }
+
+    @Test("Code, files and links that nobody said", arguments: [
+        ("open the config file", "Open config.json."), ("run it", "Run it with --force."), ("write to ann", "Write to ann@example.com."),
+        ("write to ann@example.com and joe@example.com", "Write to joe@example.com."), ("check buildCache", "Check buildcache."),
+        ("Write to ann@example.com, no wait, call her.", "Write to joe@example.com."), ("there may be a problem", "There is a problem."),
+        ("we went to the kids", "We went to the two kids."),
+    ])
+    func neverSaid(_ said: String, _ written: String) { #expect(refusal(said, written) || !TextPipeline.literalsIntact(source: said, candidate: written)) }
+
     @Test func aDictionaryNameMayReplaceWhatWasHeard() {
         let names = [VocabEntry(wrong: "on sang hong", correct: "Ansanhong")]
         #expect(TextPipeline.changedMeaning(source: "we spoke with on sang hong today", written: "We spoke with Ansanhong today.", vocab: names).isEmpty)

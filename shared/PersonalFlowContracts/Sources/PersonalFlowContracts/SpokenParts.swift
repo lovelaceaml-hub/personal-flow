@@ -239,7 +239,10 @@ extension TextPipeline {
         // "No wait" and "no, sorry" correct something. They deny nothing.
         let text = plainQuotes(text.lowercased())
             .replacingOccurrences(of: SpokenCorrection.pattern + #"|\bno,?\s+(?:sorry|actually|make|i mean)\b"#, with: " ", options: .regularExpression)
-        return Dictionary(matches(meaningWords, text).map { ($0 == "cannot" || $0.hasSuffix("n't") ? "not" : $0, 1) }, uniquingKeysWith: +)
+            // The month.
+            .replacingOccurrences(of: #"\bmay\b(?=,?\s+\d)|(?<=\b(?:in|of|by|until|till|since|last|next|this|early|late)\s)may\b"#, with: " ", options: .regularExpression)
+        let group: Set = ["maybe", "perhaps", "possibly", "may", "might"]
+        return Dictionary(matches(meaningWords, text).map { ($0 == "cannot" || $0.hasSuffix("n't") ? "not" : group.contains($0) ? "maybe" : $0, 1) }, uniquingKeysWith: +)
     }
 
     /// "The the" and "I think, I think" once. Numbers stay, and so do words that people double on purpose.
@@ -275,8 +278,12 @@ extension TextPipeline {
         let after = doubtCounts(written), once = doubtCounts(withoutRepeats(written))
         let taken = SpokenCorrection.takenBack(in: source, by: written).reduce(into: IndexSet()) { $0.insert(integersIn: $1.range.location..<NSMaxRange($1.range)) }
         let takenBack = doubtCounts(taken.rangeView.map { ns.substring(with: NSRange($0)) }.joined(separator: "\n"))
+        // "No what I mean?" is "Know what I mean?"
+        func knows(_ text: String) -> Int { text.lowercased().split { !($0.isLetter || $0 == "'") }.count { $0 == "know" } }
+        let known = knows(written) - knows(source)
         return Set(before.keys).union(after.keys).filter {
-            once[$0, default: 0] > before[$0, default: 0] || firm[$0, default: 0] - after[$0, default: 0] > takenBack[$0, default: 0]
+            if $0 == "no", known != 0, once[$0, default: 0] - before[$0, default: 0] == -known { return false }
+            return once[$0, default: 0] > before[$0, default: 0] || firm[$0, default: 0] - after[$0, default: 0] > takenBack[$0, default: 0]
         }.sorted()
     }
 }

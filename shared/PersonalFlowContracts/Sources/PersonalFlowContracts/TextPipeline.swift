@@ -453,7 +453,7 @@ public enum TextPipeline {
             guard entry.deletedAt == nil else { return false }
             let c = entry.correct.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let w = entry.wrong.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            return (!c.isEmpty && countTerm(c, in: hay) > 0) || (!w.isEmpty && countTerm(w, in: hay) > 0)
+            return (!c.isEmpty && countTerm(c, in: hay) > 0) || (!w.isEmpty && countTerm(w, in: hay) > 0) || isHeardApart(entry, in: hay)
         }
         return vocabularyHint(relevant)
     }
@@ -477,6 +477,28 @@ public enum TextPipeline {
         return vocabularyHint(ordered, limit: limit)
     }
 
+    /// "Chat gpt" and "git hub" are the names "ChatGPT" and "GitHub", heard as two words.
+    private static func isHeardApart(_ entry: VocabEntry, in raw: String) -> Bool {
+        let target = entry.correct.lowercased().filter { $0.isLetter || $0.isNumber }
+        guard target.count >= 4 else { return false }
+        let words = raw.lowercased().split { !($0.isLetter || $0.isNumber || $0 == "'") }.map { $0.filter { $0 != "'" } }
+        return (2...3).contains { size in
+            words.count >= size && (0...(words.count - size)).contains { words[$0..<($0 + size)].joined() == target }
+        }
+    }
+
+    /// "Ely" gave way to "Eli", and "Kara" to "Cara": one or two letters differ, and the word that was heard is gone.
+    private static func isRespelled(_ entry: VocabEntry, raw: String, output: String) -> Bool {
+        let target = entry.correct.lowercased()
+        guard target.count >= 3, target.allSatisfy(\.isLetter) else { return false }
+        func words(_ text: String) -> [String] { text.lowercased().split { !($0.isLetter || $0.isNumber || $0 == "'") }.map(String.init) }
+        let said = words(raw), written = words(output)
+        return Set(said).contains { word in
+            word != target && abs(word.count - target.count) <= 1 && SpokenCorrection.saysSomething(word) && levenshtein(word, target) <= max(1, target.count / 4)
+                && written.count { $0 == word } < said.count { $0 == word }
+        }
+    }
+
     /// True when `raw` holds a span that sounds like `term`: the user's taught wrong form, or
     /// one to three adjacent words whose letters are within a small edit distance of the term.
     /// Lets the polisher fix a misheard name ("on sang hong" to the dictionary spelling) while a
@@ -489,6 +511,7 @@ public enum TextPipeline {
         func letters(_ s: String) -> String { String(s.lowercased().filter { $0.isLetter || $0.isNumber }) }
         let target = letters(entry.correct)
         guard target.count >= 4 else { return false }
+        if isHeardApart(entry, in: raw) { return true }
         let words = rawLower.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "'" }).map(String.init)
         let maxDist = max(1, target.count / 4)
         for n in 1...3 where words.count >= n {
@@ -514,7 +537,7 @@ public enum TextPipeline {
             // Two-letter terms ("AI", "OM") count too: a model-invented acronym is still invented.
             guard term.count >= 2 else { continue }
             if countTerm(term, in: outLower) > countTerm(term, in: rawLower),
-               !rawHasSoundAlike(of: entry, in: raw) {
+               !rawHasSoundAlike(of: entry, in: raw), !isRespelled(entry, raw: raw, output: output) {
                 hits.append(entry.correct)
             }
         }
@@ -734,10 +757,12 @@ public enum TextPipeline {
         // Emails and URLs must match exactly as written, so they are set aside before numbers are tidied.
         let (rawAddresses, rawText) = separatingAddresses(rawDeterministic)
         let (outputAddresses, outputText) = separatingAddresses(candidate)
-        if !rawAddresses.isSubset(of: outputAddresses) {
+        // "Write to ann@example.com, no wait, joe@example.com"
+        if !rawAddresses.subtracting(outputAddresses).allSatisfy({ isLiteralTakenBack($0, in: rawDeterministic, by: candidate, others: outputAddresses) }) {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token")
         }
-        if !outputAddresses.isSubset(of: rawAddresses) {
+        // "Ann at example dot com" is an address that was said.
+        if !outputAddresses.subtracting(rawAddresses).allSatisfy({ isSpelledOut($0, in: rawDeterministic) }) {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "invented_protected_token")
         }
         // "Half past four" is 4:30 when the other text says so.
@@ -762,7 +787,7 @@ public enum TextPipeline {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token")
         }
         // No amount or number may be added that the speaker did not say. A correction cue never excuses an invented value: "no wait" does not make "$450" said.
-        for token in outputValues where !said.contains(token) && !hasUnitOfCorrected(token, among: rawNumbers, takenBack: takenBack, in: raw) {
+        for token in outputValues where !said.contains(token) && !hasUnitOfCorrected(token, among: rawNumbers, takenBack: takenBack, in: raw) && !isMisheardNumber(token, source: raw, written: output) {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "invented_protected_token")
         }
         // "5 to Al and 9 to Bo" must not become "9 to Al and 5 to Bo", whatever was corrected: what is left keeps its order.
@@ -795,6 +820,13 @@ public enum TextPipeline {
         }
 
         return SemanticGuardResult(safeText: candidate, triggered: false, reason: nil)
+    }
+
+    /// "We have to kids" is "We have two kids".
+    private static func isMisheardNumber(_ token: String, source: String, written: String) -> Bool {
+        guard let heard = ["1": ["won"], "2": ["to", "too"], "4": ["for"], "8": ["ate"]][token] else { return false }
+        func count(_ text: String) -> Int { text.lowercased().split { !$0.isLetter }.count { heard.contains(String($0)) } }
+        return count(written) < count(source)
     }
 
     /// "Ten dollars, no, make it twelve" is $12: a number said in place of another one keeps its unit.
