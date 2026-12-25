@@ -1,9 +1,9 @@
 import Foundation
 import PersonalFlowContracts
 
-/// Why a dictation produced no text, and whether its audio can be sent again.
+/// Why a dictation produced no text, or that it was cancelled, and whether its audio can be sent again.
 struct DictationFailure: Equatable, Sendable {
-    enum Cause { case microphone, connection, service }
+    enum Cause { case microphone, connection, service, cancelled }
 
     let cause: Cause
     let message: String
@@ -31,11 +31,21 @@ struct DictationFailure: Equatable, Sendable {
         return failure
     }()
 
+    /// What Cancel leaves to say. Nil when the recording was too short to keep.
+    static func cancelled(_ outcome: DictationCoordinator.CancelledRecording, id: String) -> DictationFailure? {
+        switch outcome {
+        case .dropped: nil
+        case .kept: DictationFailure(.cancelled, "Cancelled. Kept in Records.", retryID: id)
+        case .unsaved: DictationFailure(.cancelled, "Cancelled. Saved, but not in Records yet.")
+        }
+    }
+
     var symbol: String {
         switch cause {
         case .microphone: "mic.slash.fill"
         case .connection: "wifi.slash"
         case .service: "exclamationmark.triangle.fill"
+        case .cancelled: "xmark.circle.fill"
         }
     }
 }

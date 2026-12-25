@@ -255,7 +255,7 @@ flags = ("routeSettings", "routeSetup", "routeHome", "keyboardAppScheme", "appLa
          "mixedRepairs", "backspaceReversal", "noReapply", "smartPunctuation",
          "numberedReturn", "returnAfterCorrection", "emptyMarkerExit", "checklistReturn", "phraseCompletion", "phraseUndo", "vocabularyLearning",
          "contextualCorrection", "contextualUndo", "contextualAmbiguity", "contextualPasteSafe",
-         "repeatedUndo", "acceptedAgain", "tapLearning", "tapFieldChangeSafe", "hostEchoes", "hiddenRecordingSaved",
+         "repeatedUndo", "acceptedAgain", "tapLearning", "tapFieldChangeSafe", "hostEchoes", "hiddenRecordingSaved", "cancelKeepsRecording",
          "practicePreviews", "boundaryOffered", "boundaryAuto", "boundaryBackspace",
          "wordFormCorrection", "wordFormUndo", "wordFormSafety",
          "combinedCorrection", "combinedBackspace", "initialCorrection",
@@ -270,7 +270,7 @@ flags = ("routeSettings", "routeSetup", "routeHome", "keyboardAppScheme", "appLa
          "continuousOffByDefault", "continuousStarts", "continuousSurvivesAppChange", "continuousTypedOnce",
          "continuousWaitsAfterMove", "continuousCallIsSaved", "continuousCancel",
          "inPlaceStarts", "inPlaceOutlivesKeyboard", "inPlaceNextKeyboard", "inPlaceNumbers", "inPlaceFinishes",
-         "inPlaceCancel", "inPlaceControl", "inPlaceNoSound")
+         "inPlaceCancel", "inPlaceCancelKeeps", "inPlaceControl", "inPlaceNoSound")
 passed = (
     all(report.get(flag) is True for flag in flags)
     and all(report.get(key) is True for key in ("emojiOpens", "emojiSearchLocal", "emojiInsert", "emojiDelete", "emojiReturn"))

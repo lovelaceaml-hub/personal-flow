@@ -21,6 +21,14 @@ struct DictationFailureTests {
         }
     }
 
+    @Test("Cancel says when the recording was kept, and offers it only then")
+    func cancelled() {
+        #expect(DictationFailure.cancelled(.dropped, id: "a") == nil)
+        #expect(DictationFailure.cancelled(.kept, id: "a")?.retryID == "a")
+        let unsaved = DictationFailure.cancelled(.unsaved, id: "a")
+        #expect(unsaved != nil && unsaved?.retryID == nil)
+    }
+
     @Test("The remaining order is unchanged")
     func order() {
         var now = TopBar.Conditions()

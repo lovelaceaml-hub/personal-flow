@@ -536,6 +536,7 @@ public final class KeyboardDictation {
             guard let self else { return }
             self.continuousID = nil
             self.keyboardRecords = true
+            self.recordedSeconds = taken.seconds
             await self.deliver(reqID: id, complete: taken.isComplete) {
                 try await coordinator.processRecording(
                     requestID: id, audioURL: coordinator.continuousRecording(id), source: .iPhoneKeyboard,
@@ -742,6 +743,7 @@ public final class KeyboardDictation {
                 if let summary { try? FileManager.default.removeItem(at: summary.url) }
                 return
             }
+            if let summary { self.recordedSeconds = summary.seconds } // Cancel needs its real length from here on.
             guard let coordinator = self.coordinator, let summary else {
                 streamer?.cancel()
                 self.endProcessing(reqID: reqID, phase: .failed(DictationFailure(.microphone, "Recording unavailable")))
@@ -845,6 +847,44 @@ public final class KeyboardDictation {
         registeredID = nil
     }
 
+    /// Cancel, tapped by the person. A longer recording stays in Records with Retry, and nothing sends it unasked.
+    func cancelKeepingRecording() {
+        if let continuousID {
+            cancelDictation()
+            return offerCancelled(continuousID)
+        }
+        // It may fail just as Cancel is tapped. Then that one is meant.
+        let failedID: String? = if case .failed(let failure) = phase { failure.retryID } else { nil }
+        guard let reqID = activeRequestID ?? failedID, let coordinator, let database else { return cancelDictation() }
+        let wasRetry = isRetry || activeRequestID == nil
+        // Closes the file if it is still open. A start that never got to record deletes it here.
+        let summary = wasRetry ? nil : recorder.finishNow()
+        // A Retry or a failure was kept before, so its length does not matter.
+        let seconds = wasRetry ? DictationCoordinator.keepOnCancel
+            : summary?.seconds ?? (phase == .processing ? recordedSeconds : 0)
+        let outcome = coordinator.cancelRecording(
+            requestID: reqID, audioURL: summary?.url ?? database.recordingsDirectory.appendingPathComponent("\(reqID).wav"),
+            seconds: seconds, source: .iPhoneKeyboard, styleID: pickedStyleID
+        )
+        isRetry = false // It is marked as cancelled above, not as interrupted.
+        cancelDictation()
+        if let message = DictationFailure.cancelled(outcome, id: reqID) { phase = .failed(message) }
+    }
+
+    /// The app or an earlier keyboard records this one, and saves it a moment after Cancel.
+    private func offerCancelled(_ id: String) {
+        Task { @MainActor [weak self] in
+            for _ in 0..<30 {
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                guard let self, self.phase == .warmIdle else { return }
+                guard let item = self.database?.historyItem(id: id), item.state == .cancelled, item.canRetry else { continue }
+                if let message = DictationFailure.cancelled(.kept, id: id) { self.phase = .failed(message) }
+                return
+            }
+        }
+    }
+
+    /// Ends whatever is running and deletes a recording that is still open.
     func cancelDictation() {
         unregister()
         if let continuousID, let continuous, !continuous.cancel(continuousID), let taken = continuous.claim(continuousID) {

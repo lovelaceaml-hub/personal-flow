@@ -362,21 +362,9 @@ extension DictationCoordinator {
         database.recordingsDirectory.appendingPathComponent("\(id).wav")
     }
 
-    /// Cancelled by the person, so nothing may send it by itself. Longer ones wait in Records, as on the Mac.
+    /// Cancelled by the person, by the rule for every dictation on the iPhone.
     public func dropContinuousDictation(_ id: String, seconds: Double, styleID: String?) {
-        if var item = database.historyItem(id: id) {
-            guard item.state == .failedRetryable else { return }
-            let reason = FlowDatabase.StopReason.cancelled(onMac: false)
-            item.state = reason.state
-            item.errorCode = reason.code
-            item.errorMessage = reason.message
-            try? database.savePipelineHistory(item)
-            return
-        }
-        let audio = continuousRecording(id)
-        let kept = seconds < Self.keepOnCancel ? false
-            : try? cancelKeepingRecording(requestID: id, audioURL: audio, source: .iPhoneKeyboard, styleID: styleID)
-        if kept == false { try? FileManager.default.removeItem(at: audio) }
+        _ = cancelRecording(requestID: id, audioURL: continuousRecording(id), seconds: seconds, source: .iPhoneKeyboard, styleID: styleID)
     }
 
     /// Saves a recording whose recorder was closed or stopped by iOS. `appStarted` is for the app itself: it records

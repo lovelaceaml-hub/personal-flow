@@ -140,7 +140,14 @@ For a long message, select all of it first, because some apps show the keyboard 
 
 ### Keyboard features
 
-**Dictate.** Tap the waveform and speak when the panel shows **Listening**. **Done** transcribes, **Cancel** discards. The keyboard finishes by itself after just under four minutes.
+**Dictate.** Tap the waveform and speak when the panel shows **Listening**. **Done** transcribes. The keyboard finishes by itself after just under four minutes.
+
+- **Cancel** inserts nothing. A recording of 3 seconds or more stays in Records for 14 days, and nothing sends it unless you tap **Retry**, there or in the bar above the keys. A shorter one is deleted.
+- If the cursor moved or the microphone was briefly muted, read the text under **Review dictation** and tap **Insert**.
+- Silence inserts nothing. If you hide the keyboard or a call comes in, your speech is kept, the app transcribes it when you open it, and nothing is inserted. If a dictation fails, the top bar says why and offers **Retry** when the audio was saved.
+- For 6 seconds after insertion, **Undo** takes the text back and **Use Raw** swaps in the words as you said them.
+- While you record, tap the style's name to use another one once.
+- The text around your cursor helps to spell names. Say the layout as you go: “new paragraph”, “bullet point”, “number one”. [Everything you can say](WRITING-AND-MEETINGS.md#smart-formatting-and-lists).
 
 **Continuous dictation** lets you change apps while you talk. Switch it on in **Settings**. It is off at first.
 
@@ -151,12 +158,6 @@ For a long message, select all of it first, because some apps show the keyboard 
 To talk with the phone locked, or to have **Stop** always in sight, start with **Dictate** instead. Add it to Control Center, the Lock Screen or the Action Button. It listens without opening Personal Flow, and the Dynamic Island shows it with **Stop**. Finish in any keyboard, or press **Dictate** again to stop and save. It also stops a recording that a keyboard started. It needs Live Activities.
 
 The keyboard's recording ends by itself after just under 4 minutes, and one started with **Dictate** after 5. Both say so half a minute before, on the keyboard or in the Dynamic Island. After you have changed apps, the words appear when you finish, not while you speak. If iPhone, a call or a limit ends the recording, nothing is typed: it is in Records, and the keyboard offers **Retry**. If the keyboard gets no sound, it says so after a few seconds and offers **Open App**, and Personal Flow listens instead.
-
-- If the cursor moved or the microphone was briefly muted, read the text under **Review dictation** and tap **Insert**.
-- Silence inserts nothing. If you hide the keyboard or a call comes in, your speech is kept, the app transcribes it when you open it, and nothing is inserted. If a dictation fails, the top bar says why and offers **Retry** when the audio was saved.
-- For 6 seconds after insertion, **Undo** takes the text back and **Use Raw** swaps in the words as you said them.
-- While you record, tap the style's name to use another one once.
-- The text around your cursor helps to spell names. Say the layout as you go: “new paragraph”, “bullet point”, “number one”. [Everything you can say](WRITING-AND-MEETINGS.md#smart-formatting-and-lists).
 
 **Full Access** (iPhone Settings → Personal Flow) is needed for dictation, rewriting in a style, snippets and **Open App**. Typing, swiping, suggestions and emoji work without it.
 

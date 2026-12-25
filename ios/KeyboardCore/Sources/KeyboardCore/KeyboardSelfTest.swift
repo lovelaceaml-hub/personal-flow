@@ -127,6 +127,22 @@ public enum KeyboardSelfTest {
             input.cancelDictation()
             checks["inPlaceCancel"] = await waitFor { HiddenCapture.live == nil } && back && app.current == nil && input.phase == .warmIdle
         }
+        // From 3 seconds on it stays in Records, and the keyboard offers it once it is saved there.
+        await showAgain()
+        input.startDictation()
+        checks["inPlaceCancelKeeps"] = false
+        if await waitFor({ input.isMicrophoneReady || !input.phase.isBusy }), input.isMicrophoneReady, let own = app.current?.id {
+            try? await Task.sleep(for: .milliseconds(3_000))
+            input.keyboardDidHide()
+            input.refreshFromHost()
+            try? await Task.sleep(for: .milliseconds(500))
+            let shown = input.continuousID == own
+            input.cancelKeepingRecording()
+            checks["inPlaceCancelKeeps"] = await waitFor {
+                if case .failed(let failure) = input.phase { failure.retryID == own } else { false }
+            } && shown && app.current == nil && database.historyItem(id: own)?.needsRetry == false
+            input.clearFailure()
+        }
         // The Dictate control ends the keyboard's own recording, which is saved and offered.
         await showAgain()
         input.startDictation()
@@ -769,6 +785,15 @@ public enum KeyboardSelfTest {
         input.keyboardDidHide()
         checks["hiddenRecordingSaved"] = db.listRetryableHistory().count == 1
             && input.phase == .warmIdle && target.field.text == beforeHide
+        // Cancel keeps 3 seconds or more for Retry, types nothing and does not send it.
+        input.startDictation()
+        _ = await waitFor { input.isMicrophoneReady || !input.phase.isBusy }
+        try? await Task.sleep(for: .milliseconds(3_400))
+        input.cancelKeepingRecording()
+        let offered: String? = if case .failed(let failure) = input.phase { failure.retryID } else { nil }
+        let kept = db.listHistory().filter { $0.state == .cancelled && $0.canRetry && !$0.needsRetry }
+        checks["cancelKeepsRecording"] = kept.count == 1 && kept.first?.id == offered && target.field.text == beforeHide
+        input.clearFailure()
         checks["twoResults"] = db.listHistory().filter { $0.state == .delivered && $0.selectionOriginal == nil }.count == 2
         for (name, passed) in await continuousChecks(input, target: target, database: db, coordinator: coordinator,
                                                      waitFor: waitFor) { checks[name] = passed }

@@ -81,7 +81,7 @@ public struct KeyboardRootView: View {
                                         afterStop: dictation.showsWordsAfterRecording),
                     cancel: {
                         if preferences.keyboardHaptics { impactLight.impactOccurred() }
-                        dictation.cancelDictation()
+                        dictation.cancelKeepingRecording()
                     },
                     confirm: {
                         if preferences.keyboardHaptics { impactLight.impactOccurred() }
@@ -584,7 +584,7 @@ public struct KeyboardRootView: View {
                     .font(.caption.weight(.medium))
                     .lineLimit(1)
                 Spacer()
-                Button("Cancel") { dictation.cancelDictation() }
+                Button("Cancel") { dictation.cancelKeepingRecording() }
                     .font(.caption.weight(.semibold))
             }
             .padding(.horizontal, 12)

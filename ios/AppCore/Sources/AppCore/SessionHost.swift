@@ -671,7 +671,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         retryingOffline = true
         defer { retryingOffline = false }
         let failed = coordinator.automaticRetryItems()
-        for item in failed {
+        // One may have been cancelled in the keyboard while the ones before it were sent.
+        for item in failed where database.historyItem(id: item.id)?.state == .failedRetryable {
             let result = await finishInBackground(item.id) { [coordinator] in try await coordinator.retryFailedItem(id: item.id) }
             // Only that a style was not used. News that is told once waits for a dictation the person is looking at.
             if case .success(let done) = result, let notice = done.styleNotice { messages.showNotice(notice, recordingID: item.id) }
