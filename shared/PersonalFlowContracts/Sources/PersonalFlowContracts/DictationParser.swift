@@ -223,7 +223,7 @@ struct DictationParser {
 
     private static let newline = regex(#"[ \t]*\n[ \t\n]*"#)
     // Common uses of the words as ordinary prose are skipped: "a new line of credit", "new line cooks".
-    private static let notMentioned = #"(?:^|(?<!\b(?:"# + determiners + #"|this|word|words|phrase|type|say|says|insert|press|called))[ \t]+|(?<=\n))"#
+    private static let notMentioned = #"(?:^|(?<!\b(?:"# + determiners + #"|this|his|her|its|brand|word|words|phrase|type|say|says|insert|press|called))[ \t]+|(?<=\n))"#
     private static let lineBreak = regex(notMentioned + #"(?:new line|line break)\b(?!\s+(?:of|items?|cooks?)\b)[,.]?[ \t]*"#)
     private static let paragraphBreak = regex(notMentioned + #"(?:new paragraph|paragraph break)\b(?!\s+of\b)[,.]?[ \t]*"#)
     private static let nextItem = regex(#"(?:^|(?<!\b(?:"# + determiners + #"|this|that))[ \t]+)(?:and )?next (?:item|one|point)\b(?!\s+(?:is|was|of|on|in|will|to)\b)[ \t]*[:,.-]?[ \t]*"#)

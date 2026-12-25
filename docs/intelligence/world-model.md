@@ -9,7 +9,7 @@ flowchart LR
   Mac["Mac hotkey"] --> Audio
   Key["iPhone keyboard"] --> Audio
   Note["Quick Note"] --> Audio
-  Audio["Audio saved on the device"] --> Live["Live transcription<br/>Deepgram, else OpenAI"]
+  Audio["Audio saved on the device"] --> Live["Live transcription<br/>Deepgram only"]
   Audio --> File["Saved audio<br/>Groq, OpenAI, Deepgram"]
   Live --> Clean["Snippets, words, cleanup style<br/>Light: Groq, Claude, OpenAI<br/>Rewriting styles: Claude only"]
   File --> Clean
