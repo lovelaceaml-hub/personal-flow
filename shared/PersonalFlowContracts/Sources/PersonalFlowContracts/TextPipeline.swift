@@ -762,7 +762,7 @@ public enum TextPipeline {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token")
         }
         // No amount or number may be added that the speaker did not say. A correction cue never excuses an invented value: "no wait" does not make "$450" said.
-        for token in outputValues where !said.contains(token) && !hasUnitOfCorrected(token, among: rawNumbers, in: raw) {
+        for token in outputValues where !said.contains(token) && !hasUnitOfCorrected(token, among: rawNumbers, takenBack: takenBack, in: raw) {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "invented_protected_token")
         }
         // "5 to Al and 9 to Bo" must not become "9 to Al and 5 to Bo", whatever was corrected: what is left keeps its order.
@@ -798,10 +798,14 @@ public enum TextPipeline {
     }
 
     /// "Ten dollars, no, make it twelve" is $12: a number said in place of another one keeps its unit.
-    private static func hasUnitOfCorrected(_ token: String, among numbers: [(location: Int, value: String)], in text: String) -> Bool {
+    private static func hasUnitOfCorrected(_ token: String, among numbers: [(location: Int, value: String)], takenBack: Set<Int>, in text: String) -> Bool {
         let bare = token.filter { $0.isNumber || ".:-".contains($0) }, unit = token.filter { !($0.isNumber || ".:-".contains($0)) }
         guard !unit.isEmpty else { return false }
         let ns = text as NSString, numbers = numbers.sorted { $0.location < $1.location }
+        // "Ten dollars, or should it be twelve, let's say twelve"
+        for (index, number) in numbers.enumerated() where takenBack.contains(number.location) && number.value.filter({ !($0.isNumber || ".:-".contains($0)) }) == unit {
+            if numbers[(index + 1)...].first(where: { !takenBack.contains($0.location) })?.value == bare { return true }
+        }
         return zip(numbers, numbers.dropFirst()).contains { first, second in
             second.value == bare && first.value.filter { !($0.isNumber || ".:-".contains($0)) } == unit
                 && ns.substring(with: NSRange(location: first.location, length: second.location - first.location))

@@ -92,10 +92,10 @@ extension TextPipeline {
         #"https?://[^\s]+"#,
         #"(?<!\w)(?:--[A-Za-z][\w-]*|[A-Za-z_]+_[A-Za-z_\d]+|[a-z]+[A-Z][A-Za-z\d]*|[\w-]+\.[A-Za-z][A-Za-z0-9]{0,5}\b|(?:[A-Za-z]:)?/[\w./-]+)"#,
     ].compactMap { try? NSRegularExpression(pattern: $0) }
-    private static let meaningWords = try! NSRegularExpression(
+    static let meaningWords = try! NSRegularExpression(
         pattern: #"(?i)\b(?:not|never|no|cannot|\w+n't|without|maybe|perhaps|possibly|probably|might|may|uncertain|unsure)\b"#)
 
-    private static func plainQuotes(_ text: String) -> String {
+    static func plainQuotes(_ text: String) -> String {
         text.replacingOccurrences(of: "[‘’]", with: "'", options: .regularExpression)
             .replacingOccurrences(of: "[“”]", with: "\"", options: .regularExpression)
             .replacingOccurrences(of: #"(?i)\b([ap])\.m\b\.?"#, with: "$1m", options: .regularExpression)
@@ -103,7 +103,7 @@ extension TextPipeline {
             .replacingOccurrences(of: #"[.,]"(?=[\s.,;:!?)]|$)"#, with: "\"", options: .regularExpression)
     }
 
-    private static func matches(_ regex: NSRegularExpression, _ text: String) -> [String] {
+    static func matches(_ regex: NSRegularExpression, _ text: String) -> [String] {
         let ns = text as NSString
         return regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range) }
     }
@@ -129,26 +129,7 @@ extension TextPipeline {
     /// For styles that keep the speaker's wording: the literals, and every word that says "no" or "maybe".
     /// A repeated word and a correction the speaker made ("No. Wait.") are cleanup, not a change of meaning.
     static func protectedWritingLiteralsIntact(source: String, candidate: String) -> Bool {
-        guard literalsIntact(source: source, candidate: candidate) else { return false }
-        func meaning(_ text: String) -> [String: Int] {
-            // "do not" and "don't" say the same thing.
-            Dictionary(matches(meaningWords, text.lowercased()).map { ($0 == "cannot" || $0.hasSuffix("n't") ? "not" : $0, 1) }, uniquingKeysWith: +)
-        }
-        func withoutRepeats(_ text: String) -> String {
-            // "I don't, I don't think", "no. No. No." and "I'm not, um, I'm not sure".
-            text.replacingOccurrences(of: #"(?i)\b(\w+(?:'\w+)?(?:\s+\w+(?:'\w+)?){0,4})(?:[\s,.…–—-]+(?:(?:um+|uh+|er|like|you know|i mean)[\s,.…–—-]+)*\1\b)+"#,
-                                      with: "$1", options: .regularExpression)
-        }
-        let source = plainQuotes(source)
-        let before = meaning(withoutRepeats(source)), after = meaning(withoutRepeats(plainQuotes(candidate)))
-        // A correction may take back a word like these, and brings its own "no". It never adds one, and leaves the rest alone.
-        let ns = source as NSString
-        let taken = SpokenCorrection.takenBack(in: source, by: plainQuotes(candidate)).reduce(into: IndexSet()) { $0.insert(integersIn: $1.range.location..<NSMaxRange($1.range)) }
-        let takenBack = taken.rangeView.map { meaning(ns.substring(with: NSRange($0))) }
-            .reduce(into: [:]) { $0.merge($1, uniquingKeysWith: +) }
-        return Set(before.keys).union(after.keys).allSatisfy { word in
-            (0...takenBack[word, default: 0]).contains(before[word, default: 0] - after[word, default: 0])
-        }
+        literalsIntact(source: source, candidate: candidate) && changedDoubts(source: source, written: candidate).isEmpty
     }
 }
 

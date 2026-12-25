@@ -90,7 +90,14 @@ enum SpokenNumbers {
             guard between.count <= 8, between.allSatisfy({ linking.contains($0) || tried.contains($0) }),
                   words(NSRange(location: first.location, length: reach.cue.location - first.location)).count <= 8 else { continue }
             let one = kind(first, before: reach.cue.location), other = kind(second, before: ns.length)
-            if one == nil || other == nil || one == other { taken.insert(first.location) }
+            guard one == nil || other == nil || one == other else { continue }
+            taken.insert(first.location)
+            // "Ten dollars each, or should it be twelve, let's say twelve"
+            if first.value.filter(\.isNumber) == second.value.filter(\.isNumber),
+               let tried = numbers.last(where: { $0.location < first.location && $0.location >= reach.range.location }),
+               case let choice = words(NSRange(location: tried.location, length: first.location - tried.location)), choice.count <= 14, choice.contains("or") {
+                taken.insert(tried.location)
+            }
         }
         return taken
     }

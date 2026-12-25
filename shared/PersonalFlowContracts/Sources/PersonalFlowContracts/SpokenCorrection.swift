@@ -40,7 +40,7 @@ enum SpokenCorrection {
     /// Those phrases after a pause, where they stand between a first try and a second one. "Sorry", "I meant" and "or rather" are
     /// also said without a pause: "tell Ruben sorry tell Ines".
     static let likely = #"(?:(?<=[\p{L}\p{N}%'’][,.;…–—-]{1,3}\s{1,2})|(?<=[\p{L}\p{N}%'’]\s[–—-]\s))(?:(?:oh|um|uh)[,.]?\s+)?(?:"#
-        + #"(?:no[,.…]*\s+)?(?:sorry|i meant?|actually|(?:or\s+)?rather|wait|hang on|hold on|correction)\b|no\b(?=[,.…–—-]*\s+[\p{L}\p{N}$]))"#
+        + #"(?:no[,.…]*\s+)?(?:sorry|i meant?|actually|(?:or\s+)?rather|wait|hang on|hold on|correction|let['’]s (?:say|make it))\b|no\b(?=[,.…–—-]*\s+[\p{L}\p{N}$]))"#
         + #"|(?<=\w\s)(?<!\b(?:i'm|i’m|am|we're|we’re|are|is|was|be|so|very|really|say|said|feel|and|but)\s)(?:sorry|i meant|or rather)\b(?=[,.…–—-]*\s+[\p{L}\p{N}$])"#
         + #"|(?<=[\p{N}%]\s)no\b(?=\s+[\p{N}$])"#
     private static let likelyPhrase = try! NSRegularExpression(pattern: likely, options: .caseInsensitive)
