@@ -49,9 +49,32 @@ enum StylePreview {
             .recording(isHandsFree: handsFree, appLabel: "Example Editor", toneName: style, micName: "Built-in Microphone",
                        elapsedSeconds: 7, maxSeconds: 1200)
         }
+        func panel(_ step: TransformPanelModel.Step, note: String = "", offered: [ToneProfile]? = nil, last: Bool = false) -> some View {
+            let model = TransformPanelModel()
+            model.styles = offered ?? db.rewriteStyles()
+            model.step = step
+            model.note = note
+            if last { model.highlighted = 1 + (model.styles.firstIndex { $0.id == "email" } ?? 0) }
+            return TransformPanelView(model: model).padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        let messy = "hello  team,the hall opens at 9 on Friday.please bring the blue notebook"
+        let written = "Good morning team. The hall opens at 9 on Friday. Please bring the blue notebook."
         let pillSize = NSSize(width: 640, height: 190)
         for dark in [false, true] {
             let look = dark ? "dark" : "light"
+            try await save(panel(.choices), "\(prefix)-wand-list-\(look)", NSSize(width: 320, height: 420), dark, output)
+            try await save(panel(.choices, last: true), "\(prefix)-wand-list-last-\(look)", NSSize(width: 320, height: 420), dark, output)
+            try await save(panel(.result(original: messy, text: written, note: "By your writing service. The selection changed, so it can only be copied.",
+                                         canReplace: false)), "\(prefix)-wand-result-copy-\(look)", NSSize(width: 440, height: 260), dark, output)
+            try await save(panel(.choices, note: "Already clean.", offered: []), "\(prefix)-wand-only-clean-\(look)", NSSize(width: 320, height: 110), dark, output)
+            try await save(panel(.writing(work.name)), "\(prefix)-wand-writing-\(look)", NSSize(width: 320, height: 100), dark, output)
+            try await save(panel(.result(original: messy, text: written, note: "By your writing service.")),
+                           "\(prefix)-wand-result-\(look)", NSSize(width: 440, height: 260), dark, output)
+            try await save(panel(.result(original: String(repeating: messy + " ", count: 12), text: String(repeating: written + " ", count: 12),
+                                         note: "By your writing service. May add words.")),
+                           "\(prefix)-wand-result-long-\(look)", NSSize(width: 440, height: 480), dark, output)
+            try await save(pill(.commandRecording(appLabel: "Example Editor", selectionPreview: "hello team, the hall opens", elapsedSeconds: 3,
+                                                  maxSeconds: 1200, trouble: nil)), "\(prefix)-pill-wand-\(look)", pillSize, dark, output)
             try await save(pill(recording("Automatic")), "\(prefix)-pill-\(look)", pillSize, dark, output)
             try await save(pill(recording("Automatic", handsFree: true), tuned: .init(app: "Microsoft Outlook", style: "Email")),
                            "\(prefix)-pill-tuned-\(look)", pillSize, dark, output)

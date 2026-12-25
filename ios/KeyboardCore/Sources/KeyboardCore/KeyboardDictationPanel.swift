@@ -9,20 +9,12 @@ struct KeyboardDictationPanel: View {
         case review(text: String, insertFailed: Bool, notice: String? = nil)
     }
 
-    /// The style of the dictation in progress.
-    struct Style {
-        let name: String
-        let id: String
-        let choices: [ToneProfile]
-        let pick: (String) -> Void
-        /// Nil when the style already is the default.
-        let makeDefault: (() -> Void)?
-    }
-
     let content: Content
     let cancel: () -> Void
     let confirm: () -> Void
-    var style: Style?
+    /// The styles for the dictation in progress.
+    var wand: WandMenu?
+    var microphone = ""
     var nextKeyboard: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.keyboardArrangement) private var arrangement
@@ -49,9 +41,8 @@ struct KeyboardDictationPanel: View {
             VStack(alignment: .leading, spacing: 10) {
                 cancelButton
                 switch content {
-                case .recording(let ready, _, let levels, _, _):
-                    recordingState(ready: ready, levels: levels).frame(maxWidth: .infinity)
-                    styleMenu.frame(maxWidth: .infinity)
+                case .recording(let ready, let seconds, let levels, _, _):
+                    recordingState(ready: ready, seconds: seconds, levels: levels)
                 case .review(_, let insertFailed, let notice):
                     reviewTitle(insertFailed: insertFailed, notice: notice).padding(.horizontal, 12)
                 }
@@ -86,21 +77,13 @@ struct KeyboardDictationPanel: View {
             .padding(.horizontal, 10)
 
             switch content {
-            case .recording(let ready, _, let levels, let caption, let afterStop):
+            case .recording(let ready, let seconds, let levels, let caption, let afterStop):
                 VStack(spacing: 8) {
-                    // Side by side, so the style takes no height from the words below.
-                    HStack(spacing: 8) {
-                        recordingState(ready: ready, levels: levels)
-                        if style != nil {
-                            Spacer(minLength: 0)
-                            styleMenu
-                        }
-                    }
+                    recordingState(ready: ready, seconds: seconds, levels: levels)
                     recordingWords(caption, afterStop: afterStop)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .padding(.horizontal, 16)
-                .padding(.top, 10)
                 .padding(.bottom, nextKeyboard == nil ? 8 : 0)
             case .review(let text, let insertFailed, let notice):
                 VStack(alignment: .leading, spacing: 8) {
@@ -124,33 +107,36 @@ struct KeyboardDictationPanel: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
     }
 
+    @ViewBuilder
     private var cancelButton: some View {
-        Button(action: cancel) {
-            Label(cancelTitle, systemImage: "xmark")
-                .font(.subheadline.weight(.medium))
-                .lineLimit(1).minimumScaleFactor(0.5)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 44)
+        if case .recording = content {
+            KeyboardRoundButton("Cancel", icon: "xmark", action: cancel)
+        } else {
+            Button(action: cancel) {
+                Label("Dismiss", systemImage: "xmark")
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1).minimumScaleFactor(0.5)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+            }
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
     }
 
     @ViewBuilder
     private var confirmControls: some View {
         switch content {
-        case .recording(let ready, let seconds, _, _, _):
-            recordingTime(seconds, ready: ready)
-            actionButton("Done", icon: "checkmark", enabled: ready)
+        case .recording(let ready, _, _, _, _):
+            wand?.equatable()
+            KeyboardRoundButton("Done", icon: "checkmark", isMain: true, action: confirm).disabled(!ready)
         case .review:
-            actionButton("Insert", icon: "arrow.down.to.line", enabled: true)
+            insertButton
         }
     }
 
-    private func recordingState(ready: Bool, levels: [Float]) -> some View {
-        VStack(spacing: 8) {
-            Text(ready ? "Listening" : "Starting microphone")
-                .font(.headline)
-                .lineLimit(1).minimumScaleFactor(0.6)
+    /// The sound, then what the microphone is doing and which one it is.
+    private func recordingState(ready: Bool, seconds: TimeInterval, levels: [Float]) -> some View {
+        VStack(spacing: 4) {
             if ready {
                 waveform(levels)
             } else {
@@ -160,45 +146,28 @@ struct KeyboardDictationPanel: View {
                     .frame(height: 30)
                     .accessibilityHidden(true)
             }
+            HStack(spacing: 6) {
+                Text(ready ? "Listening" : "Starting microphone").font(.subheadline.weight(.semibold))
+                if ready { recordingTime(seconds) }
+            }
+            // The line is there before the name is known, so nothing moves when it arrives.
+            Text(microphone.isEmpty ? " " : microphone)
+                .font(.footnote).foregroundStyle(.secondary)
+                .accessibilityHidden(microphone.isEmpty)
         }
+        .lineLimit(1).minimumScaleFactor(0.6)
+        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
     private func recordingWords(_ caption: String, afterStop: Bool) -> some View {
         if afterStop && caption.isEmpty {
-            Text("Words appear after you tap Done")
+            Text("Words appear when you finish")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         } else {
             recordingCaption(caption)
-        }
-    }
-
-    /// The current style by name. One tap opens the others.
-    @ViewBuilder
-    private var styleMenu: some View {
-        if let style {
-            Menu {
-                StyleMenuItems(styles: style.choices, selected: style.id, first: 6, pick: style.pick, makeDefault: style.makeDefault)
-            } label: {
-                HStack(spacing: 5) {
-                    // Smaller letters rather than a cut name: the name says how the words will be written.
-                    Text(style.name).lineLimit(1).minimumScaleFactor(0.5)
-                    Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
-                        .dynamicTypeSize(...DynamicTypeSize.large)
-                }
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(Color.primary)
-                .padding(.horizontal, 10)
-                .frame(minHeight: 44)
-                .background(.quaternary, in: RoundedRectangle(cornerRadius: 13))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Style")
-            .accessibilityValue(style.name)
-            .accessibilityHint("Changes how this dictation is written.")
         }
     }
 
@@ -233,36 +202,24 @@ struct KeyboardDictationPanel: View {
         .accessibilityLabel("Next keyboard")
     }
 
-    private var cancelTitle: String {
-        switch content {
-        case .recording: return "Cancel"
-        case .review: return "Dismiss"
-        }
-    }
-
-    private func actionButton(_ title: String, icon: String, enabled: Bool) -> some View {
+    private var insertButton: some View {
         Button(action: confirm) {
-            Label(title, systemImage: icon)
+            Label("Insert", systemImage: "arrow.down.to.line")
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1).minimumScaleFactor(0.7)
                 .padding(.horizontal, 13)
                 .frame(minHeight: 44)
-                .foregroundStyle(enabled ? Color.white : Color.secondary)
-                .background(enabled ? Color.accentColor : Color.secondary.opacity(0.12),
-                            in: RoundedRectangle(cornerRadius: 13))
+                .foregroundStyle(.white)
+                .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 13))
         }
         .buttonStyle(.plain)
-        .disabled(!enabled)
     }
 
-    private func recordingTime(_ seconds: TimeInterval, ready: Bool) -> some View {
+    private func recordingTime(_ seconds: TimeInterval) -> some View {
         let elapsed = Int(seconds)
         return Text(String(format: "%d:%02d", elapsed / 60, elapsed % 60))
-            .font(.footnote.monospacedDigit().weight(.semibold))
+            .font(.footnote.monospacedDigit())
             .foregroundStyle(.secondary)
-            .frame(minWidth: 36)
-            .opacity(ready ? 1 : 0)
-            .accessibilityHidden(!ready)
             .accessibilityLabel("Recording duration")
             .accessibilityValue("\(elapsed) seconds")
     }

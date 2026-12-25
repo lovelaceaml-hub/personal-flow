@@ -42,7 +42,7 @@ enum HubPreview {
         try files.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? files.removeItem(at: root) }
         let db = try FlowDatabase(rootDirectory: root)
-        let coordinator = DictationCoordinator(database: db, vault: KeychainVault(readOnly: CloudConfig()))
+        let coordinator = DictationCoordinator(database: db, vault: KeychainVault(readOnly: CloudConfig(openAIKey: "fixture")))
         let archive = MeetingArchive(directory: root, profileID: UUID())
         let model = HubModel(coordinator: coordinator, archive: archive, isPreview: true)
         let records = model.records
