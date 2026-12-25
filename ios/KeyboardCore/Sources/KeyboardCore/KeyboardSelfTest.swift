@@ -794,9 +794,9 @@ public enum KeyboardSelfTest {
         let original = await waitFor { target.field.text == "taht " }
         await freshField()
         input.testAction = .typeExample("taht ")
-        let kept = await waitFor { target.field.text == "taht " }
+        let stays = await waitFor { target.field.text == "taht " }
         // One Undo holds until the keyboard closes. Two are remembered.
-        checks["repeatedUndo"] = fixed && original && kept && !CorrectionPreferences.loadLocal().suppresses(
+        checks["repeatedUndo"] = fixed && original && stays && !CorrectionPreferences.loadLocal().suppresses(
             typed: "taht", replacement: "that")
         await freshField()
         input.testAction = .typeExample("taht")
