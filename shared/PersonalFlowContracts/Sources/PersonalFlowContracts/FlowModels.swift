@@ -170,8 +170,8 @@ public struct HistoryItem: Codable, Sendable, Identifiable, Equatable {
     /// Its raw text is what somebody said. An edit of selected text keeps its instruction there, on either device.
     var isSpoken: Bool { source != .macCommand && selectionOriginal == nil }
 
-    /// Saved audio can be transcribed again after any failure, or after a cancel that kept it. A dictation
-    /// cancelled in the keyboard has no error code and is never offered.
+    /// Saved audio can be transcribed again after any failure, or after a cancel that kept it. A keyboard dictation
+    /// under 3 seconds, cancelled while it was being transcribed, has no error code and is never offered.
     public var canRetry: Bool {
         guard deletedAt == nil, audioRelPath != nil else { return false }
         return state == .failedRetryable || (state == .cancelled && errorCode != nil)

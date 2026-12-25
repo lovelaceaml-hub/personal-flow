@@ -32,9 +32,9 @@ Anthony decided on December 23, 2026 that this keyboard follows Apple's.
 | Open and upright | The ordinary keyboard at full width, 287 points tall with rows as far apart as Apple's |
 | Open on its side | **Full** or **Split**, 248 points tall, above the strip iOS adds. Full until Split is chosen, then the choice is remembered. |
 
-- **More** (•••) at the upper left offers Full, Split and Keyboard settings.
+- **Three lines** at the upper left open formatting, Full or Split, and the settings.
 - Split has G and V on both halves and a blank spacebar for each thumb. Number and symbol pages follow the same rule: a row with a middle key has it on both halves. Apple's own number page was not measured.
-- Clean and Format sit beside More. Suggestions, swipe choices, Undo and messages sit over the right half and never cross the hinge. Full uses the same places, so nothing moves when the choice changes.
+- The wand is at the upper right, and its menu stays on that half. Suggestions, swipe choices, Undo and messages sit over the right half and never cross the hinge. Full uses the same places, so nothing moves when the choice changes.
 - The waveform is a key between Space and Return. It dims while dictation is unavailable.
 - Swiping works across the gap. A path is compared with the keys where they are drawn, and either G or V can start, end or join a word.
 - Touches count up to 26 points past the outer keys and past the inner keys beside the hinge, scaled with the width. The rest of the 86 point side margins does nothing, so a hand holding the phone types nothing. A swipe or cursor drag that has already started may pass through. Other screens keep keys that reach their edges.

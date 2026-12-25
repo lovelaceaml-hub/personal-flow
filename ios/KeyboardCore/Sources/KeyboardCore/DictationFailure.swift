@@ -1,9 +1,9 @@
 import Foundation
 import PersonalFlowContracts
 
-/// Why a dictation produced no text, and whether its audio can be sent again.
+/// Why a dictation produced no text, or that it was cancelled, and whether its audio can be sent again.
 struct DictationFailure: Equatable, Sendable {
-    enum Cause { case microphone, connection, service }
+    enum Cause { case microphone, connection, service, cancelled }
 
     let cause: Cause
     let message: String
@@ -23,11 +23,21 @@ struct DictationFailure: Equatable, Sendable {
                   retryID: retryID)
     }
 
+    /// What Cancel leaves to say. Nil when the recording was too short to keep.
+    static func cancelled(_ outcome: DictationCoordinator.CancelledRecording, id: String) -> DictationFailure? {
+        switch outcome {
+        case .dropped: nil
+        case .kept: DictationFailure(.cancelled, "Cancelled. Kept in Records.", retryID: id)
+        case .unsaved: DictationFailure(.cancelled, "Cancelled. Saved, but not in Records yet.")
+        }
+    }
+
     var symbol: String {
         switch cause {
         case .microphone: "mic.slash.fill"
         case .connection: "wifi.slash"
         case .service: "exclamationmark.triangle.fill"
+        case .cancelled: "xmark.circle.fill"
         }
     }
 }
@@ -35,8 +45,8 @@ struct DictationFailure: Equatable, Sendable {
 /// What the bar above the keys shows. Several things can be true at once. A failed dictation
 /// comes first: until it is seen, he believes his words are on their way.
 enum TopBar: Equatable {
-    case failed, editing, editMessage, selection, editUndo, replacementUndo, correction
-    case swipeMissed, swipeChoices, finishedMessage, emoji, blockedTyping, blocked
+    case failed, editing, editMessage, editUndo, replacementUndo, correction
+    case swipeMissed, swipeChoices, emoji, blockedTyping, blocked
     case dictationUndo, processing, suggestions
 
     struct Conditions {
@@ -47,15 +57,14 @@ enum TopBar: Equatable {
         var blocked = false
         var editing = false
         var editMessage = false
-        var selection = false
         var editUndo = false
         var replacementUndo = false
         var correction = false
         var swipeMissed = false
         var swipeChoices = false
-        var finishedMessage = false
         var emoji = false
-        var typingMessage = false
+        /// There is text to edit, or there are words to choose.
+        var hasWork = false
         var dictationUndo = false
     }
 
@@ -64,15 +73,13 @@ enum TopBar: Equatable {
         if now.typing {
             if now.editing { return .editing }
             if now.editMessage { return .editMessage }
-            if now.selection { return .selection }
             if now.editUndo { return .editUndo }
             if now.replacementUndo { return .replacementUndo }
             if now.correction && !now.swipeChoices { return .correction }
             if now.swipeMissed { return .swipeMissed }
             if now.swipeChoices { return .swipeChoices }
-            if now.finishedMessage && !now.dictationUndo { return .finishedMessage }
             if now.emoji { return .emoji }
-            if now.blocked && now.typingMessage { return .blockedTyping }
+            if now.blocked && now.hasWork { return .blockedTyping }
         }
         if now.blocked { return .blocked }
         if now.dictationUndo { return .dictationUndo }

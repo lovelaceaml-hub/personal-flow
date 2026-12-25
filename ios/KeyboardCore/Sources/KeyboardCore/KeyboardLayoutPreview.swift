@@ -46,8 +46,6 @@ public enum KeyboardLayoutPreview {
             open("split-numbers", split: true, text: draft, actions: [.numbers]),
             open("split-symbols-globe", split: true, actions: [.symbols], globe: true),
             open("full-numbers", split: false, actions: [.numbers]),
-            open("split-more", split: true, text: draft, actions: [.openMore]),
-            open("full-more-dark", split: false, text: draft, actions: [.openMore], dark: true),
             open("split-recording", split: true, phase: .recording),
             open("split-review", split: true, phase: review),
             open("split-failed", split: true, text: draft, phase: .failed(DictationFailure(.service, "Could not reach the speech service"))),
@@ -55,7 +53,7 @@ public enum KeyboardLayoutPreview {
             open("split-emoji-search", split: true, actions: [.openEmoji, .searchEmoji]),
             open("split-settings", split: true, actions: [.showSettings]),
             open("split-settings-dark", split: true, actions: [.showSettings, .showPrivacy], dark: true),
-            open("split-format", split: true, text: "Bring water. Pack lunch. Call Sam.", actions: [.openFormat]),
+            open("full-settings", split: false, text: "Bring water. Pack lunch. Call Sam.", actions: [.showSettings]),
             open("split-edit", split: true, text: String(repeating: "Bring the blue notebook. ", count: 8) + "Meet  outside.",
                  actions: [.quickClean]),
             Shot(name: "upright-light", width: 669, split: true, text: draft),
@@ -101,7 +99,43 @@ public enum KeyboardLayoutPreview {
             result.append(Shot(name: "split-style-\(dark ? "dark" : "light")", width: 800, split: true, opensSideways: true,
                                phase: .recording, dark: dark, caption: spoken(60), style: "work"))
         }
+        // The bar at rest, the panel behind the three lines, listening, and Clean up and a style from the wand.
+        let messy = "hello  team,the hall opens at 9 on Friday.please bring the blue notebook"
+        for width in [320, 390, 466] as [CGFloat] {
+            for dark in [false, true] {
+                let look = "\(Int(width))-\(dark ? "dark" : "light")"
+                result += [
+                    Shot(name: "bar-\(look)-empty", width: width, dark: dark),
+                    Shot(name: "bar-\(look)-words", width: width, text: draft, dark: dark),
+                    Shot(name: "bar-\(look)-panel", width: width, text: messy, actions: [.showSettings], dark: dark),
+                    Shot(name: "bar-\(look)-listening", width: width, phase: .recording, dark: dark, caption: ""),
+                    Shot(name: "wand-\(look)-clean", width: width, text: messy, actions: [.quickClean], dark: dark),
+                    Shot(name: "wand-\(look)-result", width: width, text: messy, actions: [.chooseStyle("work")], dark: dark)
+                ]
+            }
+        }
+        result += [
+            Shot(name: "wand-390-writing", width: 390, text: "please  wait  for me at the hall", actions: [.chooseStyle("work")]),
+            Shot(name: "wand-390-large-result", width: 390, text: messy, actions: [.chooseStyle("work")],
+                 textSize: .accessibilityExtraExtraExtraLarge),
+            Shot(name: "bar-390-large-panel", width: 390, text: messy, actions: [.showSettings], textSize: .accessibilityExtraExtraExtraLarge),
+            Shot(name: "bar-upright-words", width: 669, split: true, text: draft)
+        ]
+        for split in [true, false] {
+            let name = split ? "split" : "full"
+            result += [
+                open("bar-open-\(name)-words", split: split, text: draft),
+                open("bar-open-\(name)-listening", split: split, phase: .recording),
+                open("wand-open-\(name)-result", split: split, text: messy, actions: [.chooseStyle("work")], dark: !split)
+            ]
+        }
         return result
+    }
+
+    /// What the writing service would answer.
+    nonisolated static func written(_ text: String) throws -> HTTPResponse {
+        HTTPResponse(statusCode: 200, data: try JSONSerialization.data(withJSONObject: [
+            "choices": [["message": ["content": text], "finish_reason": "stop"]]]))
     }
 
     public static func render(in window: UIWindow, to directory: URL) async -> [String] {
@@ -143,7 +177,7 @@ public enum KeyboardLayoutPreview {
             try? await Task.sleep(for: .milliseconds(400))
             for action in shot.actions {
                 input.testAction = action
-                try? await Task.sleep(for: .milliseconds(500))
+                try? await Task.sleep(for: .milliseconds(700))
             }
             if let phase = shot.phase {
                 input.preview(phase, seconds: 7, caption: shot.caption, style: shot.style)
@@ -168,7 +202,12 @@ public enum KeyboardLayoutPreview {
     }
 
     private struct NoNetwork: CloudHTTPTransport {
-        func send(_ request: URLRequest) async throws -> HTTPResponse { throw URLError(.notConnectedToInternet) }
+        func send(_ request: URLRequest) async throws -> HTTPResponse {
+            guard request.url?.path.hasSuffix("/chat/completions") == true else { throw URLError(.notConnectedToInternet) }
+            // This text never gets an answer, for the picture of the wait.
+            if String(decoding: request.httpBody ?? Data(), as: UTF8.self).contains("wait for me") { try await Task.sleep(for: .seconds(60)) }
+            return try KeyboardLayoutPreview.written("Good morning team. The hall opens at 9 on Friday. Please bring the blue notebook.")
+        }
     }
 
     @MainActor
