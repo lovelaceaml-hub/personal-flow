@@ -89,6 +89,7 @@ flowchart LR
 | D-29 | The app and the keyboard can both change the database after an update | Identified | reported |  | Make adding a column safe to do twice, before the next version that needs a new one |
 | D-30 | Live audio for OpenAI has no limit until the connection is ready | Identified | reported |  | It goes away with G-32 |
 | D-31 | The family service counts every compressed recording as ten minutes | Identified | reported |  | Count the real length from the answer, with a test |
+| D-32 | On the Mac a silent recording was sent to a transcriber, and the words it invented were pasted | In progress | confirmed |  | Merge pull request 87 when its check has passed. After the install, check on the Mac with live transcription off: a quiet room gives the very quiet notice, and a soft voice gives words. Then decide whether the remaining case needs a rule of its own |
 
 ## Risks and assumptions
 
