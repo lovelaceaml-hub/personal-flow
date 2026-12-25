@@ -132,7 +132,7 @@ public final class AskModel {
     /// How many earlier answers a follow-up question takes along.
     private static let remembered = 3
     /// How many matching passages are listed when there is no answer.
-    private static let listed = 10
+    private nonisolated static let listed = 10
 
     @ObservationIgnored private unowned let records: RecordsModel
     @ObservationIgnored private let store: AskStore
