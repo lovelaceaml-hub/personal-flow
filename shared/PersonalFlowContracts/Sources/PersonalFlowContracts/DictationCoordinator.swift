@@ -164,7 +164,7 @@ public final class DictationCoordinator: Sendable {
     /// cancelled recording in History instead of deleting it.
     public static let keepOnCancel: TimeInterval = 3
 
-    /// Esc on the Mac, or Cancel on an iPhone note. The recording stays in History with Retry, whether
+    /// Esc on the Mac, or Cancel on the iPhone. The recording stays in History with Retry, whether
     /// or not transcription had started, and is never sent unasked. Call it just before cancelling the
     /// task. Returns false, leaving the file alone, when there is too little audio to be speech.
     public func cancelKeepingRecording(
@@ -172,9 +172,41 @@ public final class DictationCoordinator: Sendable {
     ) throws -> Bool {
         let reason = FlowDatabase.StopReason.cancelled(onMac: source.isMac)
         stop(requestID, reason)
-        if database.historyItem(id: requestID) != nil { return true }
+        if database.historyItem(id: requestID) != nil {
+            // It had just failed, or was a Retry that had not begun. The app would send it again by itself.
+            try database.markStopped(id: requestID, reason, afterFailure: true)
+            return true
+        }
         return try save(requestID: requestID, audioURL: audioURL, source: source, state: .cancelled,
                         code: reason.code, message: reason.message, context: context, styleID: styleID) != nil
+    }
+
+    public enum CancelledRecording: Equatable, Sendable {
+        case dropped, kept
+        /// Kept as a file that could not be added to History.
+        case unsaved
+    }
+
+    /// Cancel on the iPhone, for the keyboard and for a Quick Note. It sits beside Done, so it follows the same
+    /// rule as Esc on the Mac while recording: from `keepOnCancel` on, the recording waits in History with Retry.
+    /// A shorter one is deleted, unless it is in History already.
+    public func cancelRecording(
+        requestID: String, audioURL: URL, seconds: Double, source: AudioSourceKind, styleID: String? = nil
+    ) -> CancelledRecording {
+        do {
+            if seconds >= Self.keepOnCancel,
+               try cancelKeepingRecording(requestID: requestID, audioURL: audioURL, source: source, styleID: styleID) {
+                return .kept
+            }
+        } catch {
+            return .unsaved
+        }
+        if database.historyItem(id: requestID) == nil {
+            try? FileManager.default.removeItem(at: audioURL)
+        } else {
+            try? database.markStopped(id: requestID, .cancelled(onMac: source.isMac), afterFailure: true)
+        }
+        return .dropped
     }
 
     /// Takes the recording, or waits for whoever has it so that it is uploaded and paid for once.
@@ -288,13 +320,17 @@ public final class DictationCoordinator: Sendable {
             item.errorMessage = reason.message
         } else {
             item.state = .cancelled
+            item.errorCode = nil
+            item.errorMessage = nil
         }
         item.updatedAt = Date()
         try? database.savePipelineHistory(item)
     }
 
     private func stopIfCancelled(_ item: inout HistoryItem) throws {
-        guard Task.isCancelled else { return }
+        let id = item.id
+        // The reason is there a moment before the task is cancelled.
+        guard Task.isCancelled || stopReasons.withLock({ $0[id] != nil }) else { return }
         markCancelled(&item)
         throw CancellationError()
     }
@@ -328,6 +364,10 @@ public final class DictationCoordinator: Sendable {
         askedAgain: Bool
     ) async throws -> DictationPipelineResult {
         defer { activeStreamer?.cancel() }
+        // What stopped an earlier attempt does not stop this one. While that attempt is still ending, it needs its reason.
+        if !active.withLock({ $0.contains(requestID) }) {
+            stopReasons.withLock { _ = $0.removeValue(forKey: requestID) }
+        }
         try Task.checkCancellation()
         // Read before this attempt replaces what the last one stored.
         let askedAgain = askedAgain || database.historyItem(id: requestID)?.errorCode == Self.quietRecordingCode
@@ -379,6 +419,8 @@ public final class DictationCoordinator: Sendable {
             item.errorMessage = cloudErr.message
             item.updatedAt = Date()
             try? database.savePipelineHistory(item)
+            // Cancelled as it failed. A failure would be sent again without asking.
+            try stopIfCancelled(&item)
             throw cloudErr
         }
 
@@ -423,6 +465,7 @@ public final class DictationCoordinator: Sendable {
             item.errorCode = "storage_failed"
             item.errorMessage = error.localizedDescription
             try? database.savePipelineHistory(item)
+            try stopIfCancelled(&item)
             throw error
         }
 
@@ -500,17 +543,18 @@ public final class DictationCoordinator: Sendable {
         // Shield spoken triggers before formatting or vocabulary substitutions can change them.
         let rawShielded = TextPipeline.shieldSnippets(spoken, snippets: database.listSnippets())
         /// The words with their local formatting. An email gets its greeting and sign-off on lines of their own.
-        func formatted(for style: ToneProfile?) -> (text: String, structured: Bool) {
+        /// What the service gets may still hold a "scratch that" which only the meaning can resolve. What is pasted without it may not.
+        func formatted(for style: ToneProfile?, isForService: Bool = true) -> (text: String, structured: Bool) {
             TextPipeline.formattedPass(rawShielded.text, vocab: vocab, smart: profile.smartFormatting, isEmail: style?.baseID == "email",
-                                       destination: destination)
+                                       destination: destination, isForService: isForService)
         }
         let formatting = formatted(for: tone)
         let source = formatting.text, tokens = rawShielded.tokens
-        result.text = TextPipeline.restoreSnippets(source, tokens: tokens)
+        result.text = TextPipeline.restoreSnippets(formatted(for: tone, isForService: false).text, tokens: tokens)
         // Without the AI prompt style, the cue works as it did before styles.
         let structurePrompt = profile.structurePrompts && promptStyle == nil && source.lowercased().hasPrefix("structure prompt:")
         if structurePrompt { limit = { _ in 30 } }
-        if !structurePrompt, let reason = TextPipeline.shouldSkipPolish(source, tone: tone, structured: formatting.structured) {
+        if !structurePrompt, let reason = TextPipeline.shouldSkipPolish(source, tone: tone, structured: formatting.structured, vocab: vocab, isAsked: !isPasteWaiting) {
             result.skippedReason = reason
             return result
         }
@@ -572,10 +616,10 @@ public final class DictationCoordinator: Sendable {
             if mayCleanUp, let light = database.resolveTone(forBundleID: context?.bundleID, overrideToneID: ToneProfile.automaticID), !light.rewrites {
                 // Laid out for the style that writes now.
                 let plain = formatted(for: light)
-                result.text = TextPipeline.restoreSnippets(plain.text, tokens: tokens)
+                result.text = TextPipeline.restoreSnippets(formatted(for: light, isForService: false).text, tokens: tokens)
                 // Nothing of a half rewrite is used.
                 result.model = nil
-                guard TextPipeline.shouldSkipPolish(plain.text, tone: light, structured: plain.structured) == nil else { return result }
+                guard TextPipeline.shouldSkipPolish(plain.text, tone: light, structured: plain.structured, vocab: vocab, isAsked: !isPasteWaiting) == nil else { return result }
                 var others = config
                 others.anthropicKey = ""
                 // Claude once more only when its answer was too long, or when there is nobody else.

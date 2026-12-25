@@ -547,7 +547,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         retryingOffline = true
         defer { retryingOffline = false }
         let failed = coordinator.automaticRetryItems()
-        for item in failed {
+        // One may have been cancelled in the keyboard while the ones before it were sent.
+        for item in failed where database.historyItem(id: item.id)?.state == .failedRetryable {
             let isNewNote = noteTargets.note(for: item.id) == nil
             let result = await finishInBackground(item.id) { [coordinator] in
                 try await coordinator.retryFailedItem(id: item.id, savesNote: isNewNote)

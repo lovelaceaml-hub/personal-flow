@@ -135,13 +135,16 @@ extension TextPipeline {
             Dictionary(matches(meaningWords, text.lowercased()).map { ($0 == "cannot" || $0.hasSuffix("n't") ? "not" : $0, 1) }, uniquingKeysWith: +)
         }
         func withoutRepeats(_ text: String) -> String {
-            text.replacingOccurrences(of: #"(?i)\b(\w+(?:'\w+)?)(?:[\s,]+\1\b)+"#, with: "$1", options: .regularExpression)
+            // "I don't, I don't think", "no. No. No." and "I'm not, um, I'm not sure".
+            text.replacingOccurrences(of: #"(?i)\b(\w+(?:'\w+)?(?:\s+\w+(?:'\w+)?){0,4})(?:[\s,.…–—-]+(?:(?:um+|uh+|er|like|you know|i mean)[\s,.…–—-]+)*\1\b)+"#,
+                                      with: "$1", options: .regularExpression)
         }
         let source = plainQuotes(source)
         let before = meaning(withoutRepeats(source)), after = meaning(withoutRepeats(plainQuotes(candidate)))
         // A correction may take back a word like these, and brings its own "no". It never adds one, and leaves the rest alone.
         let ns = source as NSString
-        let takenBack = SpokenCorrection.reach(in: source).rangeView.map { meaning(ns.substring(with: NSRange($0))) }
+        let taken = SpokenCorrection.takenBack(in: source, by: plainQuotes(candidate)).reduce(into: IndexSet()) { $0.insert(integersIn: $1.range.location..<NSMaxRange($1.range)) }
+        let takenBack = taken.rangeView.map { meaning(ns.substring(with: NSRange($0))) }
             .reduce(into: [:]) { $0.merge($1, uniquingKeysWith: +) }
         return Set(before.keys).union(after.keys).allSatisfy { word in
             (0...takenBack[word, default: 0]).contains(before[word, default: 0] - after[word, default: 0])
