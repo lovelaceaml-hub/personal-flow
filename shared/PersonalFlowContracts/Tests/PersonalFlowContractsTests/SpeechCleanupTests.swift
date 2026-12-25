@@ -168,6 +168,39 @@ struct SpeechCleanupTests {
         #expect(!accepts("We meet at 04:30.", "We meet at 4:50."))
     }
 
+    @Test("Cleanup is only left out where it surely has nothing to do", arguments: [
+        "Send the lamp to Dana, sorry, to Omar.", "Let's meet at the library, actually the bakery.", "I went to the I went to the bakery",
+        "Tell Priya to park behind the library. No. Wait. Behind the bakery.", "We should paint it and then we should call Ann and then eat.",
+        "Can you meat me at the bakery today?", "Tuesday. No. Wednesday.", "Uh, sure thing.", "Meet at three. No. Four.", "I, I think so.",
+        "Like, maybe Tuesday.", "Bring the the cups.", "Four, or rather five.", "Well, you know.", "At three, wait, four.",
+    ])
+    func rarelySkipped(_ said: String) {
+        #expect(TextPipeline.shouldSkipPolish(said, tone: nil) == nil)
+        // The app does not decide.
+        for app in ["email", "work", "casual", "technical"] {
+            #expect(TextPipeline.shouldSkipPolish(said, tone: ToneProfile.original(id: "auto")?.tuned(for: app)) == nil, "\(app)")
+        }
+    }
+
+    @Test("A very short reply does not wait for a service", arguments: [
+        "Yes.", "No.", "Sounds good.", "Sounds good to me.", "I'm sorry.", "Sorry, I can't.", "See you at 4:30.", "No problem.", "Please wait here.", "on my way",
+    ])
+    func shortReplies(_ said: String) {
+        #expect(TextPipeline.shouldSkipPolish(said, tone: nil) != nil)
+        for app in ["email", "work", "casual", "technical"] {
+            #expect(TextPipeline.shouldSkipPolish(said, tone: ToneProfile.original(id: "auto")?.tuned(for: app)) != nil, "\(app)")
+        }
+        // Somebody who asks for the cleanup of a saved text gets it.
+        #expect(TextPipeline.shouldSkipPolish(said, tone: nil, isAsked: true) == nil)
+    }
+
+    @Test func aNameThatSoundsAlikeIsCleaned() {
+        let names = [VocabEntry(wrong: "", correct: "Kieran")]
+        #expect(TextPipeline.shouldSkipPolish("Ask Kieren.", tone: nil, vocab: names) == nil)
+        #expect(TextPipeline.shouldSkipPolish("Ask Kieren for the keys.", tone: nil, vocab: names) == nil)
+        #expect(TextPipeline.shouldSkipPolish("Ask Kieran for the keys.", tone: nil, vocab: names) == "already_clean")
+    }
+
     @Test("Ordinary words are not commands", arguments: [
         "The dog sat by me. Scratch that spot behind his ears.",
         "We can go tomorrow. Never mind that it is raining.",

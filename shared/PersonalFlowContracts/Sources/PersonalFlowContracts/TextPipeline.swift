@@ -526,55 +526,68 @@ public enum TextPipeline {
 
     // MARK: - Output Cleaning
 
-    private static let smartCleanIssueRegexes: [NSRegularExpression] = [
-        #"\b(um+|uh+|erm|hmm|you know|i mean|sort of|kind of)\b"#,
-        #"\b([a-zA-Z']+)\s+\1\b"#,
-        #"\b(sorry,?\s+i\s+mean|actually,?\s+wait)\b"#,
+    /// What the shortcut below may not pass over: fillers, words said again, and anything that may take something back.
+    private static let spokenOnly: [NSRegularExpression] = [
+        #"\b(?:um+|uh+|erm*|hmm+|you know|i mean|sort of|kind of|basically|okay so)\b|\blike,|^(?:so|well),"#,
+        #"\b([\p{L}'’]+(?:\s+[\p{L}'’]+){0,3})[\s,.…–—-]+\1\b"#,
+        #"[,.;!?…–—-]\s*(?:no|sorry|wait)\b|(?<!^)\b(?:actually|or rather|never\s?mind|i meant)\b"#,
         SpokenCorrection.pattern,
-    ].compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
+    ].map { try! NSRegularExpression(pattern: $0, options: .caseInsensitive) }
 
     /// Counting that was not formatted locally may still be a list the cleanup service can recognize.
     private static let countingRegex = try! NSRegularExpression(
         pattern: #"\b(one\b.*\btwo\b|first\b.*\bsecond\b)"#, options: [.caseInsensitive])
 
-    static func shouldSkipPolish(_ text: String, tone: ToneProfile?, structured: Bool = false) -> String? {
+    static let mostWordsAsSpoken = 5
+
+    /// Why no service is asked, or nil. Only a reply that surely needs nothing, such as "Sounds good to me.", is delivered
+    /// without waiting. The recognizer writes capitals and periods by itself, so they say nothing about a longer text.
+    /// The words decide, never the app, so that the Mac and the iPhone do the same.
+    /// `isAsked` is for somebody who chose the cleanup for a saved text.
+    static func shouldSkipPolish(
+        _ text: String, tone: ToneProfile?, structured: Bool = false, vocab: [VocabEntry] = [], isAsked: Bool = false
+    ) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return "too_short" }
-        let isLightTone = tone.map { ["auto", "casual", "technical"].contains($0.baseID) && $0.allowedFreedom == .light } ?? true
-        let words = trimmed.split(whereSeparator: { $0.isWhitespace })
-        let fewest = isLightTone ? polishMinWords : tone?.allowedFreedom == .light ? 1 : 2
-        if words.count < fewest { return "too_short" }
-
+        let words = trimmed.split(whereSeparator: \.isWhitespace)
+        let isLight = tone.map { $0.isAutomatic || ["casual", "technical"].contains($0.baseID) && $0.allowedFreedom == .light } ?? true
+        if !isLight, words.count < (tone?.allowedFreedom == .light ? 1 : 2) { return "too_short" }
         // A saved cleanup strength asked for cleanup even when the text looks clean.
-        if tone?.isKept == true { return nil }
+        let isKept = tone?.isKept == true
+        guard isLight, !isAsked else { return nil }
 
-        // Smart Clean Instant Bypass: crisp short/medium sentences in Smart Auto, Casual,
-        // or Technical with proper capitalization, terminal punctuation, and zero
-        // fillers/stutters can paste immediately in 0 ms without waiting for an LLM pass.
-        func matches(_ regex: NSRegularExpression, _ text: String) -> Bool {
-            regex.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)) != nil
+        func needsCleanup(_ text: String) -> Bool {
+            spokenOnly.contains { $0.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)) != nil }
         }
-        func isCrisp(_ text: String, endings: String) -> Bool {
+        if words.count < polishMinWords, !structured {
+            // "Tuesday. No. Wednesday." is short, and still not what was meant.
+            return isKept || !needsCleanup(trimmed) && !soundsLikeTerm(trimmed, vocab) ? "too_short" : nil
+        }
+        guard !isKept, !soundsLikeTerm(trimmed, vocab) else { return nil }
+        func isFinished(_ text: String, endings: String) -> Bool {
             guard let first = text.first, let last = text.last else { return false }
             return (first.isUppercase || first.isNumber) && endings.contains(last)
-                && text.split(whereSeparator: \.isWhitespace).count <= 22
-                && !smartCleanIssueRegexes.contains { matches($0, text) }
+                && text.split(whereSeparator: \.isWhitespace).count <= mostWordsAsSpoken
+                && !text.contains(/[.!?…]\s/) && !needsCleanup(text)
         }
         if structured {
             // The layout is finished. Cleanup is only worth a request when the words need it.
-            let isClean = isLightTone && FormattedDocument(layout: trimmed).blocks.allSatisfy { block in
+            let isClean = FormattedDocument(layout: trimmed).blocks.allSatisfy { block in
                 switch block.content {
-                case .text(let text): isCrisp(text, endings: ".?!:,") || text.split(separator: " ").count <= 4
+                case .text(let text): isFinished(text, endings: ".?!:,") || text.split(separator: " ").count <= 4 && !needsCleanup(text)
                 case .heading: true
-                case .list(let items): items.allSatisfy { item in !smartCleanIssueRegexes.contains { matches($0, item.text) } }
+                case .list(let items): items.allSatisfy { $0.text.split(separator: " ").count <= mostWordsAsSpoken && !needsCleanup($0.text) }
                 }
             }
             return isClean ? "structured_formatting" : nil
         }
-        if isLightTone, !trimmed.contains("\n"), isCrisp(trimmed, endings: ".?!"), !matches(countingRegex, trimmed) {
-            return "already_clean"
-        }
-        return nil
+        let isCounted = countingRegex.firstMatch(in: trimmed, range: NSRange(location: 0, length: (trimmed as NSString).length)) != nil
+        return !trimmed.contains("\n") && isFinished(trimmed, endings: ".?!") && !isCounted ? "already_clean" : nil
+    }
+
+    /// "Ask Kieren" with "Kieran" in the dictionary.
+    private static func soundsLikeTerm(_ text: String, _ vocab: [VocabEntry]) -> Bool {
+        vocab.contains { $0.deletedAt == nil && rawHasSoundAlike(of: $0, in: text) }
     }
 
     /// Markup that a writing service adds on its own, such as "**610**", which most apps would show as it is. A sign that was

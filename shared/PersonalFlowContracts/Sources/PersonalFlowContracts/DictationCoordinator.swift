@@ -461,7 +461,7 @@ public final class DictationCoordinator: Sendable {
         // Without the AI prompt style, the cue works as it did before styles.
         let structurePrompt = profile.structurePrompts && promptStyle == nil && source.lowercased().hasPrefix("structure prompt:")
         if structurePrompt { limit = { _ in 30 } }
-        if !structurePrompt, let reason = TextPipeline.shouldSkipPolish(source, tone: tone, structured: formatting.structured) {
+        if !structurePrompt, let reason = TextPipeline.shouldSkipPolish(source, tone: tone, structured: formatting.structured, vocab: vocab, isAsked: !isPasteWaiting) {
             result.skippedReason = reason
             return result
         }
@@ -526,7 +526,7 @@ public final class DictationCoordinator: Sendable {
                 result.text = TextPipeline.restoreSnippets(plain.text, tokens: tokens)
                 // Nothing of a half rewrite is used.
                 result.model = nil
-                guard TextPipeline.shouldSkipPolish(plain.text, tone: light, structured: plain.structured) == nil else { return result }
+                guard TextPipeline.shouldSkipPolish(plain.text, tone: light, structured: plain.structured, vocab: vocab, isAsked: !isPasteWaiting) == nil else { return result }
                 var others = config
                 others.anthropicKey = ""
                 // Claude once more only when its answer was too long, or when there is nobody else.

@@ -226,7 +226,7 @@ With Full Access it goes into your one library, which follows you to your other 
 | Styles that reword a dictation | Claude (`claude-haiku-5-5`) only |
 | Changing selected text | Claude (`claude-sonnet-5-5`), then OpenAI (`gpt-6.1-terra`) |
 
-In the Automatic, Text message and Technical styles, text that needs no cleanup is not sent for it.
+In the Automatic, Text message and Technical styles, a reply of up to 5 words that needs nothing, such as “Sounds good to me.”, is not sent for cleanup and arrives at once. Everything longer is sent, on the Mac and the iPhone alike.
 
 A service that goes silent does not hold up the others: the next one is asked, and for a few minutes the silent one comes last.
 
