@@ -81,7 +81,9 @@ public struct StyleSections: View {
         Section {
             rows(styles.filter(\.isForSpeaking))
         } header: {
-            Text("Styles")
+            #if os(macOS)
+            Text("Styles") // On iPhone the page has this name already.
+            #endif
         } footer: {
             #if os(macOS)
             Text("Right-click a style to move, hide or edit it.").font(.footnote.weight(.regular))

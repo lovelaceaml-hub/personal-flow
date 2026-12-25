@@ -73,7 +73,10 @@ struct RecordsPlace<Top: View, Bottom: View, Empty: View>: View {
         .paneList()
         .scrollDismissesKeyboard(.immediately)
         .safeAreaBar(edge: .top) { ListHeader(search: search) { EmptyView() } }
-        .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            // A note open beside the list has its own microphone, and two would leave open where the words go.
+            if arrangement == .single || kind != .notes || !records.isOpen(in: .notes) { bottom }
+        }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .sideMenuButton(host)
