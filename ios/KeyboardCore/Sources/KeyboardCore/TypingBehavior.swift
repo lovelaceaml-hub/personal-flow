@@ -117,6 +117,14 @@ public enum TypingBehavior {
         return word
     }
 
+    /// A quote or bracket that ends a word, as Apple's keyboard corrects there too. Not in a call such as "run(it)".
+    static func closesWord(_ mark: String, after before: String?) -> Bool {
+        guard [")", "\"", "”"].contains(mark), let before, before.last?.isLetter == true else { return false }
+        let run = before.suffix(160).reversed().prefix(while: { !$0.isWhitespace }).reversed()
+        guard let open = run.lastIndex(of: "("), open > run.startIndex else { return true }
+        return !run[run.index(before: open)].isLetter && !run[run.index(before: open)].isNumber
+    }
+
     /// ASCII word shape used by the conservative tap-correction engine. Keep
     /// this separate from prediction prefixes, which intentionally allow one
     /// letter and Unicode input.

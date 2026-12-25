@@ -101,6 +101,35 @@ extension TypedCorrectionTests {
 }
 
 extension TypedCorrectionTests {
+    @Test func spaceCorrectsAWordTypedBetweenTwoOthers() throws {
+        let token = try taps("teh")
+        let rank = TapCorrection.Ranking(words: ["the"], confident: true)
+        for after in ["", " cat", "\n"] {
+            #expect(TypedCorrection(token: token, before: "teh", after: after, boundary: " ", sentence: true,
+                                    protected: [], preferences: nil, ranking: rank)?.edit
+                == .init(typed: "teh", replacement: "the"))
+        }
+    }
+
+    @Test func wordsStartWhereAppleCorrectsThem() {
+        for text in ["", "see ", "see\n", "(", "\"", "“", "this—", "this…", "this...", "this,", "😀", "❤️"] {
+            #expect(TypedToken.wordMayStart(after: text), "\(text)")
+        }
+        for text in ["this", "this.", "well-", "one/", "#", "@", "*", "5", "this:", "it'"] {
+            #expect(!TypedToken.wordMayStart(after: text), "\(text)")
+        }
+    }
+
+    @Test func closingMarksEndAWord() {
+        for text in ["\"whihc", "say \"see whihc", "(littel", "see (one littel"] {
+            #expect(TypingBehavior.closesWord("\"", after: text) && TypingBehavior.closesWord(")", after: text), "\(text)")
+        }
+        for text in ["", "see ", "see 5", "run(littel", "f2(littel"] {
+            #expect(!TypingBehavior.closesWord(")", after: text), "\(text)")
+        }
+        #expect(!TypingBehavior.closesWord("/", after: "theri") && !TypingBehavior.closesWord("-", after: "anotehr"))
+    }
+
     @Test func returnCorrectsTheLastWord() throws {
         let token = try taps("teh")
         let rank = TapCorrection.Ranking(words: ["the"], confident: true)

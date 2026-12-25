@@ -125,7 +125,7 @@ struct TypedToken {
             preceding = previous.preceding
             previousSplit = previous.previousSplit
             samples = previous.evidence
-        } else if !apostrophe, before.before.last.map({ $0.isWhitespace || "([{\"“".contains($0) }) ?? true {
+        } else if !apostrophe, Self.wordMayStart(after: before.before) {
             start = before
             literal = character
             if let context, context.document.sameInsertionPoint(as: before) {
@@ -142,6 +142,14 @@ struct TypedToken {
                           preceding: preceding, previousSplit: previousSplit,
                           evidence: samples, automaticInitial: automaticInitial,
                           prior: pendingPrior, older: pendingOlder, recordedAt: pendingSince)
+    }
+
+    /// Where Apple's keyboard also corrects the next word. Not after a hyphen, a slash, a colon, one period, a digit
+    /// or # @ *, which are common in codes, addresses and tags.
+    static func wordMayStart(after text: String) -> Bool {
+        guard let last = text.last else { return true }
+        return last.isWhitespace || "([{\"“—–…,".contains(last) || text.hasSuffix("...")
+            || last.unicodeScalars.contains { $0.properties.isEmojiPresentation || $0.value == 0xFE0F }
     }
 
     func removingLast(at current: KeyboardDocument, result: KeyboardDocument) -> TypedToken? {
