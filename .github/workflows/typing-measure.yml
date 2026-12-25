@@ -33,7 +33,7 @@ jobs:
         with: {name: engine, path: out, retention-days: 5}
   apple:
     runs-on: xcode-27
-    timeout-minutes: 120
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
@@ -41,9 +41,9 @@ jobs:
         run: |
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl create PF-Typing com.apple.CoreSimulator.SimDeviceType.iPhone-17 > "$H"/device.txt
-          python3 scripts/typing-simulation.py taps "$H"/mine.json --speed normal --limit 40
+          python3 scripts/typing-simulation.py taps "$H"/mine.json --speed normal --limit 80
           bash "$H"/run-locked.sh "$PWD/$H/mine.json"; code=$?
-          for f in "$H"/out/*/mine.jsonl; do python3 scripts/typing-simulation.py score "$f" --speed normal --limit 40; done
+          for f in "$H"/out/*/mine.jsonl; do python3 scripts/typing-simulation.py score "$f" --speed normal --limit 80; done
           exit $code
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

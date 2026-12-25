@@ -31,9 +31,9 @@ type_file() { # name trials.json out.jsonl
   local t0=$SECONDS
   export TEST_RUNNER_PFT_DIR=$HERE/state TEST_RUNNER_PFT_IN=$2 TEST_RUNNER_PFT_OUT=$3 TEST_RUNNER_PFT_SHOTS=$SHOTS TEST_RUNNER_PFT_LOG=1
   export TEST_RUNNER_PFT_INTERVAL_MS=${PFT_INTERVAL_MS:-150} TEST_RUNNER_PFT_CONTACT_MS=${PFT_CONTACT_MS:-50}
-  export TEST_RUNNER_PFT_QUIET_MS=${PFT_QUIET_MS:-300} TEST_RUNNER_PFT_NOLEARN=${PFT_NOLEARN:-0}
+  export TEST_RUNNER_PFT_QUIET_MS=${PFT_QUIET_MS:-500} TEST_RUNNER_PFT_NOLEARN=${PFT_NOLEARN:-0}
   rm -f state/ack.json state/cmd.json
-  limit 5400 "$OUT/$1.log" xcodebuild test-without-building -xctestrun "$RUNFILE" -destination "id=$U" \
+  limit 7200 "$OUT/$1.log" xcodebuild test-without-building -xctestrun "$RUNFILE" -destination "id=$U" \
     -parallel-testing-enabled NO -collect-test-diagnostics never -resultBundlePath "$OUT/$1.xcresult"
   local rc=$?
   say "$1: exit $rc, $( [ -f "$3" ] && wc -l < "$3" | tr -d ' ' || echo 0 ) lines, $((SECONDS - t0)) s"

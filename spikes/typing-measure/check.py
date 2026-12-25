@@ -24,3 +24,6 @@ for t in load("learn"): print(f'{t["id"]:24} {t["text"]!r}')
 for n in ("proof", "mine"):
     l = [t for t in load(n) if not t["id"].startswith("look")]
     if l: print(f'{n}: {sum(t["taps"] for t in l) / max(sum(t["trial_s"] for t in l), .001):.1f} taps/s including clearing and settling')
+for n in ("proof", "mine"):
+    l = load(n)
+    if l: print(f"{n}: {sum(t['attempt'] > 1 for t in l)} of {len(l)} typed again, {sum(t['lost'] > 0 for t in l)} still short of letters")

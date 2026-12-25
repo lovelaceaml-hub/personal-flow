@@ -59,18 +59,34 @@
 - (CGPoint)mid:(NSString *)k in:(NSDictionary *)m {
     XCTAssertNotNil(m[k], @"no key %@", k); CGRect r = [m[k] CGRectValue]; return CGPointMake(CGRectGetMidX(r), CGRectGetMidY(r));
 }
+// One event per tap, each at its own time: a record with many taps ignores the time between them.
 - (void)play:(NSArray<NSValue *> *)pts {
-    if (!pts.count) return;
-    XCSynthesizedEventRecord *r = [[NSClassFromString(@"XCSynthesizedEventRecord") alloc] initWithName:@"typing" interfaceOrientation:1];
-    double t = 0.02;
+    CFAbsoluteTime begin = CFAbsoluteTimeGetCurrent(); NSUInteger n = 0;
     for (NSValue *v in pts) {
-        XCPointerEventPath *p = [[NSClassFromString(@"XCPointerEventPath") alloc] initForTouchAtPoint:v.CGPointValue offset:t];
-        [p liftUpAtOffset:t + self.contact]; [r addPointerEventPath:p]; t += self.interval;
+        double left = begin + self.interval * n++ - CFAbsoluteTimeGetCurrent();
+        if (left > 0) usleep(left * 1e6);
+        XCSynthesizedEventRecord *r = [[NSClassFromString(@"XCSynthesizedEventRecord") alloc] initWithName:@"tap" interfaceOrientation:1];
+        XCPointerEventPath *p = [[NSClassFromString(@"XCPointerEventPath") alloc] initForTouchAtPoint:v.CGPointValue offset:0];
+        [p liftUpAtOffset:self.contact]; [r addPointerEventPath:p];
+        dispatch_semaphore_t done = dispatch_semaphore_create(0); __block NSError *err;
+        [[NSClassFromString(@"XCTRunnerDaemonSession") sharedSession] synthesizeEvent:r completion:^(BOOL ok, NSError *e) { err = e; dispatch_semaphore_signal(done); }];
+        CFAbsoluteTime give = CFAbsoluteTimeGetCurrent() + 30; BOOL ended = NO;
+        while (!(ended = dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_MSEC)) == 0) && CFAbsoluteTimeGetCurrent() < give)
+            [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.001]];
+        XCTAssertTrue(ended, @"a tap was never confirmed"); XCTAssertNil(err, @"%@", err);
     }
-    XCTestExpectation *x = [self expectationWithDescription:@"typed"]; __block NSError *err;
-    [[NSClassFromString(@"XCTRunnerDaemonSession") sharedSession] synthesizeEvent:r completion:^(BOOL ok, NSError *e) { err = e; [x fulfill]; }];
-    [self waitForExpectations:@[x] timeout:t * 4 + 60];
-    XCTAssertNil(err, @"%@", err);
+}
+// How many letters of the first word arrived, or -1 when the trial does not start with a plain word and a space.
+- (int)missing:(NSArray *)taps log:(NSArray *)log {
+    int wanted = 0;
+    for (NSArray *t in taps) {
+        NSString *k = t[0]; if ([k isEqual:@"space"]) break;
+        if (k.length != 1 || !self.letters[k.lowercaseString] || t == taps.lastObject) return -1;
+        wanted++;
+    }
+    NSUInteger most = 0;
+    for (NSArray *l in log) { NSString *x = l[1]; if ([x containsString:@" "]) break; most = MAX(most, x.length); }
+    return wanted - (int)most;
 }
 // Waits until the text has not changed for `quiet` seconds.
 - (NSDictionary *)settle:(double)quiet {
@@ -113,15 +129,25 @@
     CGRect sc = app.frame;
     [[NSJSONSerialization dataWithJSONObject:@{@"screen": @[@(sc.size.width), @(sc.size.height)], @"pitchX": @(self.pitchX), @"pitchY": @(self.pitchY), @"letters": raw, @"numbers": raw2} options:NSJSONWritingPrettyPrinted | NSJSONWritingSortedKeys error:nil] writeToFile:[outPath stringByAppendingString:@".keys.json"] atomically:YES];
 
-    for (NSDictionary *tr in trials) @autoreleasepool {
-        [self send:@"reset"]; usleep(350000);
+    // The first words after a start load the language model and are slow. Throw them away.
+    for (int i = 0; i < 2; i++) {
+        [self send:@"reset"]; usleep(1500000);
+        for (NSString *w in @[@"this", @"is", @"a", @"start"]) {
+            NSMutableArray *a = [NSMutableArray array];
+            for (NSUInteger c = 0; c < w.length; c++) [a addObject:[NSValue valueWithCGPoint:[self mid:[w substringWithRange:NSMakeRange(c, 1)] in:self.letters]]];
+            [a addObject:[NSValue valueWithCGPoint:[self mid:@"space" in:self.letters]]]; [self play:a];
+        }
+        [self settle:1];
+    }
+    for (NSDictionary *tr in trials) for (int attempt = 1; attempt <= 3; attempt++) @autoreleasepool {
+        [self send:@"reset"]; usleep(900000 * attempt);
         self.interval = tr[@"interval_ms"] ? [tr[@"interval_ms"] doubleValue] / 1000 : interval0;
         self.contact = tr[@"contact_ms"] ? [tr[@"contact_ms"] doubleValue] / 1000 : contact0;
         BOOL num = NO; NSMutableArray *seg = [NSMutableArray array]; int taps = 0; CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent(), typing = 0;
         #define FLUSH do { CFAbsoluteTime a_ = CFAbsoluteTimeGetCurrent(); [self play:seg]; typing += CFAbsoluteTimeGetCurrent() - a_; [seg removeAllObjects]; } while (0)
         for (NSArray *tap in tr[@"taps"]) {
             NSString *k = tap[0]; double dx = tap.count > 1 ? [tap[1] doubleValue] : 0, dy = tap.count > 2 ? [tap[2] doubleValue] : 0;
-            if ([k hasPrefix:@"shot:"]) { FLUSH; [self shot:[k substringFromIndex:5]]; continue; }
+            if ([k hasPrefix:@"shot:"]) { FLUSH; [self settle:quiet]; [self shot:[k substringFromIndex:5]]; continue; }
             if ([k hasPrefix:@"wait:"]) { FLUSH; usleep([[k substringFromIndex:5] doubleValue] * 1e6); continue; }
             if ([k isEqual:@"tree"]) { FLUSH; [app.debugDescription writeToFile:[outPath stringByAppendingFormat:@".%@.tree.txt", tr[@"id"]] atomically:YES encoding:NSUTF8StringEncoding error:nil]; continue; }
             if ([k isEqual:@"pt"]) { [seg addObject:[NSValue valueWithCGPoint:CGPointMake(dx, dy)]]; continue; }
@@ -130,7 +156,7 @@
                 [seg addObject:[NSValue valueWithCGPoint:CGPointMake(sc.size.width * (2 * n + 1) / 6, q0.y - 1.05 * self.pitchY)]]; continue;
             }
             if ([k hasPrefix:@"word:"]) { // tap word n in the text itself
-                FLUSH; NSArray *w = [self send:@"rect" word:[[k substringFromIndex:5] intValue]][@"point"];
+                FLUSH; [self settle:quiet]; NSArray *w = [self send:@"rect" word:[[k substringFromIndex:5] intValue]][@"point"];
                 if (w.count == 2) [seg addObject:[NSValue valueWithCGPoint:CGPointMake([w[0] doubleValue], [w[1] doubleValue])]];
                 continue;
             }
@@ -144,6 +170,8 @@
         }
         FLUSH;
         NSDictionary *a = [self settle:quiet];
+        int lost = [self missing:tr[@"taps"] log:a[@"log"]];
+        if (lost > 0 && attempt < 3) continue;
         // last state after each space, before the next letter: shows later changes to earlier words
         NSMutableArray *after = [NSMutableArray array]; NSArray *log = a[@"log"];
         for (NSUInteger i = 0; i < log.count; i++) {
@@ -151,11 +179,11 @@
             if (i + 1 < log.count && [log[i + 1][1] hasSuffix:@" "]) continue;
             [after addObject:s];
         }
-        NSMutableDictionary *o = [@{@"id": tr[@"id"], @"text": a[@"text"] ?: @"", @"after_space": after, @"taps": @(taps),
+        NSMutableDictionary *o = [@{@"id": tr[@"id"], @"text": a[@"text"] ?: @"", @"after_space": after, @"taps": @(taps), @"attempt": @(attempt), @"lost": @(lost),
             @"typing_s": @(round(typing * 1000) / 1000), @"trial_s": @(round((CFAbsoluteTimeGetCurrent() - t0) * 1000) / 1000)} mutableCopy];
         if ([[self env:@"PFT_LOG" or:@"0"] boolValue]) o[@"log"] = log;
         NSMutableData *line = [[NSJSONSerialization dataWithJSONObject:o options:NSJSONWritingSortedKeys | NSJSONWritingWithoutEscapingSlashes error:nil] mutableCopy];
-        [line appendBytes:"\n" length:1]; [fh writeData:line];
+        [line appendBytes:"\n" length:1]; [fh writeData:line]; break;
     }
     [fh closeFile];
 }
