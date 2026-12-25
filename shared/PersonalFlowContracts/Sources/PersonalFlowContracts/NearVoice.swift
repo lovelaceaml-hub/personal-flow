@@ -132,8 +132,9 @@ struct NearVoice: Sendable {
 
     /// Whether a voice or music plays on in the background: there is hardly any rest between the words, and what
     /// is heard there has a pitch, unlike traffic, a fan or breath. `soft` is the level of the soft words, and
-    /// `seconds` how long they last.
-    private func goesOn(_ words: [HeardWord], soft: Double, seconds: Double) -> Bool {
+    /// `seconds` how long they last. A video that talks without a rest leaves nothing between its words to
+    /// measure. It is known by filling two of the person's pauses, which one long soft passage does not.
+    private func goesOn(_ words: [HeardWord], isFar: [Bool], soft: Double, seconds: Double) -> Bool {
         let middle = pow(10, (noise + soft) / 20)
         var quiet = 0.0, loud = 0.0, sung = 0.0
         for (word, following) in zip(words, words.dropFirst()) {
@@ -150,7 +151,14 @@ struct NearVoice: Sendable {
                 }
             }
         }
-        return loud >= 0.15 && quiet < 0.2 * (seconds + quiet + loud) && sung >= 0.5 * loud
+        let all = seconds + quiet + loud
+        if loud >= 0.15, sung >= 0.5 * loud, quiet < 0.2 * all { return true }
+        var pauses = 0, run = 0
+        for far in isFar {
+            run = far ? run + 1 : 0
+            if run == 4 { pauses += 1 }
+        }
+        return pauses >= 2 && seconds >= 6 && loud < 0.5 && quiet < 0.1 * all
     }
 
     // MARK: Words
@@ -181,7 +189,7 @@ struct NearVoice: Sendable {
         let share = 0.62 + 0.03 * min(6, max(0, gap - 14))
         let sharp = min(10, share * (groups.soft - noise))
         guard gap >= 12, near.reduce(0, { $0 + seconds[$1] }) >= 1, mean(\.pitch, near) >= 0.5,
-              goesOn(words, soft: groups.soft, seconds: far.reduce(0) { $0 + seconds[$1] }),
+              goesOn(words, isFar: isFar, soft: groups.soft, seconds: far.reduce(0) { $0 + seconds[$1] }),
               let steepness = steepness(far.map { words[$0] }), steepness < sharp else { return all }
 
         var keeps = isFar.map { !$0 }

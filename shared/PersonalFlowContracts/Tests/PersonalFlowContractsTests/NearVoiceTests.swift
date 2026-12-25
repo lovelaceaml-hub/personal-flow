@@ -124,6 +124,40 @@ struct NearVoiceTests {
         #expect(!other.words.isEmpty && other.kept() == other.words.map(\.text).joined(separator: " "))
     }
 
+    @Test("a video that talks without a rest goes once it has filled two pauses of the person")
+    func videoWithoutRests() {
+        let video = "welcome back to the show today we visit an island far out in the sea"
+        for (pauses, rest) in [(1, 0.0), (2, 0), (2, 0.9)] {
+            var scene = Scene()
+            scene.say("please water the plants", -35)
+            for _ in 0..<pauses {
+                scene.pause(rest)
+                scene.say(video, -52, .distant)
+                scene.pause(rest)
+                scene.say("use the green can", -35)
+            }
+            let goes = pauses == 2 && rest == 0
+            #expect(scene.kept() == "please water the plants" + String(repeating: (goes ? "" : " " + video) + " use the green can", count: pauses),
+                    "\(pauses) pauses, \(rest) s of quiet around it, as beside somebody who answers")
+        }
+    }
+
+    @Test("two short answers, or longer ones over traffic, are not a video that talks without a rest")
+    func softAnswers() {
+        for (answer, traffic) in [("yes I will today", nil), ("yes I will do that today and then call you from the station", -54.0)] {
+            var scene = Scene(playing: traffic)
+            scene.playsNoise = true
+            scene.say("please water the plants", -35)
+            for _ in 0..<2 {
+                scene.pause(traffic == nil ? 0 : 0.7)
+                scene.say(answer, -52, .distant)
+                scene.pause(traffic == nil ? 0 : 0.7)
+                scene.say("use the green can", -35)
+            }
+            #expect(scene.kept() == scene.words.map(\.text).joined(separator: " "), "\(answer)")
+        }
+    }
+
     @Test("a video 20 dB softer goes, also when it is only a little louder than the room")
     func videoNearNoise() {
         var scene = Scene(noise: -62, playing: -55)
@@ -421,7 +455,8 @@ struct NearVoiceStreamTests {
         for (on, everyVoice, text) in [(true, false, "Pay $80 on Friday."), (true, true, "Pay $80 on Friday. Welcome back to the show."),
                                        (false, false, "Pay $80 on Friday. Welcome back to the show.")] {
             try await withCoordinator(on: on) { coordinator, pcm, _ in
-                #expect(try await finish(coordinator.startStreamingSession(keepsEveryVoice: everyVoice), pcm).text == text)
+                let result = try await finish(coordinator.startStreamingSession(keepsEveryVoice: everyVoice), pcm)
+                #expect(result.text == text)
             }
         }
     }
@@ -429,7 +464,8 @@ struct NearVoiceStreamTests {
     @Test("a meeting keeps every voice, also with the switch on")
     func meetings() async throws {
         try await withCoordinator(on: true) { coordinator, _, wav in
-            #expect(try await coordinator.transcribeMeetingChunk(audioURL: wav) == "Pay $80 on Friday. Welcome back to the show.")
+            let text = try await coordinator.transcribeMeetingChunk(audioURL: wav)
+            #expect(text == "Pay $80 on Friday. Welcome back to the show.")
         }
     }
 
