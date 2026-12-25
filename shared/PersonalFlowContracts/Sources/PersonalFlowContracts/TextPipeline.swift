@@ -533,8 +533,8 @@ public enum TextPipeline {
         #"\b([\p{L}'’]+(?:\s+[\p{L}'’]+){0,3})[\s,.…–—-]+\1\b"#,
         // A mark said by its name, or the same word meant as a word.
         #"\b(?:period|comma|(?:semi)?colon|question mark|exclamation (?:point|mark)|full stop|new line)\b"#,
-        #"[,.;!?…–—-]\s*(?:no|sorry|wait)\b|(?<!^)\b(?:actually|or rather|never\s?mind|i meant)\b"#,
-        SpokenCorrection.pattern,
+        #"[,.;!?…–—-]\s*(?:no|sorry|wait)\b|(?<!^)\b(?:actually|or rather|never\s?mind|i meant|hang on|hold on)\b"#,
+        SpokenCorrection.pattern, SpokenCorrection.likely,
     ].map { try! NSRegularExpression(pattern: $0, options: .caseInsensitive) }
 
     /// Counting that was not formatted locally may still be a list the cleanup service can recognize.
@@ -718,43 +718,53 @@ public enum TextPipeline {
         if !outputAddresses.isSubset(of: rawAddresses) {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "invented_protected_token")
         }
-        let normalRaw = SpokenNumbers.normalize(rawText), normalOutput = SpokenNumbers.normalize(outputText)
+        // "Half past four" is 4:30 when the other text says so.
+        let normalRaw = SpokenNumbers.normalize(SpokenNumbers.joiningDigits(StyleGuard.clock(rawText, beside: outputText), beside: outputText))
+        let normalOutput = SpokenNumbers.normalize(SpokenNumbers.joiningDigits(StyleGuard.clock(outputText, beside: rawText), beside: rawText))
         let raw = SpokenNumbers.withoutListMarkers(normalRaw, comparedTo: normalOutput)
         let output = SpokenNumbers.withoutListMarkers(normalOutput, comparedTo: normalRaw)
-        let hasSelfCorrection = SpokenCorrection.isIn(rawDeterministic), reach = SpokenCorrection.reach(in: raw)
-        let takenBack = SpokenNumbers.takenBack(in: raw)
+        let corrections = SpokenCorrection.takenBack(in: raw, by: output)
         // Digits and number words, in the order they appear, so "three" and "3" are the same value.
         let rawTokens = locatedTokens(in: raw), rawNumbers = rawTokens + SpokenNumbers.spelled(in: raw)
         let rawValues = inOrder(rawNumbers)
-        let outputValues = inOrder(locatedTokens(in: output) + SpokenNumbers.spelled(in: output))
+        let outputNumbers = locatedTokens(in: output) + SpokenNumbers.spelled(in: output)
+        let outputValues = inOrder(outputNumbers)
+        let takenBack = SpokenNumbers.takenBack(in: raw, among: rawNumbers)
 
         // Every number the speaker gave in digits must survive.
-        let said = Set(rawValues), written = Set(outputValues)
+        // "The twenty third" may become "the 23rd" and back, but nobody has to keep the 2 of "second".
+        let said = Set(rawValues).union(StyleGuard.ordinals(in: raw)), written = Set(outputValues).union(StyleGuard.ordinals(in: output))
         for (location, token) in rawTokens where !written.contains(token) {
             // A correction may drop a number the speaker took back.
-            if reach.contains(location) || takenBack.contains(token) { continue }
+            if takenBack.contains(location) || corrections.contains(where: { $0.isSure && NSLocationInRange(location, $0.range) }) { continue }
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token")
         }
         // No amount or number may be added that the speaker did not say. A correction cue never excuses an invented value: "no wait" does not make "$450" said.
-        for token in outputValues where !said.contains(token) {
+        for token in outputValues where !said.contains(token) && !hasUnitOfCorrected(token, among: rawNumbers, in: raw) {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "invented_protected_token")
         }
-        // "5 to Al and 9 to Bo" must not become "9 to Al and 5 to Bo".
-        if !hasSelfCorrection {
-            let rawCounts = Dictionary(rawValues.map { ($0, 1) }, uniquingKeysWith: +)
-            let outputCounts = Dictionary(outputValues.map { ($0, 1) }, uniquingKeysWith: +)
-            let onceEach = { (token: String) in rawCounts[token] == 1 && outputCounts[token] == 1 }
-            if rawValues.filter(onceEach) != outputValues.filter(onceEach)
-                || (rawValues != outputValues && rawValues.sorted() == outputValues.sorted()) {
-                return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "reordered_numbers")
-            }
+        // "5 to Al and 9 to Bo" must not become "9 to Al and 5 to Bo", whatever was corrected: what is left keeps its order.
+        let rawCounts = Dictionary(rawValues.map { ($0, 1) }, uniquingKeysWith: +)
+        let outputCounts = Dictionary(outputValues.map { ($0, 1) }, uniquingKeysWith: +)
+        let onceEach = { (token: String) in rawCounts[token] == 1 && outputCounts[token] == 1 }
+        // "Candles, maybe six" may join the list above, where it has the same words beside it.
+        let moved = Set(outputValues.filter(onceEach).difference(from: rawValues.filter(onceEach)).map { step in
+            switch step { case .insert(_, let value, _), .remove(_, let value, _): value }
+        })
+        if !moved.allSatisfy({ besideNumber($0, among: rawNumbers, in: raw) == besideNumber($0, among: outputNumbers, in: output) })
+            || (rawValues != outputValues && !rawValues.allSatisfy(onceEach) && rawValues.sorted() == outputValues.sorted()) {
+            return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "reordered_numbers")
         }
 
         // Longer dictations: a polish that drops or multiplies most of the words is not a cleanup.
         let rawWords = rawDeterministic.split(whereSeparator: { $0.isWhitespace }).count
         let candidateWords = candidate.split(whereSeparator: { $0.isWhitespace }).count
         if rawWords >= 8 {
-            if Double(candidateWords) < (hasSelfCorrection ? 0.25 : 0.4) * Double(rawWords) {
+            // What was taken back need not come back.
+            let taken = corrections.reduce(into: IndexSet()) { $0.insert(integersIn: $1.range.location..<NSMaxRange($1.range)) }.rangeView
+                .reduce(0) { $0 + (raw as NSString).substring(with: NSRange($1)).split(whereSeparator: \.isWhitespace).count }
+            let fewest = max(0.4 * Double(rawWords - taken), (taken > 0 ? 0.25 : 0.4) * Double(rawWords))
+            if Double(candidateWords) < fewest {
                 return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "word_ratio_low")
             }
             if !allowExpansion && Double(candidateWords) > 3.0 * Double(rawWords) {
@@ -763,6 +773,33 @@ public enum TextPipeline {
         }
 
         return SemanticGuardResult(safeText: candidate, triggered: false, reason: nil)
+    }
+
+    /// "Ten dollars, no, make it twelve" is $12: a number said in place of another one keeps its unit.
+    private static func hasUnitOfCorrected(_ token: String, among numbers: [(location: Int, value: String)], in text: String) -> Bool {
+        let bare = token.filter { $0.isNumber || ".:-".contains($0) }, unit = token.filter { !($0.isNumber || ".:-".contains($0)) }
+        guard !unit.isEmpty else { return false }
+        let ns = text as NSString, numbers = numbers.sorted { $0.location < $1.location }
+        return zip(numbers, numbers.dropFirst()).contains { first, second in
+            second.value == bare && first.value.filter { !($0.isNumber || ".:-".contains($0)) } == unit
+                && ns.substring(with: NSRange(location: first.location, length: second.location - first.location))
+                    .range(of: SpokenCorrection.anywhere, options: [.regularExpression, .caseInsensitive]) != nil
+        }
+    }
+
+    /// The nearest words that say something before and after a number, within its sentence or line.
+    private static func besideNumber(_ value: String, among numbers: [(location: Int, value: String)], in text: String) -> [String] {
+        guard let location = numbers.first(where: { $0.value == value })?.location else { return [] }
+        let ns = text as NSString
+        func content(_ part: some StringProtocol) -> [String] {
+            part.lowercased().split { !($0.isLetter || $0.isNumber || $0 == "'") }.map(String.init).filter { word in
+                !SpokenNumbers.isPart(word) && !word.contains(where: \.isNumber)
+                    && !["a", "an", "the", "and", "or", "of", "about", "like", "maybe", "perhaps", "um", "uh", "we", "i", "oh", "is", "are", "it's", "to", "for", "at", "on", "in"].contains(word)
+            }
+        }
+        let before = ns.substring(to: location).split(omittingEmptySubsequences: false) { ".!?;\n".contains($0) }.last ?? ""
+        let after = ns.substring(from: location).split(omittingEmptySubsequences: false) { ",.!?;\n".contains($0) }.first ?? ""
+        return [content(before).last ?? "", content(after).first ?? ""]
     }
 
     /// Everything a cleanup result must keep: its layout, then its values and words. A rejected result

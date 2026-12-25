@@ -27,8 +27,16 @@ enum SpokenNumbers {
         }
         for (pattern, template) in [
             (#"(?i)(\d)[ \t]*([ap])\.?[ \t]?m\b\.?"#, "$1$2m"),
+            (#"(?i)(?<![\w:/.,-])0(\d:[0-5]\d)(?=[ap]m\b|[^\w:]|$)"#, "$1"),
             (#"(?i)(\d):00([ap]m)\b"#, "$1$2"),
-            (#"(?<![\w:/.,-])0(\d:[0-5]\d)(?![\d:])"#, "$1"),
+            // "4:00" and "4 o'clock" are 4, and "July 3rd" is July 3.
+            (#"(?<![\w:/.,-])(\d{1,2}):00(?![\d:])"#, "$1"),
+            (#"(?i)(\d)[ \t]*o['’]?clock\b"#, "$1"),
+            (#"(?i)(\d)(?:st|nd|rd|th)\b"#, "$1"),
+            (#"(\$\d[\d,]*)\.00(?!\d)"#, "$1"),
+            // "555 0142" and "B 12" are one number each.
+            (#"(?<![\d-])(?:\((\d{3})\) ?|(\d{3})[-. ])?(\d{3})[-. ](\d{4})(?![\d-])"#, "$1$2$3$4"),
+            (#"\b([B-HJ-Z]) (\d)"#, "$1$2"),
             (#"(\d)[ \t]*¢"#, "$1ct"),
             (#"(?<![\w.])\.(\d)"#, "0.$1"),
             (#"(?i)\b(?:minus|negative)[ \t]+(\$?\d)"#, "-$1"),
@@ -37,28 +45,64 @@ enum SpokenNumbers {
         ] {
             out = out.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
         }
+        // "3 thousand", "3k" and "3,000" are one number, and so are "$1.2 million" and "1.2 million dollars".
+        for match in out.matches(of: #/(\$?)(\d[\d,]{0,11}(?:\.\d{1,6})?) ?(k|thousand|million)\b( (?:dollars|bucks)\b)?/#.ignoresCase()).reversed() {
+            guard let value = Double(match.2.replacing(",", with: "")), value < 1e6 else { continue }
+            let whole = (value * (match.3.lowercased() == "million" ? 1e6 : 1000)).rounded()
+            out.replaceSubrange(match.range, with: (match.4 == nil ? match.1 : "$") + String(Int(whole)))
+        }
+        // "10 to 12 dollars" is "$10 to $12".
+        return out.replacingOccurrences(of: #"(?<![$\w.,:/-])(\d[\d,.]*) (to|or) \$(?=\d)"#, with: "\\$$1 $2 \\$", options: .regularExpression)
+    }
+
+    /// "4 0 1 7" is 4017 when the other text says so.
+    static func joiningDigits(_ text: String, beside other: String) -> String {
+        var out = text
+        for match in text.matches(of: #/\d(?: \d){2,}\b/#).reversed() {
+            let joined = match.output.filter(\.isNumber)
+            if other.contains(joined), !other.contains(match.output) { out.replaceSubrange(match.range, with: joined) }
+        }
         return out
     }
 
-    /// Numbers the speaker replaced within a few words: "at 3, sorry, at 4" takes back 3. Only small
-    /// linking words may follow the cue, and both numbers need the same unit, so "5 mg with no food
-    /// for 2 days" takes back nothing.
-    static func takenBack(in text: String) -> Set<String> {
-        let number = #"(\$?)(\d[\d.,:/]*\d|\d)(%|[A-Za-z]{1,4}\b)?"#
-        let linking = "at|on|for|to|by|in|it|its|it's|is|was|wait|make|that|the|around|about|i|i'm|im|mean|meant|say|like|um|uh|rather"
-        let pattern = "(?i)" + number + #"(?=(?:\W+\w+){0,3}?\W+(?:sorry|i mean|actually|or rather|correction|no)\b(?:\W+(?:"#
-            + linking + #")\b){0,4}?\W+"# + number + ")"
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
-        let ns = text as NSString
-        func group(_ match: NSTextCheckingResult, _ index: Int) -> String {
-            let range = match.range(at: index)
-            return range.location == NSNotFound ? "" : ns.substring(with: range).lowercased()
+    /// Where the numbers stand that the speaker replaced: "at 3, sorry, at 4" takes back 3. After the phrase only small words may
+    /// follow, or words of the first try, and both numbers count the same thing, so "5 mg, sorry, for 2 days" takes back nothing.
+    static func takenBack(in text: String, among numbers: [(location: Int, value: String)]) -> Set<Int> {
+        let ns = text as NSString, numbers = numbers.sorted { $0.location < $1.location }
+        func words(_ range: NSRange) -> [String] {
+            ns.substring(with: range).lowercased().split { !($0.isLetter || $0.isNumber || $0 == "'" || $0 == "’") }.map(String.init)
         }
-        return Set(regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).compactMap { match in
-            guard group(match, 1) == group(match, 4), group(match, 3) == group(match, 6) else { return nil }
-            return ns.substring(with: match.range).replacingOccurrences(of: ",", with: "").lowercased()
-        })
+        /// The unit, or the thing that is counted.
+        func kind(_ number: (location: Int, value: String), before end: Int) -> String? {
+            let unit = number.value.filter { !($0.isNumber || ".:-/+".contains($0)) }
+            if !unit.isEmpty { return unit }
+            let sentence = ns.substring(with: NSRange(location: number.location, length: max(0, end - number.location))).prefix { !",.;!?\n…–—".contains($0) }.lowercased()
+            let next = sentence.split { !($0.isLetter || $0.isNumber || $0 == "'") }.map(String.init).dropFirst().first { !isPart($0) }
+            guard let next, !linking.contains(next), !times.contains(next) else { return nil }
+            return next.count > 3 && next.hasSuffix("s") ? String(next.dropLast()) : next
+        }
+        var taken: Set<Int> = []
+        for reach in SpokenCorrection.reaches(in: text) {
+            guard let first = numbers.last(where: { $0.location < reach.cue.location && $0.location >= reach.range.location }),
+                  let second = numbers.first(where: { $0.location >= NSMaxRange(reach.cue) }) else { continue }
+            let tried = words(NSRange(location: reach.range.location, length: reach.cue.location - reach.range.location))
+            let between = words(NSRange(location: NSMaxRange(reach.cue), length: second.location - NSMaxRange(reach.cue)))
+            guard between.count <= 8, between.allSatisfy({ linking.contains($0) || tried.contains($0) }),
+                  words(NSRange(location: first.location, length: reach.cue.location - first.location)).count <= 8 else { continue }
+            let one = kind(first, before: reach.cue.location), other = kind(second, before: ns.length)
+            if one == nil || other == nil || one == other { taken.insert(first.location) }
+        }
+        return taken
     }
+
+    private static let linking: Set = [
+        "at", "on", "for", "to", "by", "in", "it", "its", "it's", "is", "was", "wait", "make", "that", "the", "a", "around", "about", "i", "i'm", "im", "mean", "meant", "say", "like", "um", "uh", "rather",
+        "no", "sorry", "of", "from", "then", "or", "with", "please", "instead",
+    ]
+    private static let times: Set = [
+        "today", "tomorrow", "tonight", "yesterday", "morning", "afternoon", "evening", "night", "noon", "sharp", "now",
+        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+    ]
 
     /// Removes "1." and "2)" at the start of a line, which are layout. A marker stays when `other`
     /// has the same number in front of the same word, because then somebody said it.
@@ -113,17 +157,25 @@ enum SpokenNumbers {
         }
         while index < words.count {
             let leadingPoint = words[index] == "point" && continues(index + 1) && (units[words[index + 1]] ?? 10) < 10
-            guard units[words[index]] != nil || tens[words[index]] != nil || leadingPoint else { index += 1; continue }
+            // "A hundred and five" is 105.
+            let isOne = words[index] == "a" && continues(index + 1) && scales[words[index + 1]] != nil
+            guard units[words[index]] != nil || tens[words[index]] != nil || leadingPoint || isOne else { index += 1; continue }
             let start = index
             repeat { index += 1 } while continues(index)
                 && (isNumberWord(words[index]) || ["and", "oh", "point"].contains(words[index]))
             var run = Array(words[start..<index])
+            if isOne { run[0] = "one" }
             while let last = run.last, !isNumberWord(last) { run.removeLast() }
 
             let next = continues(index) && start + run.count == index ? words[index] : ""
             // "Two thirds" and "five k" are not 2 and 5.
             guard !partOfLargerNumber.contains(next) else { continue }
-            guard let value = decimal(of: run) ?? clockTime(of: run) else {
+            // "Ten fifteen minutes" is no time of day.
+            let isAmount = ["minutes", "hours", "days", "weeks", "months", "years", "people", "times"].contains(next)
+            // "Number twelve oh five" is 1205 and "room four fifteen" is 415, never a time.
+            // Neither is "two fifty grams".
+            let isLabel = continues(start) && labels.contains(words[start - 1]) || unitByName[next] != nil
+            guard let value = (isLabel ? label(of: run) : nil) ?? decimal(of: run) ?? year(of: run) ?? (isAmount || isLabel ? nil : clockTime(of: run)) else {
                 // "One two three" and "five five people" are separate numbers.
                 for position in start..<(start + run.count) {
                     let word = words[position]
@@ -147,6 +199,11 @@ enum SpokenNumbers {
         return found
     }
 
+    /// A number word, or what may stand beside one, such as "dollars", "percent" and "pm".
+    static func isPart(_ word: String) -> Bool {
+        isNumberWord(word) || unitByName[word] != nil || partOfLargerNumber.contains(word) || ["dollar", "dollars", "bucks", "am", "pm", "point", "oh", "minus", "negative"].contains(word)
+    }
+
     private static func isNumberWord(_ word: String) -> Bool {
         units[word] != nil || tens[word] != nil || scales[word] != nil
     }
@@ -158,6 +215,36 @@ enum SpokenNumbers {
         if rest.count == 2, rest[0] == "oh", let minute = units[rest[1]], minute < 10 { return "\(hour):0\(minute)" }
         guard let minute = value(of: rest), (10...59).contains(minute) else { return nil }
         return "\(hour):\(minute)"
+    }
+
+    private static let labels: Set = ["number", "room", "house", "apartment", "unit", "suite", "extension", "flight", "bus", "gate", "code", "page"]
+
+    /// "twelve oh five" is 1205 and "two sixty" is 260, when it names something.
+    private static func label(of words: [String]) -> String? {
+        guard words.count >= 2, !words.contains("and"), !words.contains(where: { scales[$0] != nil || $0 == "point" }) else { return nil }
+        var digits = "", rest = words[...]
+        while !rest.isEmpty {
+            guard let size = (1...rest.count).reversed().first(where: { whole(Array(rest.prefix($0))) != nil }),
+                  let value = whole(Array(rest.prefix(size))) else { return nil }
+            digits += String(value)
+            rest = rest.dropFirst(size)
+        }
+        return digits
+    }
+
+    /// "nineteen eighty four" is 1984 and "twenty oh six" is 2006.
+    private static func year(of words: [String]) -> String? {
+        guard words.count >= 2, let century = value(of: [words[0]]), (15...20).contains(century) else { return nil }
+        let rest = Array(words.dropFirst())
+        if rest.count == 2, rest[0] == "oh", let year = units[rest[1]], year < 10 { return "\(century)0\(year)" }
+        guard let year = value(of: rest), (10...99).contains(year) else { return nil }
+        return "\(century)\(year)"
+    }
+
+    /// The number that these words are as a whole, with "a hundred" and the "oh" of "two oh six".
+    static func whole(_ words: [String]) -> Int? {
+        if words == ["oh"] { return 0 }
+        return value(of: words.first == "a" && words.count > 1 ? ["one"] + words.dropFirst() : words)
     }
 
     /// "five point two five" is 5.25. Nil when the words are not one number.
