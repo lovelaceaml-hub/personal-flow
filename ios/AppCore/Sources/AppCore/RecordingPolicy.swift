@@ -77,26 +77,12 @@ enum RecordingPolicy {
         return .transcribe
     }
 
-    enum Cancelled: Equatable, Sendable {
-        case dropped, kept
-        /// Kept as a file that could not be added to History.
-        case unsaved
-    }
-
-    /// Cancel sits beside Done, so it follows the same rule as Esc on the Mac: a longer recording waits
-    /// in History with Retry, and nothing sends it unasked.
-    static func cancel(_ audio: CapturedAudio?, requestID: String, coordinator: DictationCoordinator, styleID: String? = nil) -> Cancelled {
+    /// The rule is shared with the keyboard.
+    static func cancel(_ audio: CapturedAudio?, requestID: String, coordinator: DictationCoordinator,
+                       styleID: String? = nil) -> DictationCoordinator.CancelledRecording {
         guard let audio else { return .dropped }
-        do {
-            if audio.seconds >= DictationCoordinator.keepOnCancel,
-               try coordinator.cancelKeepingRecording(requestID: requestID, audioURL: audio.url, source: .iPhoneNote, styleID: styleID) {
-                return .kept
-            }
-        } catch {
-            return .unsaved
-        }
-        try? FileManager.default.removeItem(at: audio.url)
-        return .dropped
+        return coordinator.cancelRecording(requestID: requestID, audioURL: audio.url, seconds: audio.seconds,
+                                           source: .iPhoneNote, styleID: styleID)
     }
 }
 
