@@ -26,8 +26,8 @@ struct LateHost {
         self.edits = edits
     }
 
-    /// Reports arrive in order, so what the app showed before this text is over. After Backspace and the same letter
-    /// again, the newest text is also an older one. Then the app may still be behind.
+    /// This takes reports to arrive in order, so what the app showed before this text is over. After Backspace and
+    /// the same letter again, the newest text is also an older one. Then the app may still be behind.
     mutating func saw(_ live: KeyboardDocument, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         if let index = past.firstIndex(where: { $0.until >= now && $0.document.sameInsertionPoint(as: live) }) {
             past.removeFirst(index)

@@ -80,6 +80,25 @@ struct LateHostTests {
         host.saw(field("So if"), now: 10.15)
         host.saw(field("So i"), now: 10.3)
         #expect(host.isBehind(at: field("So i"), edits: 2, now: 10.35))
+        // Once the first of the two is too old to be meant, the app has caught up.
+        host = LateHost()
+        host.moved(from: field("So if"), to: field("So i"), start: 0, edits: 1, now: 10)
+        host.moved(from: field("So i"), to: field("So if"), start: 1, edits: 2, now: 10.5)
+        host.saw(field("So if"), now: 11.2)
+        #expect(!host.isBehind(at: field("So i"), edits: 2, now: 11.2))
+    }
+
+    @Test("A text the field had twice counts as the older of the two, and an unknown text says nothing")
+    func shownTwice() {
+        var host = LateHost(), edits = 0
+        for (old, new) in [("x", "xy"), ("xy", "x"), ("x", "xz")] {
+            host.moved(from: field(old), to: field(new), start: edits, edits: edits + 1, now: 10)
+            edits += 1
+        }
+        host.saw(field("x"), now: 10.1)
+        #expect(host.isBehind(at: field("xy"), edits: 3, now: 10.2))
+        host.saw(field("other"), now: 10.3)
+        #expect(host.isBehind(at: field("xy"), edits: 3, now: 10.4))
     }
 
     @Test("Nothing is deleted while the app is behind, or after a letter was deleted that it did not show")
