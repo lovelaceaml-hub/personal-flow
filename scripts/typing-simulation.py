@@ -10,6 +10,7 @@ How the finger is simulated, what the counts mean and where the numbers come fro
 import argparse
 import difflib
 import json
+import os
 import random
 import re
 import subprocess as sp
@@ -301,6 +302,8 @@ def build(folder, revision, simulator):
     if simulator:
         sdk = sp.check_output(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"], text=True).strip()
         target = ["-target", "arm64-apple-ios26.0-simulator", "-sdk", sdk]
+    if present:
+        target += ["-D", "DECODER"]
     sp.run(["swiftc", "-O", "-whole-module-optimization", "-swift-version", "6", *target,
             *sorted(folder.glob("*.swift")), "-o", folder / "simulation"], cwd=folder, check=True)
 
@@ -314,7 +317,10 @@ def run(args, items):
         command = [folder / "simulation", folder / "taps.tsv", args.level, "none" if args.no_checker else "checker"]
         if args.simulator:
             command = ["xcrun", "simctl", "spawn", args.simulator, *command]
-        output = sp.run(command, cwd=folder, check=True, text=True, stdout=sp.PIPE).stdout
+        wanted = {"WEIGHTS": "1", "SIMCTL_CHILD_WEIGHTS": "1"} if args.save else {}
+        output = sp.run(command, cwd=folder, check=True, text=True, stdout=sp.PIPE, env=os.environ | wanted).stdout
+    if args.save:
+        Path(args.save).write_text(output)
     results, times = {}, []
     for line in output.splitlines():
         fields = line.split("\t")
@@ -338,8 +344,11 @@ def main():
     parser.add_argument("--missed-spaces", type=float, metavar="CHANCE", help="chance per space at every speed, for example 0.05")
     parser.add_argument("--limit", type=int, help="use only the first messages")
     parser.add_argument("--misses", type=int, default=0, help="print this many failures, for the tune set only")
+    parser.add_argument("--save", metavar="FILE", help="keep every result, for the tune set only. Its times are not to be used")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
+    if args.save and args.which != "tune":
+        parser.error("the held-out messages are only counted, never looked at")
     if args.missed_spaces is not None:
         for speed in SPEEDS.values():
             speed["nospace"] = args.missed_spaces
