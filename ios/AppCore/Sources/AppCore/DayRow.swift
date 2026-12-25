@@ -20,7 +20,8 @@ struct DayRow<Menu: View>: View {
     @State private var showsCopied = false
 
     private var item: HistoryItem? { if case .dictation(let item) = record { item } else { nil } }
-    private var isNote: Bool { if case .note = record { true } else { false } }
+    /// A long title has two lines and its details are not cut, because they are all that tells one meeting from another.
+    private var isMeeting: Bool { if case .meeting = record { true } else { false } }
     /// What a tap copies.
     private var copied: String? { item == nil ? nil : record.copyText }
 
@@ -32,8 +33,8 @@ struct DayRow<Menu: View>: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(record.title)
                         .fontWeight(record.isTitled ? .semibold : .regular)
-                        .lineLimit(isNote && !typeSize.isAccessibilitySize ? 1 : 2)
-                    below.font(.footnote).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                        .lineLimit(record.isTitled && !isMeeting && !typeSize.isAccessibilitySize ? 1 : 2)
+                    below.font(.footnote).foregroundStyle(.secondary).lineLimit(isMeeting ? nil : typeSize.isAccessibilitySize ? 3 : 1)
                 }
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, minHeight: FlowTheme.target, alignment: .leading)

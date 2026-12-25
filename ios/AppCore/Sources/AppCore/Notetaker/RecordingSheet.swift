@@ -223,7 +223,7 @@ private struct LiveTranscriptPage: View {
     private var status: String {
         if isSaving { return "Preview. The transcript from the recording is on its way." }
         return switch live.status {
-        case .connecting: "Connecting. The sound goes to Deepgram as soon as it answers."
+        case .connecting: "Connecting. The sound goes to Deepgram as soon as there is a connection."
         case .listening: live.words.lines.isEmpty && live.words.current.isEmpty ? "Listening. The words appear here." : "Preview. The final transcript comes when you stop."
         case .paused: "Paused. Nothing is sent."
         case .noConnection: "No connection, or Low Data Mode is on. The recording goes on, and the missing words come when you stop."

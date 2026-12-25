@@ -159,6 +159,7 @@ struct NotetakerTab: View {
         return DayRow(record: record, showsDay: false, isRetrying: false, open: { records.open(record.id) }, copy: { _ in }, retry: { _ in }) {
             RecordMenu(model: records, record: record) { _ in delete() }
         }
+        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
         .selectedRow(records.selection == record.id && arrangement != .single)
         .swipeActions(edge: .trailing) {
             // It asks first, so the row must not slide away as if it were gone.

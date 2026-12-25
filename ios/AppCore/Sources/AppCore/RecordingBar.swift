@@ -45,15 +45,17 @@ struct RecordingMessages: Equatable {
 
     mutating func showProblem(_ text: String, recordingID: String? = nil) { problem = Message(text: text, recordingID: recordingID) }
     /// There is one place for a notice. What is said later about the same recording comes below, so it does not hide
-    /// why the recording ended by itself.
-    mutating func showNotice(_ text: String, recordingID: String? = nil) {
-        let before = recordingID != nil && notice?.recordingID == recordingID ? notice?.text : nil
+    /// why the recording ended by itself. `reason` is that, for when another recording took the place meanwhile.
+    mutating func showNotice(_ text: String, after reason: String? = nil, recordingID: String? = nil) {
+        let before = recordingID != nil && notice?.recordingID == recordingID ? notice?.text : reason
         notice = Message(text: [before, text].compactMap(\.self).joined(separator: "\n"), recordingID: recordingID)
     }
 
+    /// What was said about the last try is over. What comes from now on belongs to the new one.
+    mutating func retrying(_ id: String) { if notice?.recordingID == id { notice = nil } }
+
     /// The result of a Retry. It replaces only what the bar says about that recording.
     mutating func retried(_ id: String, stillFailing reason: String?) {
-        if notice?.recordingID == id { notice = nil }
         if problem?.recordingID == id { problem = reason.map { Message(text: $0, recordingID: id) } }
     }
 
