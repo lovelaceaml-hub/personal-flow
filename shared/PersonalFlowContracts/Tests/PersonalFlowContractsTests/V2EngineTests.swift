@@ -580,9 +580,10 @@ struct V2EngineTests {
         #expect(FileManager.default.fileExists(atPath: recording.path))
     }
 
-    @Test("TextPipeline Smart Clean bypasses polish only on crisp Auto sentences")
+    @Test("Only a very short clean reply is delivered without asking a service")
     func smartCleanBypass() {
-        #expect(TextPipeline.shouldSkipPolish("Let us meet at three today.", tone: nil) == "already_clean")
+        #expect(TextPipeline.shouldSkipPolish("Let us meet at three.", tone: nil) == "already_clean")
+        #expect(TextPipeline.shouldSkipPolish("Let us meet at three today.", tone: nil) == nil)
         #expect(TextPipeline.shouldSkipPolish("Hey um let us meet at three.", tone: nil) == nil)
         #expect(TextPipeline.shouldSkipPolish("Send the the report now.", tone: nil) == nil)
         #expect(TextPipeline.shouldSkipPolish("Meet Tuesday no wait Wednesday.", tone: nil) == nil)
@@ -829,7 +830,7 @@ struct V2EngineTests {
         let casual = ToneProfile(id: "casual", name: "Casual", instructions: "")
         let email = ToneProfile(id: "email", name: "Email", instructions: "")
 
-        #expect(TextPipeline.shouldSkipPolish("Let us test this quick fix.", tone: technical) == "already_clean")
+        #expect(TextPipeline.shouldSkipPolish("Test this quick fix.", tone: technical) == "already_clean")
         #expect(TextPipeline.shouldSkipPolish("Sounds good to me.", tone: casual) == "already_clean")
         #expect(TextPipeline.shouldSkipPolish("Let us test this quick fix.", tone: email) == nil)
     }
