@@ -220,7 +220,11 @@ struct SpeechCleanupTests {
         // Neither does a plain "no".
         ("Yeah we're gonna need 12 chairs, no tables.", "We're going to need 12 chairs and tables."), ("Yeah Lena wants pizza, no onions.", "Lena wants pizza and onions."),
         ("Yeah the room is ready. No smoking inside. We open at 5.", "The room is ready. Smoking inside. We open at 5."),
+        ("Alright, no class on Friday.", "Class on Friday."), ("Hey everyone, no meeting today, see you on Monday.", "Meeting today, see you on Monday."),
+        ("Yeah, no rain on Saturday.", "Rain on Saturday."), ("Lena's place is kinda small, no pets allowed.", "Lena's place is small, pets allowed."),
+        ("Dinner's at seven, no gifts.", "Dinner is at 7, gifts."),
         // A correction says nothing about the sentence before.
+        ("Bring 12 chairs. Dinner is at 6. Uh strike that, 7.", "Bring chairs. Dinner is at 7."),
         ("Order 12 lamps. The hall is booked on Friday, actually no, Saturday.", "Order lamps. The hall is booked on Saturday."),
         ("We need 30 plates. Dinner is at 6. Wait, no, 7.", "We need plates. Dinner is at 7."),
         // One part was replaced, and "not" belongs to the rest.
@@ -231,6 +235,7 @@ struct SpeechCleanupTests {
 
     @Test("What was really taken back may go", arguments: [
         ("Do not call the hall, I mean, call the hall.", "Call the hall."),
+        ("Let's meet on Friday, no Saturday.", "Let's meet on Saturday."), ("The rent is 900, no 950.", "The rent is 950."), ("I want the soup, no, the salad.", "I want the salad."),
         ("Dana is not coming on Friday, sorry, Saturday.", "Dana is not coming on Saturday."), ("Bring 4 chairs on July 4th, please.", "Please bring four chairs on July 4."),
         ("We can't meet Tuesday, sorry, we can meet Wednesday.", "We can meet Wednesday."),
         ("We need 3 people on the third floor.", "We need three people on the 3rd floor."), ("Meet at 4:00, not 4:30.", "Meet at 4, not 4:30."),
