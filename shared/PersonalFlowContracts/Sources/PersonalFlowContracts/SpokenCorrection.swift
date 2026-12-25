@@ -30,17 +30,80 @@ enum SpokenCorrection {
         phrase.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)) != nil
     }
 
-    /// What may have been taken back: each phrase and up to two sentences before it, as offsets in an `NSString`. One
-    /// correction says nothing about the rest of a long dictation.
-    static func reach(in text: String) -> IndexSet {
+    // MARK: - Words that often correct
+
+    /// Every phrase that may correct something, for all checks and for the choice to skip cleanup. Most are ordinary words too,
+    /// so on their own they prove nothing: "I am sorry we lost 12 seats", "It actually costs 30".
+    static let phrases = "no,? (?:wait|it|that|make|sorry|not)|wait|sorry|i mean|i meant|make (?:that|it)|scratch that|rather|actually|hang on|hold on|correction"
+    static let anywhere = #"\b(?:"# + phrases + #"|no|never\s?mind|let's say)\b"#
+
+    /// Those phrases after a pause, where they stand between a first try and a second one. "Sorry", "I meant" and "or rather" are
+    /// also said without a pause: "tell Ruben sorry tell Ines".
+    static let likely = #"(?:(?<=[\p{L}\p{N}%'’][,.;…–—-]{1,3}\s{1,2})|(?<=[\p{L}\p{N}%'’]\s[–—-]\s))(?:(?:oh|um|uh)[,.]?\s+)?(?:"#
+        + #"(?:no[,.…]*\s+)?(?:sorry|i meant?|actually|(?:or\s+)?rather|wait|hang on|hold on|correction)\b|no\b(?=[,.…–—-]*\s+[\p{L}\p{N}$]))"#
+        + #"|(?<=\w\s)(?<!\b(?:i'm|i’m|am|we're|we’re|are|is|was|be|so|very|really|say|said|feel|and|but)\s)(?:sorry|i meant|or rather)\b(?=[,.…–—-]*\s+[\p{L}\p{N}$])"#
+        + #"|(?<=[\p{N}%]\s)no\b(?=\s+[\p{N}$])"#
+    private static let likelyPhrase = try! NSRegularExpression(pattern: likely, options: .caseInsensitive)
+
+    // MARK: - What was taken back
+
+    /// A stretch of the spoken text that may have been taken back, up to the end of the phrase that did it.
+    struct Reach {
+        let range: NSRange, cue: NSRange
+        /// "No wait" says so itself. "Sorry" only does when something before it is gone.
+        let isSure: Bool
+    }
+
+    /// One correction says nothing about the rest of a long dictation: a sure phrase takes back at most the two sentences before
+    /// it, and any other one the sentence it stands in or, at the start of a sentence, the one before.
+    static func reaches(in text: String) -> [Reach] {
         let ns = text as NSString, whole = NSRange(location: 0, length: ns.length)
         let ends = sentenceEnd.matches(in: text, range: whole).map { NSMaxRange($0.range) }
-        var reach = IndexSet()
-        for cue in phrase.matches(in: text, range: whole) {
-            // The end right before the phrase closes the sentence that it takes back.
-            let starts = ends.filter { $0 < cue.range.location }.suffix(2)
-            reach.insert(integersIn: (starts.count == 2 ? starts.first! : 0)..<NSMaxRange(cue.range))
+        func found(_ regex: NSRegularExpression, isSure: Bool) -> [Reach] {
+            regex.matches(in: text, range: whole).map { match in
+                // The end right before the phrase closes the sentence that it takes back.
+                let starts = ends.filter { $0 < match.range.location }.suffix(isSure ? 2 : 1)
+                let start = starts.count == (isSure ? 2 : 1) ? starts.first! : 0
+                return Reach(range: NSRange(location: start, length: NSMaxRange(match.range) - start), cue: match.range, isSure: isSure)
+            }
         }
-        return reach
+        let sure = found(phrase, isSure: true)
+        return sure + found(likelyPhrase, isSure: false).filter { one in !sure.contains { NSIntersectionRange($0.cue, one.cue).length > 0 } }
     }
+
+    /// What the cleanup `candidate` may leave out. A phrase that is still in it corrected nothing: "Can you make that call today?"
+    static func takenBack(in text: String, by candidate: String) -> [Reach] {
+        let ns = text as NSString, said = words(text), written = words(candidate), left = Set(written)
+        func count(_ phrase: [String], in words: [String]) -> Int {
+            guard !phrase.isEmpty, words.count >= phrase.count else { return 0 }
+            return (0...(words.count - phrase.count)).count { Array(words[$0..<($0 + phrase.count)]) == phrase }
+        }
+        return reaches(in: text).filter { reach in
+            let cue = words(ns.substring(with: reach.cue))
+            guard count(cue, in: written) < count(cue, in: said) else { return false }
+            guard !reach.isSure else { return true }
+            // "Do not call the hall. Actually, I will be late." takes nothing back, and all of its first sentence is still there.
+            let tried = words(ns.substring(with: NSRange(location: reach.range.location, length: reach.cue.location - reach.range.location)))
+            let before = tried.filter(saysSomething), after = words(ns.substring(from: NSMaxRange(reach.cue)).prefix(300).description)
+            return before.contains { !left.contains($0) } || Set(before).intersection(after).count >= 2
+                // "The last 30 days, no, sorry, the last 90"
+                || tried.contains { isNumber($0) && !left.contains($0) } && after.contains(where: isNumber)
+        }
+    }
+
+    private static func words(_ text: String) -> [String] {
+        text.lowercased().replacingOccurrences(of: "’", with: "'").split { !($0.isLetter || $0.isNumber || $0 == "'") }.map(String.init)
+    }
+
+    private static func isNumber(_ word: String) -> Bool { word.contains(where: \.isNumber) || SpokenNumbers.isPart(word) }
+
+    private static func saysSomething(_ word: String) -> Bool {
+        word.count >= 3 && !SpokenNumbers.isPart(word) && !word.contains(where: \.isNumber) && !small.contains(word) && !word.hasSuffix("n't")
+    }
+
+    private static let small: Set = [
+        "the", "and", "but", "for", "with", "that", "this", "then", "than", "them", "they", "you", "your", "our", "his", "her", "its", "she", "him", "are", "was",
+        "were", "has", "had", "have", "not", "never", "yet", "still", "just", "very", "really", "also", "too", "well", "okay", "like", "know", "mean", "basically",
+        "sort", "kind", "umm", "uhh", "erm", "hmm", "actually", "maybe", "perhaps", "probably", "might", "may", "will", "would", "could", "should", "can", "cannot", "there", "it's", "i'm",
+    ]
 }

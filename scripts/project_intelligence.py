@@ -38,7 +38,8 @@ TYPES = {
     "initiative": (NINE, {"why", "serves", "done_when", "size"}),
     "defect": (NINE, {"confidence", "evidence"}),
     "governance": (NINE, GOVERNANCE),
-    "assumption": ({"untested", "working", "proved", "disproved"}, {"confidence", "evidence", "if_wrong", "test", "review_by"}),
+    # "gone": what the assumption was about no longer exists, so it can never be tested.
+    "assumption": ({"untested", "working", "proved", "disproved", "gone"}, {"confidence", "evidence", "if_wrong", "test", "review_by"}),
     "risk": ({"watching", "happened", "gone"}, {"impact", "evidence", "response", "review_by"}),
     "decision": ({"decided", "replaced"}, {"why", "revisit_if"}),
     "opportunity": ({"proposed", "accepted", "rejected"}, {"evidence", "size"}),
@@ -179,7 +180,8 @@ def render(items):
                                              for i in of("defect", *WORK)]),
             "## Risks and assumptions", "", *table(["", "What", "State", "Look again"],
                                                      [[i["id"], i["title"], i["status"], i["review_by"]]
-                                                      for i in of("risk", "watching") + of("assumption")])]
+                                                      for i in of("risk", "watching") + of("assumption")
+                                                      if i["status"] not in CLOSED])]
     for heading, kind, statuses, field in (("Experiments", "experiment", ("running",), "expected"),
                                            ("Opportunities", "opportunity", ("proposed", "accepted"), "evidence"),
                                            ("Open questions", "question", ("open",), "why"),
