@@ -247,7 +247,7 @@ struct AskModelTests {
             try database.upsertNote(QuickNote(id: "n", title: "Porch", body: "The paint is green"))
             try await records.archive.save(MeetingRecord(title: "Shed", segments: [MeetingSegment(start: 0, end: 5, text: "Fix the roof.")]))
             await records.reloadMeetings()
-            func model() -> AskModel {
+            @MainActor func model() -> AskModel {
                 AskModel(records: records, directory: root, defaults: defaults) { _, passages, _, _ in .init(text: "Green.", used: Array(passages.indices)) }
             }
             let first = model()
