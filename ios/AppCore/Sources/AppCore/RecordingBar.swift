@@ -86,7 +86,7 @@ private struct RecordingBarInset: ViewModifier {
         #if DEBUG
         if let sample = RecordingBarPreview.state { return sample }
         #endif
-        return RecordingBarState(isRecording: host.activity == .recording, isTranscribing: host.activity == .processing,
+        return RecordingBarState(isRecording: host.activity == .recording && !host.isDictating, isTranscribing: host.activity == .processing,
                                  seconds: host.recordedSeconds, problem: host.messages.problem?.text, notice: host.messages.notice?.text,
                                  deleted: host.records.pendingDelete?.message)
     }

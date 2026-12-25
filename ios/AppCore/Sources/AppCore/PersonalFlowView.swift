@@ -39,6 +39,8 @@ public struct PersonalFlowView: View {
             SideMenu(host: host)
         }
         .animation(.easeOut(duration: 0.25), value: host.sidePage)
+        // Over every place, the side menu and its pages.
+        .overlay { if host.isDictating { ContinuousDictationPage(host: host) } }
         .notetakerSheets(host.notetaker)
         .flowTint()
         .problemAlert(Binding(get: { host.records.problem }, set: { host.records.problem = $0 }))

@@ -159,6 +159,16 @@ For a long message, select all of it first, because some apps show the keyboard 
 - While you record, tap the style's name to use another one once.
 - The text around your cursor helps to spell names. Say the layout as you go: “new paragraph”, “bullet point”, “number one”. [Everything you can say](WRITING-AND-MEETINGS.md#smart-formatting-and-lists).
 
+**Continuous dictation** lets you change apps while you talk. Switch it on in **Settings**. It is off at first.
+
+1. Tap the waveform and speak when the panel shows **Listening**. Personal Flow does not open.
+2. Change pages or apps and keep talking. The microphone stays on after you leave the keyboard, and the orange dot shows it. The next keyboard you open shows the same dictation, with **×** and the check mark to stop it.
+3. Tap the check mark in the app where the text belongs. If you move the cursor before the words arrive, they wait for **Insert**.
+
+To talk with the phone locked, or to have **Stop** always in sight, start with **Dictate** instead. Add it to Control Center, the Lock Screen or the Action Button. It listens without opening Personal Flow, and the Dynamic Island shows it with **Stop**. Finish in any keyboard, or press **Dictate** again to stop and save. It also stops a recording that a keyboard started. It needs Live Activities.
+
+The keyboard's recording ends by itself after just under 4 minutes, and one started with **Dictate** after 5. Both say so half a minute before, on the keyboard or in the Dynamic Island. After you have changed apps, the words appear when you finish, not while you speak. If iPhone, a call or a limit ends the recording, nothing is typed: it is in Today, and the keyboard offers **Retry**. If the keyboard gets no sound, it says so after a few seconds and offers **Open App**, and Personal Flow listens instead.
+
 **Full Access** (iPhone Settings → Personal Flow) is needed for dictation, rewriting in a style, snippets and **Open App**. Typing, swiping, suggestions and emoji work without it.
 
 **Find your way around.** The three lines at the upper left open **Format and settings**: the four ways to format your text, then four groups of settings: **Typing**, **Swipe**, **Privacy** and **Layout**. **Open App** beside **Done** opens Today and sends no text. If iOS keeps the keyboard on screen, open Personal Flow from the Home Screen. **123**, **#+=** and **ABC** change the keys. The Return key says **Search** or **Send** where it does that. The wide blank key is the spacebar.

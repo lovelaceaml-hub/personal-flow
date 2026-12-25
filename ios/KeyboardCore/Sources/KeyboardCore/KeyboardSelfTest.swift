@@ -9,6 +9,177 @@ public enum KeyboardSelfTest {
     // Only the mounted synthetic-field exercise subscribes to this callback.
     static var inspectWords: (([String]) -> Void)?
 
+    /// The app's side is played here with its own store, as the app is another process. No microphone is used.
+    private static func continuousChecks(_ input: KeyboardDictation, target: Field, database: FlowDatabase,
+                                         coordinator: DictationCoordinator,
+                                         waitFor: @MainActor (() -> Bool) async -> Bool) async -> [String: Bool] {
+        var checks: [String: Bool] = [:]
+        let app = ContinuousDictationStore(database: database)
+        let text = target.field.text ?? "", cursor = target.field.selectedRange
+        func start() -> String? {
+            input.requestContinuousDictation()
+            guard let request = app.takeRequest(), (try? app.begin(request)) != nil else { return nil }
+            try? toneWAV(seconds: 2).write(to: coordinator.continuousRecording(request.id))
+            _ = try? app.report(request.id, level: 0.5, seconds: 2)
+            return request.id
+        }
+        /// As when the keyboard opens: its page is ready before anybody taps the mic.
+        func showAgain() async {
+            input.refreshFromHost()
+            try? await Task.sleep(for: .milliseconds(800))
+        }
+        func save(_ id: String, _ ending: ContinuousDictation.Ending?) {
+            let saved = (try? coordinator.keepContinuousDictation(id)) ?? false
+            app.end(id, ending, saved: saved, seconds: 2)
+        }
+        defer {
+            try? database.setSettings([ContinuousDictation.enabledSetting: "false"])
+            input.refreshFromHost()
+        }
+
+        input.refreshFromHost()
+        input.requestContinuousDictation()
+        checks["continuousOffByDefault"] = !input.isContinuous && app.current == nil
+        try? database.setSettings([ContinuousDictation.enabledSetting: "true"])
+        input.refreshFromHost()
+
+        guard let id = start() else { checks["continuousStarts"] = false; return checks }
+        let shown = await waitFor { input.phase == .recording }
+        checks["continuousStarts"] = shown && input.isMicrophoneReady && input.recordedSeconds == 2 && input.inputLevel == 0.5
+        // The person changes apps: the keyboard goes and comes back, and the recording does not notice.
+        input.keyboardDidHide()
+        let goesOn = input.phase == .warmIdle && app.current?.phase == .recording
+        input.refreshFromHost()
+        checks["continuousSurvivesAppChange"] = goesOn && input.phase == .recording && input.continuousID == id
+
+        target.moveCursor(by: text.count)
+        input.stopDictation()
+        let asked = app.current?.phase == .finishing && input.phase == .processing
+        save(id, nil)
+        let typed = await waitFor { input.phase == .warmIdle }
+        let once = (target.field.text ?? "").components(separatedBy: "blue notebook").count
+            == text.components(separatedBy: "blue notebook").count + 1
+        try? await Task.sleep(for: .milliseconds(700))
+        checks["continuousTypedOnce"] = asked && typed && once && app.current == nil && input.phase == .warmIdle
+
+        // Finished in one field, but the cursor has moved: the words wait for a tap.
+        if let moved = start(), await waitFor({ input.phase == .recording }) {
+            let before = target.field.text
+            input.stopDictation()
+            target.moveCursor(by: -1)
+            save(moved, nil)
+            checks["continuousWaitsAfterMove"] = await waitFor {
+                if case .ready(let result) = input.phase { !result.mayAutoInsert } else { false }
+            } && target.field.text == before
+            input.dismissResult()
+        }
+        // A call ends it: nothing is typed, and Retry has the recording.
+        if let called = start(), await waitFor({ input.phase == .recording }) {
+            let before = target.field.text
+            save(called, .interrupted)
+            checks["continuousCallIsSaved"] = await waitFor {
+                if case .failed(let failure) = input.phase { failure.retryID == called } else { false }
+            } && target.field.text == before
+            input.clearFailure()
+        }
+        if let cancelled = start(), await waitFor({ input.phase == .recording }) {
+            input.cancelDictation()
+            checks["continuousCancel"] = app.current?.id == cancelled && app.current?.phase == .cancelling
+                && input.phase == .warmIdle
+            app.drop(cancelled)
+        }
+        // The keyboard records by itself, hides, and another app's keyboard takes over.
+        target.moveCursor(by: target.field.text.count)
+        input.startDictation()
+        checks["inPlaceStarts"] = await waitFor { input.isMicrophoneReady || !input.phase.isBusy } && input.isMicrophoneReady
+            && input.continuousID == nil && app.current?.byKeyboard == true
+        try? await Task.sleep(for: .milliseconds(700))
+        input.keyboardDidHide()
+        let handed = app.current
+        checks["inPlaceOutlivesKeyboard"] = input.phase == .warmIdle && handed?.phase == .recording && handed?.byKeyboard == true
+        try? await Task.sleep(for: .milliseconds(1_200)) // No keyboard is on screen.
+        let next = KeyboardDictation(testing: coordinator, target: target)
+        let nextHost = UIView(frame: CGRect(x: 0, y: 0, width: 4, height: 4))
+        target.field.superview?.addSubview(nextHost)
+        next.attachMicHost(nextHost)
+        next.refreshFromHost()
+        checks["inPlaceNextKeyboard"] = next.phase == .recording && next.continuousID == handed?.id && next.recordedSeconds > 1.5
+        // Nearly all of the time away brought sound.
+        let heard = app.hiddenSound.last
+        checks["inPlaceNumbers"] = heard.map { $0.away > 1 && $0.sound > $0.away * 0.7 && $0.ending == nil } ?? false
+        try? await Task.sleep(for: .milliseconds(400))
+        next.stopDictation()
+        checks["inPlaceFinishes"] = await waitFor {
+            if case .ready(let result) = next.phase { result.mayAutoInsert && result.text.contains("lue notebook") } else { false }
+        } && app.current == nil && HiddenCapture.live == nil
+            && handed.map { FileManager.default.fileExists(atPath: coordinator.continuousRecording($0.id).path) } == true
+        next.cancelDictation()
+        nextHost.removeFromSuperview()
+
+        // Cancelled by the same keyboard after it was away: the microphone is let go and nothing is offered.
+        await showAgain()
+        input.startDictation()
+        checks["inPlaceCancel"] = false
+        if await waitFor({ input.isMicrophoneReady || !input.phase.isBusy }), input.isMicrophoneReady {
+            input.keyboardDidHide()
+            input.refreshFromHost()
+            let back = input.phase == .recording && input.continuousID != nil
+            input.cancelDictation()
+            checks["inPlaceCancel"] = await waitFor { HiddenCapture.live == nil } && back && app.current == nil && input.phase == .warmIdle
+        }
+        // From 3 seconds on it stays in Today, and the keyboard offers it once it is saved there.
+        await showAgain()
+        input.startDictation()
+        checks["inPlaceCancelKeeps"] = false
+        if await waitFor({ input.isMicrophoneReady || !input.phase.isBusy }), input.isMicrophoneReady, let own = app.current?.id {
+            try? await Task.sleep(for: .milliseconds(4_000))
+            input.keyboardDidHide()
+            input.refreshFromHost()
+            try? await Task.sleep(for: .milliseconds(500))
+            let shown = input.continuousID == own
+            input.cancelKeepingRecording()
+            checks["inPlaceCancelKeeps"] = await waitFor {
+                if case .failed(let failure) = input.phase { failure.retryID == own } else { false }
+            } && shown && app.current == nil && database.historyItem(id: own)?.needsRetry == false
+            input.clearFailure()
+        }
+        // The Dictate control ends the keyboard's own recording, which is saved and offered.
+        await showAgain()
+        input.startDictation()
+        checks["inPlaceControl"] = false
+        if await waitFor({ input.isMicrophoneReady || !input.phase.isBusy }), input.isMicrophoneReady, let own = app.current?.id {
+            try? await Task.sleep(for: .milliseconds(1_000))
+            let asked = app.finish(own)
+            checks["inPlaceControl"] = await waitFor {
+                if case .failed(let failure) = input.phase { failure.retryID == own } else { false }
+            } && asked && app.current == nil
+            input.clearFailure()
+        }
+        // Only zeros from the microphone: the app is offered.
+        input.testTone(0)
+        input.startDictation()
+        // Up to 4 seconds each: the page loads and starts, and then 3 seconds of zeros.
+        _ = await waitFor { !input.phase.isBusy }
+        checks["inPlaceNoSound"] = await waitFor { !input.phase.isBusy } && input.phase == .failed(.noSoundHere)
+        input.testTone(440)
+        input.clearFailure()
+
+        // The checks after these go on where the cursor was.
+        target.field.text = text
+        target.field.selectedRange = cursor
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        return checks
+    }
+
+    private static func toneWAV(seconds: Int) -> Data {
+        var data = WebMicRecorder.wavHeader(dataBytes: seconds * 32_000)
+        for frame in 0..<(seconds * 16_000) {
+            withUnsafeBytes(of: Int16(sin(Double(frame) * 0.17) * 9_000).littleEndian) { data.append(contentsOf: $0) }
+        }
+        return data
+    }
+
     /// These counts compare first-party spelling guesses with the actual
     /// ranking pipeline. UITextChecker is not Apple's full keyboard.
     public static func spellingReference() -> [String: Int] {
@@ -628,10 +799,12 @@ public enum KeyboardSelfTest {
         let kept = db.listHistory().filter { $0.state == .cancelled && $0.canRetry && !$0.needsRetry }
         checks["cancelKeepsRecording"] = kept.count == 1 && kept.first?.id == offered && target.field.text == beforeHide
         input.clearFailure()
+        checks["twoResults"] = db.listHistory().filter { $0.state == .delivered && $0.selectionOriginal == nil }.count == 2
+        for (name, passed) in await continuousChecks(input, target: target, database: db, coordinator: coordinator,
+                                                     waitFor: waitFor) { checks[name] = passed }
         input.refreshFromHost(hasFullAccess: false)
         input.startDictation()
         checks["accessRevoked"] = input.blocker == .fullAccessOff && !input.phase.isBusy
-        checks["twoResults"] = db.listHistory().filter { $0.state == .delivered && $0.selectionOriginal == nil }.count == 2
         let before = target.field.text
         input.testAction = .openEmoji
         checks["emojiOpens"] = await waitFor { input.emojiPanelReady }

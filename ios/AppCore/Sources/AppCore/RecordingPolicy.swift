@@ -32,6 +32,18 @@ enum RecordingPolicy {
 
     enum EndReason: Equatable, Sendable {
         case asked, interrupted, audioReset, inputLost, limit
+        /// The person closed the app while a continuous dictation was running.
+        case appClosed
+
+        /// What the keyboards say about a continuous dictation. Nil when a keyboard asked for the end.
+        func ending(askedByKeyboard: Bool) -> ContinuousDictation.Ending? {
+            switch self {
+            case .asked: askedByKeyboard ? nil : .stopped
+            case .interrupted, .audioReset, .inputLost: .interrupted
+            case .limit: .limit
+            case .appClosed: .appClosed
+            }
+        }
 
         var notice: String? {
             switch self {
@@ -40,6 +52,7 @@ enum RecordingPolicy {
             case .audioReset: "iPhone audio restarted. Everything before that was saved."
             case .inputLost: "The microphone stopped. Everything before that was saved."
             case .limit: "Quick Notes stop at 20 minutes. This one was saved."
+            case .appClosed: "Personal Flow was closed. Everything before that was saved."
             }
         }
     }
@@ -77,12 +90,82 @@ enum RecordingPolicy {
         return .transcribe
     }
 
+    /// Closes a continuous dictation: the audio is saved first, and only then do the keyboards hear
+    /// about it. Returns whether something was saved.
+    @discardableResult
+    static func close(_ audio: CapturedAudio?, dictation id: String, styleID: String?, reason: EndReason, askedByKeyboard: Bool,
+                      coordinator: DictationCoordinator, store: ContinuousDictationStore) -> Bool {
+        var ending = reason.ending(askedByKeyboard: askedByKeyboard)
+        var saved = false
+        let seconds = audio?.seconds ?? 0
+        switch outcome(of: audio) {
+        case .discard:
+            if let audio { try? FileManager.default.removeItem(at: audio.url) }
+            ending = .noSpeech
+        case .transcribe:
+            saved = (try? coordinator.keepContinuousDictation(id, styleID: styleID)) ?? false
+            if !saved { ending = .notSaved }
+        case .keepForRetry(let code, let message):
+            // Silence sent to a transcriber is how invented sentences appear, so nobody types this one unasked.
+            if audio?.complete == true { ending = .tooQuiet }
+            saved = (try? coordinator.keepContinuousDictation(id, styleID: styleID, code: code, message: message)) ?? false
+            if !saved { ending = .notSaved }
+        }
+        if store.end(id, ending, saved: saved, complete: audio?.complete ?? false, seconds: seconds) {
+            coordinator.dropContinuousDictation(id, seconds: seconds, styleID: styleID)
+            return false
+        }
+        return saved
+    }
+
     /// The rule is shared with the keyboard.
     static func cancel(_ audio: CapturedAudio?, requestID: String, coordinator: DictationCoordinator,
-                       styleID: String? = nil) -> DictationCoordinator.CancelledRecording {
+                       source: AudioSourceKind = .iPhoneNote, styleID: String? = nil) -> DictationCoordinator.CancelledRecording {
         guard let audio else { return .dropped }
         return coordinator.cancelRecording(requestID: requestID, audioURL: audio.url, seconds: audio.seconds,
-                                           source: .iPhoneNote, styleID: styleID)
+                                           source: source, styleID: styleID)
+    }
+}
+
+/// What the app does next while it records a continuous dictation. It looks several times a second.
+struct DictationWatch {
+    enum Step: Equatable {
+        case goOn
+        /// Renew the sign that the microphone is on. `warns` is true once, when the end is near.
+        case showSign(endsSoon: Bool, warns: Bool)
+        case finish(RecordingPolicy.EndReason, askedByKeyboard: Bool)
+        case cancel
+    }
+
+    /// Well under the 45 seconds after which the sign says that it stopped.
+    static let signInterval: TimeInterval = 20
+    private var stall: CaptureStall
+    private var signAt: TimeInterval
+    private var warned = false
+
+    init(now: TimeInterval) {
+        stall = CaptureStall(now: now)
+        signAt = now
+    }
+
+    /// `report` gives what the shared file says. It throws when the file is busy, which is over a moment later.
+    mutating func step(seconds: Double, now: TimeInterval, report: () throws -> ContinuousDictation.Phase?) -> Step {
+        do {
+            switch try report() {
+            case .finishing: return .finish(.asked, askedByKeyboard: true)
+            case .cancelling: return .cancel
+            // A keyboard already saved it, because this app was silent for too long.
+            case nil: return .finish(.interrupted, askedByKeyboard: false)
+            default: break
+            }
+        } catch {}
+        if seconds >= ContinuousDictation.maxSeconds { return .finish(.limit, askedByKeyboard: false) }
+        if stall.isStalled(captured: seconds, now: now) { return .finish(.inputLost, askedByKeyboard: false) }
+        let warns = ContinuousDictation.isNearEnd(seconds, byKeyboard: false) && !warned
+        guard warns || now - signAt >= Self.signInterval else { return .goOn }
+        signAt = now
+        warned = warned || warns
+        return .showSign(endsSoon: warned, warns: warns)
     }
 }
 

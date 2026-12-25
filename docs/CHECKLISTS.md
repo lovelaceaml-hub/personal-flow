@@ -77,6 +77,40 @@ By hand:
 8. **Pins:** pin and unpin a note on each device. The order follows after a sync, and the clipboard is untouched. On the Mac, pin while editing and reopen the window.
 9. **Sync:** dictate twice in a row with the keyboard and switch to another app. Wait five minutes, open the keyboard again, wait a minute and open the Mac window: both are there. Delete one on the iPhone, wait another minute and open the Mac window again: it is gone.
 
+### Continuous dictation
+
+Only a real iPhone can prove these. Use a build with the switch on, Notes, Safari and made-up sentences. Count aloud while you change apps: a missing number shows where sound was lost.
+
+In the keyboard. After steps 2 to 4 open Personal Flow and write down the newest line under **Sound while the keyboard was away**, for example `12 of 12 s`. The same number twice means that nothing was lost:
+
+1. **Start:** in Notes tap the waveform. **Listening** appears in place, and Personal Flow does not open.
+2. **Change pages:** count to 10, go back to the list of notes, open another note and its keyboard. It shows the same time. Tap the check mark: every number is there, once.
+3. **Change apps:** count to 20 while you go from Notes to Safari, and open the keyboard in its search field. Note whether it still says **Listening** or offers **Retry**, and which numbers are missing.
+4. **Lock:** count to 20, and lock the phone from 5 to 15. Unlock, open the keyboard and note the same.
+5. **How long:** in Notes start, go to the Home Screen and keep counting. The orange dot goes away before 4 minutes have passed. Note when. The next keyboard offers **Retry**, with everything up to that moment, and types nothing by itself.
+6. **Right place:** finish in Safari: the text is in Safari and not in Notes. Then finish and tap another field at once: the words wait for **Insert**.
+7. **Mic in use:** start a recording in Voice Memos, then dictate in Notes. After 3 to 6 seconds the keyboard offers **Open App**. After a tap Personal Flow opens and listens, or says why it cannot.
+
+With **Dictate**. Add it to Control Center, the Lock Screen and the Action Button first:
+
+8. **Closed app:** swipe Personal Flow away, then press **Dictate** in Control Center. Personal Flow does not open. The Dynamic Island shows the recording. Open a keyboard, which shows the same time, and tap the check mark.
+9. **Other places:** repeat 8 with the Action Button, and on the Lock Screen while the phone is locked.
+10. **Lock and apps:** start with the Action Button, count to 60, change apps twice and lock the phone in between. No number is missing.
+11. **Stop:** press **Stop** in the Dynamic Island, and next time press **Dictate** again. Each time the orange dot goes away, Personal Flow stays closed, and the next keyboard offers **Retry**.
+12. **One at a time:** start in the keyboard, then press **Dictate** in Control Center. The recording stops, and the keyboard offers **Retry**. No second one starts.
+13. **Close the app:** swipe Personal Flow away while talking. The orange dot and the sign go away. The next keyboard offers **Retry**.
+14. **Limit:** leave one running for 5 minutes. At 4:30 the Dynamic Island opens for a moment and says **Ends at 5:00**. At 5:00 it ends and is in Today.
+15. **No Live Activities:** turn them off for Personal Flow in the iPhone’s Settings. **Dictate** says what is needed, and the orange dot stays off.
+
+With both ways:
+
+16. **Call:** take a call while talking. The keyboard says the mic was interrupted. **Retry** types what came before the call.
+17. **No network:** turn on Airplane Mode while talking and finish. The keyboard offers **Retry**. It works after Airplane Mode is off.
+18. **AirPods:** connect them and take them out while talking. Note whether the recording goes on.
+19. **Style:** pick another style while talking, change apps and finish there. That style is used.
+20. **Not started by you:** open `personalflow://dictate` from Safari. Personal Flow opens and the orange dot stays off.
+21. **Off:** switch it off. Hiding the keyboard stops the recording as before, and **Dictate** says that it is off.
+
 ### After a change to typing or swiping
 
 - **Fast thumbs:** type quickly with two thumbs, and press Space, Shift and Delete while a letter is held. No letter is missing or out of order. A thumb that slides a little inside a letter types it once. In a long swipe the first letters still count.

@@ -235,7 +235,7 @@ verify_simulator() {
   data="$(perl -e 'alarm 15; exec @ARGV' xcrun simctl get_app_container "$SIMULATOR" com.anthony.personalflow data)" || return
   report="$data/Documents/webmic-selftest.json"
 
-  local deadline=$((SECONDS + 100))
+  local deadline=$((SECONDS + 160))
   while [ ! "$report" -nt "$LOG_DIR/sim-start" ] && [ "$SECONDS" -lt "$deadline" ]; do sleep 1; done
   [ "$report" -nt "$LOG_DIR/sim-start" ] || return 1
   if [ -n "${PF_KEYBOARD_PREVIEW_DIR:-}" ]; then
@@ -275,7 +275,11 @@ flags = ("routeSettings", "routeSetup", "routeHome", "keyboardAppScheme", "appLa
          "hundredSwipes", "warmSwipeUnder100ms", "detachedProxy", "detachedField",
          "continuousSwipes", "swipeCorrection", "manualSwipe", "staleSwipeRejected",
          "delayedSwipeContext", "refreshedSwipe", "emojiSwipeSpace", "settingsSwipeSpace",
-         "swipe", "autoInsert", "undo", "reviewAfterMove", "manualInsert", "accessRevoked", "twoResults", "quickNoteAudio")
+         "swipe", "autoInsert", "undo", "reviewAfterMove", "manualInsert", "accessRevoked", "twoResults", "quickNoteAudio",
+         "continuousOffByDefault", "continuousStarts", "continuousSurvivesAppChange", "continuousTypedOnce",
+         "continuousWaitsAfterMove", "continuousCallIsSaved", "continuousCancel",
+         "inPlaceStarts", "inPlaceOutlivesKeyboard", "inPlaceNextKeyboard", "inPlaceNumbers", "inPlaceFinishes",
+         "inPlaceCancel", "inPlaceCancelKeeps", "inPlaceControl", "inPlaceNoSound")
 passed = (
     all(report.get(flag) is True for flag in flags)
     and all(report.get(key) is True for key in ("emojiOpens", "emojiSearchLocal", "emojiInsert", "emojiDelete", "emojiReturn"))

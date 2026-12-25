@@ -4,6 +4,7 @@ import Foundation
 
 public extension Notification.Name {
     static let personalFlowStartQuickNote = Notification.Name("com.anthony.personalflow.intent.startQuickNote")
+    static let personalFlowStopRecording = Notification.Name("com.anthony.personalflow.intent.stopRecording")
 }
 
 public struct RecordQuickNoteIntent: AppIntent {

@@ -34,6 +34,8 @@ private struct NotetakerSheets: ViewModifier {
             #if DEBUG
             .task { await SampleNotetaker.show(in: notetaker) }
             #endif
+            // A sheet would hide that the microphone is on, and how to go back.
+            .onChange(of: notetaker.host.isDictating) { _, dictating in if dictating { notetaker.sheet = nil } }
             .onChange(of: scenePhase) { _, phase in if phase == .active { notetaker.becameActive() } else { notetaker.write() } }
             // The bar changes without a tap, so VoiceOver is told.
             .onChange(of: notetaker.ending) { _, ending in announce(ending?.words) }
