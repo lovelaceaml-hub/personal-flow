@@ -149,9 +149,12 @@ struct TypedToken {
               current.id == result.id, !result.hasSelection, current.after == result.after,
               result.before.hasSuffix(current.before.dropLast()),
               result.before.hasSuffix(literal.dropLast().suffix(24)) else { return nil }
+        // The letters that stay keep their touch points. Without one for each letter none can be matched to its tap.
+        let aligned = evidence.count == literal.filter(\.isLetter).count
+        let kept = literal.last?.isLetter == true ? evidence.dropLast() : evidence[...]
         return TypedToken(literal: String(literal.dropLast()), document: result,
                           preceding: preceding, previousSplit: nil,
-                          evidence: [], automaticInitial: automaticInitial,
+                          evidence: aligned ? Array(kept) : [], automaticInitial: automaticInitial,
                           prior: nil, older: nil,
                           recordedAt: ProcessInfo.processInfo.systemUptime)
     }

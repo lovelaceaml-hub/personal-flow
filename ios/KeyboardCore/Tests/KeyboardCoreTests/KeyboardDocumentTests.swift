@@ -45,6 +45,20 @@ struct KeyboardDocumentTests {
         #expect(next.removingLast(at: end, result: snapshot(id: UUID(), before: "a")) == nil)
     }
 
+    @Test func backspaceKeepsTheTouchPointsOfTheLettersThatStay() throws {
+        func touch(_ letter: String) -> TapCalibration.Evidence { .init(layout: .portrait, letter: letter, x: 0.2, y: 0.1) }
+        let first = try #require(TypedToken.recording("a", before: snapshot(before: ""), revision: 2, previous: nil,
+                                                      evidence: touch("a")))
+        let second = try #require(TypedToken.recording("b", before: snapshot(revision: 3, before: "a"), revision: 4,
+                                                       previous: first, evidence: touch("b")))
+        let shorter = second.removingLast(at: snapshot(revision: 5, before: "ab"), result: snapshot(revision: 6, before: "a"))
+        #expect(shorter?.evidence == [touch("a")])
+        // A letter without a touch point leaves none that can be matched.
+        let unknown = try #require(TypedToken.recording("b", before: snapshot(revision: 3, before: "a"), revision: 4, previous: first))
+        #expect(unknown.removingLast(at: snapshot(revision: 5, before: "ab"),
+                                     result: snapshot(revision: 6, before: "a"))?.evidence.isEmpty == true)
+    }
+
     @Test func twoPendingTapsKeepTheOriginalDeadlineAndRequireLiveTextForEdits() throws {
         let start = snapshot(before: "")
         let first = try #require(TypedToken.recording("a", before: start, revision: 2, previous: nil, now: 1))
