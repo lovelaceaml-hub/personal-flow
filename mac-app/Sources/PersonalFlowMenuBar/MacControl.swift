@@ -10,6 +10,9 @@ import PersonalFlowCore
 final class MacControl {
     struct Failure: Error { let message: String }
 
+    /// An app that did not open. Launching can take long, so nobody waits for it.
+    var onLateFailure: ((String) -> Void)?
+
     /// The app a question was about. After the yes, the same one has to be in front.
     struct Place: Equatable {
         let pid: pid_t
@@ -39,6 +42,7 @@ final class MacControl {
     }
 
     func run(_ command: VoiceCommand, in place: Place?, checked: Checked?) async throws {
+        try Task.checkCancellation()
         guard place == Self.place() else { throw Failure(message: "Another app came to the front. Nothing was done.") }
         if let checked, let place, !Self.same(checked.window, Self.window(of: place)) {
             throw Failure(message: "Another window came to the front. Nothing was done.")
@@ -126,15 +130,19 @@ final class MacControl {
         let running = NSWorkspace.shared.runningApplications.filter {
             $0.activationPolicy == .regular && VoiceCommandPolicy.comparable($0.localizedName ?? "") == wanted
         }
-        if let app = running.first, let url = app.bundleURL { return try await launch(url, spoken) }
+        if let app = running.first, let url = app.bundleURL { return launch(url, spoken) }
         let matches = await Task.detached { Self.installed(named: wanted) }.value
         guard let url = matches.first else { throw Failure(message: "No app is called “\(spoken.prefix(40))”.") }
-        try await launch(url, spoken)
+        try Task.checkCancellation()
+        launch(url, spoken)
     }
 
-    private func launch(_ url: URL, _ spoken: String) async throws {
-        do { _ = try await NSWorkspace.shared.openApplication(at: url, configuration: .init()) }
-        catch { throw Failure(message: "“\(spoken.prefix(40))” did not open.") }
+    private func launch(_ url: URL, _ spoken: String) {
+        let message = "“\(spoken.prefix(40))” did not open."
+        NSWorkspace.shared.openApplication(at: url, configuration: .init()) { [weak self] _, error in
+            guard error != nil else { return }
+            Task { @MainActor in self?.onLateFailure?(message) }
+        }
     }
 
     /// Apps in the usual folders whose name is exactly the one that was said. The Applications folder of the user is
@@ -182,9 +190,13 @@ final class MacControl {
     }
 
     private func closeWindow(in place: Place?) throws {
-        guard let button = AXFocus.element(AXFocus.attribute(try focusedWindow(in: place), kAXCloseButtonAttribute)),
-              AXUIElementPerformAction(button, kAXPressAction as CFString) == .success else {
+        guard let button = AXFocus.element(AXFocus.attribute(try focusedWindow(in: place), kAXCloseButtonAttribute)) else {
             throw Failure(message: "This window cannot be closed this way.")
+        }
+        switch AXUIElementPerformAction(button, kAXPressAction as CFString) {
+        case .success: break
+        case .cannotComplete: throw Failure(message: "The app did not answer. Look whether the window closed before you repeat it.")
+        default: throw Failure(message: "This window cannot be closed this way.")
         }
     }
 
@@ -239,7 +251,7 @@ final class MacControl {
         guard PersonalFlowInputEvent.post(key: CGKeyCode(key), flags: flags) else { throw Failure(message: "The key could not be sent.") }
     }
 
-    /// What the keyboard layout in use prints on a key.
+    /// What a key means together with Command. Some layouts change the letters only without it.
     private static func printed(on key: UInt16) -> String? {
         guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
               let property = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return nil }
@@ -248,7 +260,7 @@ final class MacControl {
         var characters = [UniChar](repeating: 0, count: 4)
         let status = data.withUnsafeBytes { bytes -> OSStatus in
             guard let layout = bytes.bindMemory(to: UCKeyboardLayout.self).baseAddress else { return -1 }
-            return UCKeyTranslate(layout, key, UInt16(kUCKeyActionDown), 0, UInt32(LMGetKbdType()),
+            return UCKeyTranslate(layout, key, UInt16(kUCKeyActionDown), UInt32(cmdKey >> 8), UInt32(LMGetKbdType()),
                                   OptionBits(kUCKeyTranslateNoDeadKeysMask), &dead, characters.count, &length, &characters)
         }
         return status == noErr ? String(utf16CodeUnits: characters, count: length).lowercased() : nil
@@ -317,7 +329,10 @@ enum ControlTree {
         // A part that did not answer could hold a second button of the same name.
         var missed = false
         for root in [kAXFocusedWindowAttribute, kAXMenuBarAttribute] {
-            guard let start = element(app, root) else { continue }
+            let start = AXFocus.element(value(app, root, missed: &missed))
+            // Without the window, a menu item of the same name would be taken for the button.
+            if missed { return .unreadable }
+            guard let start else { continue }
             var queue = [start], next = 0, matches: [AXUIElement] = []
             while next < queue.count {
                 // Half a window looked through could hide a second button of the same name.
@@ -370,8 +385,6 @@ enum ControlTree {
         (value(element, kAXVisibleChildrenAttribute, missed: &missed)
             ?? value(element, kAXChildrenAttribute, missed: &missed)) as? [AXUIElement] ?? []
     }
-
-    private static func element(_ parent: AXUIElement, _ name: String) -> AXUIElement? { AXFocus.element(AXFocus.attribute(parent, name)) }
 
     private static func string(_ element: AXUIElement, _ name: String) -> String? { AXFocus.string(element, name) }
 

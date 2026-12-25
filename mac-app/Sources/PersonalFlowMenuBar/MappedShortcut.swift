@@ -98,6 +98,15 @@ final class MappedShortcut {
 }
 
 extension KeyChord {
+    init(keyCode: UInt16, flags: CGEventFlags) {
+        var modifiers: Modifiers = []
+        if flags.contains(.maskControl) { modifiers.insert(.control) }
+        if flags.contains(.maskAlternate) { modifiers.insert(.option) }
+        if flags.contains(.maskShift) { modifiers.insert(.shift) }
+        if flags.contains(.maskCommand) { modifiers.insert(.command) }
+        self.init(keyCode: keyCode, modifiers: modifiers)
+    }
+
     /// The key that was pressed, for the field in Settings.
     init(event: NSEvent) {
         var modifiers: Modifiers = []

@@ -289,7 +289,9 @@ final class HotkeyManager {
             lastTypingTime = nil
             onPointerDown?()
             let button = Int(event.getIntegerValueField(.mouseEventButtonNumber))
-            if type != .otherMouseDown || bindings.purpose(ofButton: button) == nil { onOtherInput?(true) }
+            let isTrigger = type == .otherMouseDown && bindings.purpose(ofButton: button) != nil
+                && !event.flags.contains(.maskAlternate)
+            if !isTrigger { onOtherInput?(true) }
             if type != .otherMouseDown { return }
         }
 
@@ -323,7 +325,9 @@ final class HotkeyManager {
             onAction?(.cancel, now)
 
         case .keyDown:
-            if keyCode != 36 { onOtherInput?(false) }
+            let chord = KeyChord(keyCode: keyCode, flags: event.flags)
+            let isTrigger = ClickPurpose.allCases.contains { bindings.chord(for: $0) == chord }
+            if !isTrigger, chord != KeyChord(keyCode: 36) { onOtherInput?(false) }
             let modifiers = event.flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskSecondaryFn])
             let boundaryCodes: Set<UInt16> = [49, 43, 47, 41, 44, 18]
             let boundary = boundaryCodes.contains(keyCode) && (keyCode != 18 || event.flags.contains(.maskShift))

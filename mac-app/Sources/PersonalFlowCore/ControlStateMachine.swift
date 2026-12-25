@@ -40,7 +40,7 @@ public enum ControlEvent: Sendable {
     case questionShown(requestID: UUID, at: Timestamp)
     case approve(requestID: UUID, at: Timestamp)
     /// Typing, a click elsewhere or another app in front. Whoever goes on working did not say yes.
-    case distracted
+    case distracted(at: Timestamp)
     case finished(requestID: UUID)
     case cancel
 }
@@ -182,9 +182,11 @@ public struct ControlStateMachine: Sendable {
             state = .running(requestID: id)
             return [.hidePill, .run(requestID: id, command)]
 
-        case .distracted:
+        case .distracted(let now):
             guard case .asking(let id, _) = state else { return [] }
             state = .idle
+            // The same press may arrive once more as a trigger. It must not start the next recording.
+            lastPressAt = now
             return [.drop(requestID: id), .hidePill]
 
         case .finished(let id):

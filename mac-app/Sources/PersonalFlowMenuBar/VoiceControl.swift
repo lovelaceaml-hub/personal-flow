@@ -31,6 +31,8 @@ final class VoiceControl {
     /// A question nobody answers goes away without doing anything.
     private static let patience: Duration = .seconds(12)
     private static let answerLimit: Duration = .seconds(15)
+    /// An app that hangs must not keep dictation away.
+    private static let runLimit: Duration = .seconds(5)
 
     init(recorder: AudioRecorder, coordinator: DictationCoordinator, pill: FlowBarPill, soundCues: SoundCuePlayer, directory: URL) {
         self.recorder = recorder
@@ -47,6 +49,10 @@ final class VoiceControl {
                 self.returnDownAt = nil
                 self.approve(at: pressed)
             }
+        }
+        mac.onLateFailure = { [weak self] message in
+            guard let self, !self.isBusy else { return }
+            self.pill.showNotice(message)
         }
         appSwitch = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
@@ -83,7 +89,7 @@ final class VoiceControl {
         send(.approve(requestID: id, at: time))
     }
 
-    func distracted() { send(.distracted) }
+    func distracted() { send(.distracted(at: now)) }
 
     func cancel() { send(.cancel) }
 
@@ -234,6 +240,7 @@ final class VoiceControl {
         letGoOfReturn()
         let place = place, checked = target
         target = nil
+        limit = after(Self.runLimit) { $0.send(.failed(requestID: id, message: "This took too long and was stopped.")) }
         work = Task { @MainActor [weak self] in
             guard let self else { return }
             do {
@@ -258,7 +265,7 @@ private extension VoiceCommand {
         case .quit: "Quit \(app)?"
         case .redo: "Redo in \(app)?"
         case .paste: "Paste into \(app)?"
-        case .type(let words): "Type “\(words.prefix(40))” in \(app)?"
+        case .type(let words): "Type “\(words.count > 70 ? String(words.prefix(70)) + "…" : words)” in \(app)?"
         case .press(let chord): "Press \(chord.displayName) in \(app)?"
         default: "Do this in \(app)?"
         }

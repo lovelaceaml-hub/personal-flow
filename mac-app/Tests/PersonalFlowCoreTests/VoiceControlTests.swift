@@ -140,11 +140,12 @@ struct ControlStateMachineTests {
     @Test("typing, clicking elsewhere or another app takes the question away")
     func distracted() {
         var machine = listening()
-        #expect(machine.handle(.distracted).isEmpty, "listening goes on")
+        #expect(machine.handle(.distracted(at: 0.5)).isEmpty, "listening goes on")
         _ = machine.handle(.stop(at: 1))
         _ = machine.handle(.heard(requestID: id, "Quit", bundleID: "com.example.editor"))
         _ = machine.handle(.questionShown(requestID: id, at: 2))
-        #expect(machine.handle(.distracted) == [.drop(requestID: id), .hidePill])
+        #expect(machine.handle(.distracted(at: 4)) == [.drop(requestID: id), .hidePill])
+        #expect(machine.press(at: 4.01) == .ignored, "the press that dismissed it starts nothing")
         #expect(machine.handle(.approve(requestID: id, at: 5)).isEmpty)
     }
 
