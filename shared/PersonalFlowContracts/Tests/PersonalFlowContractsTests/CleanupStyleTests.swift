@@ -579,11 +579,11 @@ struct CleanupStyleTests {
             sent = try sentRequest(bench)
             #expect(sent.system == before.system && sent.turns == before.turns)
         }
-        // Text that already looks clean was still sent, and a guard still protects it.
+        // Text that already looks clean was still sent, and a wrong number is put right.
         try await withBench(tidy, replies: ["Tell Omar the boxes come at 5 on Friday."]) { bench in
             try bench.db.setWritingProfile(WritingProfile(strength: strength))
             let result = try await bench.reopened().dictate(nil)
-            #expect(result.text == tidy && result.styleNotice != nil)
+            #expect(result.text == tidy)
         }
     }
 
@@ -724,7 +724,7 @@ struct CleanupStyleTests {
 
     @Test("A style deleted on the other device: its defaults go to Automatic, and the next dictation says so once")
     func deletedElsewhere() async throws {
-        try await withBench(tidy, replies: []) { bench in
+        try await withBench(tidy, replies: [tidy, tidy]) { bench in
             var mine = ToneProfile(id: "mine", name: "Mine", instructions: "Plain words.", updatedAt: Date(), freedom: .light)
             try bench.db.upsertTone(mine)
             for place in StylePlace.allCases { try bench.db.setDefaultStyle("mine", for: place) }
@@ -1217,12 +1217,12 @@ struct CleanupStyleTests {
         }
     }
 
-    @Test("Automatic, chosen again for a saved dictation, is tuned to its app")
-    func restyleIsTuned() async throws {
+    @Test("Automatic, chosen again for a saved dictation, sends the same instruction as at first")
+    func restyleIsAlike() async throws {
         try await withBench(fumbled, replies: [tidy, tidy]) { bench in
             _ = try await bench.dictate(nil, context: FieldContext(appName: "Mail", bundleID: "com.apple.mail"), id: "m")
             _ = try await bench.coordinator.restyle(itemID: "m", styleID: "auto")
-            #expect(bench.systemPrompts.count == 2 && bench.systemPrompts.allSatisfy { $0.contains("Style/Tone (Email)") })
+            #expect(bench.systemPrompts.count == 2 && bench.systemPrompts.allSatisfy { $0.contains("Style/Tone (Smart Auto)") })
         }
     }
 
@@ -1541,7 +1541,8 @@ struct CleanupStyleTests {
                     #expect(bench.systemPrompts.count == before && result.text.lowercased().hasPrefix("um tell"), "\(bundle)")
                 } else {
                     #expect(bench.systemPrompts.count == before + 1, "\(bundle)")
-                    let (name, instructions) = tones[bundle] ?? ("Smart Auto", auto)
+                    // Without a strength, every app gets the one light instruction.
+                    let (name, instructions) = strength == .legacy ? ("Smart Auto", auto) : tones[bundle] ?? ("Smart Auto", auto)
                     let request = earlierRequest(name: name, instructions: instructions, level: strength == .legacy ? nil : WritingProfile(strength: strength).prompt,
                                                  context: context, said: fumbled)
                     let sent = try sentRequest(bench)

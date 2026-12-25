@@ -109,7 +109,7 @@ enum TapCorrection {
         if let split, split.confident, exact, nearby.isEmpty || splits[0].attested {
             return split
         }
-        let autoTitle = automaticInitial && title && source.count >= 5
+        let autoTitle = automaticInitial && title
         guard lower || (title && (autoTitle || source.count >= 8)) else { return split }
         let guesses = candidates()
         guard !guesses.contains(where: { $0.lowercased() == source }) else { return nil }
@@ -206,7 +206,10 @@ enum TapCorrection {
                 margin >= requiredMargin &&
                 (lower || ((best.frequency ?? 0) >= 4.5 && best.cost <= 1.25))
         }
-        return Ranking(words: scored.prefix(3).map(\.word), confident: confident)
+        // A short first word can be a name or slang the checker does not know, such as Jhon or Heyy.
+        // Only a very common word replaces it.
+        let mayBeName = autoTitle && source.count < 5 && (best.frequency ?? 0) < 6
+        return Ranking(words: scored.prefix(3).map(\.word), confident: confident && !mayBeName)
     }
 
     /// Optimal string alignment with bounded keyboard-aware costs. A stray
