@@ -20,7 +20,8 @@ struct TapCorrectionTests {
         #expect(TapCorrection.decision(for: "teh", before: "teh", after: nil,
                                        personalWords: [], isKnownWord: isKnown)
             == .init(typed: "teh", replacement: "the"))
-        #expect(decide("Teh", before: "Teh", candidates: ["the"]) == .init(typed: "Teh", replacement: "The"))
+        #expect(TapCorrection.ranked(for: "Teh", before: "Teh", after: nil, automaticInitial: true,
+                                     isKnownWord: isKnown)?.words.first == "The")
         #expect(decide("Teh", before: "Well Teh", candidates: ["the"]) == nil)
     }
 
@@ -29,14 +30,16 @@ struct TapCorrectionTests {
         #expect(decide("helllo", candidates: ["hello"])?.replacement == "hello")
         #expect(decide("gppd", candidates: ["good"])?.replacement == "good")
         #expect(TapCorrection.decision(for: "hime", before: "hime", after: nil, candidates: ["home", "hike"], isKnownWord: { ["home", "hike"].contains($0) }) == nil)
-        #expect(decide("wrold", candidates: ["wrold", "world"]) == nil)
+        #expect(TapCorrection.decision(for: "wrold", before: "wrold", after: nil, isKnownWord: { $0 == "wrold" }) == nil)
         #expect(decide("something", candidates: ["morning"]) == nil)
     }
 
     @Test func onlyTheEditedKeyMayJustifyARepeatCorrection() {
         #expect(decide("hellox", candidates: ["hello"]) == nil)
         #expect(decide("hell", candidates: ["hello"]) == nil)
-        #expect(decide("helo", candidates: ["hello"])?.replacement == "hello")
+        // "Help" and "hello" are equally close, so both are offered.
+        let either = TapCorrection.ranked(for: "helo", before: "helo", after: nil, isKnownWord: isKnown)?.words.prefix(2)
+        #expect(Set(either ?? []) == ["help", "hello"])
         #expect(decide("helloo", candidates: ["hello"])?.replacement == "hello")
     }
 

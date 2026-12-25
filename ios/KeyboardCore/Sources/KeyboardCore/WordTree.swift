@@ -36,7 +36,7 @@ struct WordTree: Sendable {
     init(words list: [(String, Double)], pairs counts: [String: UInt16]) {
         var zipf: [String: Double] = ["i": 7.4, "a": 7.4]
         var written = ["i": "I", "i'm": "I'm", "i'll": "I'll", "i've": "I've", "i'd": "I'd"]
-        for (word, frequency) in list {
+        for (word, frequency) in list where !Self.slips.contains(word) {
             let key = TypingLexicon.normalized(word)
             zipf[key] = max(zipf[key] ?? 0, frequency)
             if word != key { written[key] = word }
@@ -97,6 +97,9 @@ struct WordTree: Sendable {
     static let contractions: Set<String> = [
         "it's", "that's", "what's", "let's", "he's", "she's", "there's", "here's", "who's", "where's", "how's"
     ]
+
+    /// In the list because many people write them, but never right.
+    static let slips: Set<String> = ["alot"]
 
     /// Words that are right without the apostrophe too. Any other plain form, such as "dont", is a slip.
     private static let alsoWords: Set<String> = [

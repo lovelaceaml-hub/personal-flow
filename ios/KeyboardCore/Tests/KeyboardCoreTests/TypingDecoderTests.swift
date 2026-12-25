@@ -31,7 +31,9 @@ struct TypingDecoderTests {
     }
 
     @Test func anUnknownNameStaysAhead() {
-        for name in ["okonkwo", "tavish", "zubair"] { #expect(lead(name) < 0, "\(name)") }
+        for name in ["okonkwo", "tavish", "zubair", "ngozi", "strava", "okta", "figma", "porque"] {
+            #expect(lead(name) < 0, "\(name)")
+        }
         #expect(lead("teh") > 3)
     }
 
@@ -44,5 +46,13 @@ struct TypingDecoderTests {
             return decoder.readings(made, after: nil, limit: 20).first { $0.text == "and" }!.score - decoder.literal("snd", made, after: nil)
         }
         #expect(score(unsure) > score(clear) + 2)
+    }
+
+    @Test func readingsDoNotDependOnHowManyCameBefore() {
+        // The table of places grows and is used again for every tap.
+        let long = "pleasecallmewhenyougethome", first = best(long)
+        #expect(first == "please call me when you get home")
+        _ = best("teh")
+        #expect(best(long) == first)
     }
 }

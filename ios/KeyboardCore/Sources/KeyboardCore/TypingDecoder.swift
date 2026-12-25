@@ -15,7 +15,10 @@ struct TypingDecoder: Sendable {
     /// Log of how often each slip happens. Assumptions, close to published counts of phone typing.
     enum Slip {
         static let extra = Float(log(0.01)), missed = Float(log(0.008)), swapped = Float(log(0.006))
-        static let space = Float(log(0.012))
+        /// One of two equal letters is left out more often, by habit as well as by accident.
+        static let missedDouble = Float(log(0.05))
+        /// Who misses one space, as in "onmyway", probably misses the next one too.
+        static let space = Float(log(0.012)), nextSpace = Float(log(0.15))
         /// A letter counts as missed or swapped only when the tap is near enough to the letter that follows.
         static let near: Float = -3.5
     }
@@ -37,25 +40,67 @@ struct TypingDecoder: Sendable {
         }
     }
 
+    /// Where each state stands in the next step. A plain table, because this runs hundreds of times per key.
+    private struct Places {
+        private var keys = [UInt64](repeating: 0, count: 4096)
+        private var values = [Int32](repeating: 0, count: 4096)
+        private var used: [Int] = []
+
+        mutating func clear() {
+            for slot in used { keys[slot] = 0 }
+            used.removeAll(keepingCapacity: true)
+        }
+
+        mutating func index(of key: UInt64, orAdd value: Int) -> Int {
+            if used.count * 2 > keys.count { grow() }
+            // Zero marks an empty slot.
+            let key = key | 1 << 63
+            var slot = Int(truncatingIfNeeded: (key &* 0x9E37_79B9_7F4A_7C15) >> 32) & (keys.count - 1)
+            while keys[slot] != 0 {
+                if keys[slot] == key { return Int(values[slot]) }
+                slot = (slot + 1) & (keys.count - 1)
+            }
+            keys[slot] = key
+            values[slot] = Int32(value)
+            used.append(slot)
+            return value
+        }
+
+        private mutating func grow() {
+            let old = used.map { (keys[$0], values[$0]) }
+            keys = [UInt64](repeating: 0, count: keys.count * 2)
+            values = [Int32](repeating: 0, count: keys.count)
+            used.removeAll(keepingCapacity: true)
+            for (key, value) in old { _ = index(of: key, orAdd: Int(value)) }
+        }
+    }
+
     /// The best readings of one run of letters, best first.
     func readings(_ taps: [TouchModel.Tap], after previous: String?, limit: Int = 4) -> [Reading] {
         guard !taps.isEmpty, taps.count <= 48 else { return [] }
         let start = previous.flatMap { tree.id($0) } ?? -1
         var history: [(word: Int32, before: Int32)] = [(start, -1)]
-        var states = [State(node: 0, past: 0, score: 0)], next: [State] = [], place: [UInt64: Int] = [:]
+        var states = [State(node: 0, past: 0, score: 0)]
+        var next = [(state: State, promise: Float)](), place = Places(), top = -Float.infinity
+        next.reserveCapacity(1024)
         let lands = taps.map(TouchModel.likelihoods), spaces = taps.map(TouchModel.space)
 
         func add(_ state: State) {
-            if let i = place[state.key] {
-                if state.score > next[i].score { next[i] = state }
-            } else {
-                place[state.key] = next.count
-                next.append(state)
+            // One that is already too far behind can never win, so it costs nothing more.
+            let promise = state.score + tree.ahead[Int(state.owed == 255 ? state.node : state.then)]
+            guard promise > top - Self.window else { return }
+            top = max(top, promise)
+            let i = place.index(of: state.key, orAdd: next.count)
+            if i == next.count {
+                next.append((state, promise))
+            } else if state.score > next[i].state.score {
+                next[i] = (state, promise)
             }
         }
         for (n, land) in lands.enumerated() {
             next.removeAll(keepingCapacity: true)
-            place.removeAll(keepingCapacity: true)
+            place.clear()
+            top = -.infinity
             // A word may end here without its Space.
             for state in states where state.owed == 255 && state.node != 0 {
                 for word in tree.firstWord[Int(state.node)]..<tree.firstWord[Int(state.node) + 1] {
@@ -63,7 +108,7 @@ struct TypingDecoder: Sendable {
                     let ended = State(node: 0, past: Int32(history.count - 1),
                                       score: state.score + tree.likelihood(word, after: history[Int(state.past)].word))
                     states.append(ended)
-                    states[states.count - 1].score += Slip.space
+                    states[states.count - 1].score += history[Int(state.past)].before < 0 ? Slip.space : Slip.nextSpace
                     // Or this tap was the Space and landed on a letter.
                     if n + 1 < lands.count {
                         var spaced = ended
@@ -83,7 +128,7 @@ struct TypingDecoder: Sendable {
                     for second in tree.firstChild[Int(child)]..<tree.firstChild[Int(child) + 1] {
                         let after = tree.letter[Int(second)], hit = land[Int(after)]
                         guard hit > Slip.near else { continue }
-                        add(State(node: second, last: after, past: state.past, score: state.score + Slip.missed + hit))
+                        add(State(node: second, last: after, past: state.past, score: state.score + (after == letter || letter == state.last ? Slip.missedDouble : Slip.missed) + hit))
                         if n + 1 < lands.count, after != letter {
                             add(State(node: state.node, owed: letter, then: second, last: state.last, past: state.past,
                                       score: state.score + Slip.swapped + hit))
@@ -96,17 +141,16 @@ struct TypingDecoder: Sendable {
                     add(again)
                 }
             }
-            func promise(_ state: State) -> Float { state.score + tree.ahead[Int(state.owed == 255 ? state.node : state.then)] }
-            let ranked = next.map { ($0, promise($0)) }.sorted { $0.1 > $1.1 }
-            let floor = (ranked.first?.1 ?? 0) - Self.window
-            states = ranked.prefix(Self.width).filter { $0.1 > floor }.map(\.0)
+            next.removeAll { $0.promise <= top - Self.window }
+            if next.count > Self.width { next.sort { $0.promise > $1.promise } }
+            states = next.prefix(Self.width).map(\.state)
         }
 
         var best: [[Int32]: Float] = [:]
         for state in states where state.owed == 255 {
             // The last letter may be the missed one.
             let ends = [(state.node, Float(0))] + (tree.firstChild[Int(state.node)]..<tree.firstChild[Int(state.node) + 1])
-                .map { ($0, Slip.missed) }
+                .map { ($0, tree.letter[Int($0)] == state.last ? Slip.missedDouble : Slip.missed) }
             for (node, cost) in ends {
                 for word in tree.firstWord[Int(node)]..<tree.firstWord[Int(node) + 1] {
                     var line = [word], past = state.past
@@ -131,7 +175,7 @@ struct TypingDecoder: Sendable {
     func literal(_ word: String, _ taps: [TouchModel.Tap], after previous: String?) -> Float {
         let landed = taps.reduce(Float(0)) { $0 + TouchModel.likelihoods($1)[Int($1.key)] }
         if let id = tree.id(word) { return landed + tree.likelihood(id, after: previous.flatMap { tree.id($0) } ?? -1) }
-        return landed + Self.unseen + 0.65 * Spelling.shared.likelihood(taps.map(\.key))
+        return landed + Self.unseen + Spelling.shared.likelihood(taps.map(\.key))
     }
     /// How often a person writes a word that no list has.
     private static let unseen = Float(log(0.01))
@@ -145,14 +189,14 @@ struct TypingDecoder: Sendable {
     /// How far the best reading must be ahead of what was typed. A word that the checker knows needs far more.
     static func margin(_ kind: Kind, _ level: CorrectionLevel) -> Float? {
         switch (level, kind) {
-        case (.conservative, .unknown): 1
+        case (.conservative, .unknown): 2.5
         case (.conservative, .name): 6
         case (.conservative, _): nil
-        case (.balanced, .unknown): -1
+        case (.balanced, .unknown): 0.5
         case (.balanced, .name): 3
         case (.balanced, .accepted): 4
         case (.balanced, .listed): 8
-        case (.aggressive, .unknown): -2
+        case (.aggressive, .unknown): -0.3
         case (.aggressive, .name): 2
         case (.aggressive, .accepted): 3
         case (.aggressive, .listed): 6
@@ -187,9 +231,14 @@ final class Spelling: Sendable {
         }
     }
 
+    /// Softened, or a rare name would lose. Past eight letters it counts in full: few unknown words are that long,
+    /// and words without their spaces are.
     func likelihood(_ letters: [UInt8]) -> Float {
-        var result: Float = 0
-        Self.windows(letters) { result += triples[$0] }
+        var result: Float = 0, count = 0
+        Self.windows(letters) {
+            result += triples[$0] * (count < 8 ? 0.65 : 1)
+            count += 1
+        }
         return result
     }
 }

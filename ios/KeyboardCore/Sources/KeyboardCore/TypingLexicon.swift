@@ -160,7 +160,10 @@ enum TypingLexicon {
         word.lowercased().replacingOccurrences(of: "’", with: "'")
     }
 
-    static func prepare() { _ = index }
+    static func prepare() {
+        _ = index
+        _ = Spelling.shared
+    }
 
     /// Zipf frequency, or nil for words outside the local dictionary.
     static func frequency(_ word: String) -> Double? {

@@ -55,6 +55,33 @@ enum TapCorrection {
         level: CorrectionLevel = .balanced, automaticInitial: Bool = false,
         evidence: [TapCalibration.Evidence] = [], isKnownWord: (String) -> Bool
     ) -> Ranking? {
+        guard let found = weighed(typed, before: before, after: after, personalWords: personalWords,
+                                  automaticInitial: automaticInitial, evidence: evidence, isKnownWord: isKnownWord) else { return nil }
+        let margin = found.onlyApostrophe ? TypingDecoder.apostropheMargin(found.kind, level) : TypingDecoder.margin(found.kind, level)
+        let confident = margin.map { found.lead > $0 } == true && found.mayReplace
+        // A word that was left as typed still gets its likely repairs in the bar.
+        guard confident || (!found.chosenCapital && (found.kind == .unknown || found.onlyApostrophe || found.lead > 0)) else { return nil }
+        let words = found.readings.prefix(3).map { text in
+            let styled = typed.first?.isUppercase == true ? text.prefix(1).uppercased() + text.dropFirst() : text
+            return typed.contains("’") ? styled.replacingOccurrences(of: "'", with: "’") : styled
+        }
+        return Ranking(words: words, confident: confident)
+    }
+
+    /// What the decoder finds for a typed word, before the level decides whether that is enough.
+    struct Weighed {
+        let readings: [String]
+        /// How far the best reading is ahead of "exactly what was typed".
+        let lead: Float
+        let kind: TypingDecoder.Kind
+        let onlyApostrophe: Bool
+        /// The person asked for this capital with Shift, so the word is probably a name.
+        let chosenCapital: Bool
+        let mayReplace: Bool
+    }
+
+    static func weighed(_ typed: String, before: String?, after: String?, personalWords: Set<String>, automaticInitial: Bool,
+                        evidence: [TapCalibration.Evidence], isKnownWord: (String) -> Bool) -> Weighed? {
         let normalized = typed.replacingOccurrences(of: "’", with: "'")
         let source = normalized.lowercased()
         let context = before.map { String($0.suffix(160)) }
@@ -62,33 +89,36 @@ enum TapCorrection {
               !isProtectedContext(source, before: context, after: after),
               !personalWords.contains(source), !chat.contains(source) else { return nil }
         let capital = source.prefix(1).uppercased() + source.dropFirst()
-        // Capitals inside a word, or one that Shift asked for in a sentence, mean a name or a code.
+        // Capitals inside a word mean a name or a code.
         let title = normalized != source
         guard !title || normalized == capital else { return nil }
-        let chosen = title && !(isSentenceStart(before: context, typed: typed) && (automaticInitial || source.count >= 8))
+        let starts = title && isSentenceStart(before: context, typed: typed)
+        let chosen = title && !(starts && (automaticInitial || source.count >= 8))
 
         let previous = context.flatMap(previousWord(before: typed.count))
         let taps = TouchModel.taps(letters, evidence: evidence)
         let decoder = TypingDecoder(tree: .shared)
-        let literal = decoder.literal(source, taps, after: previous)
         let readings = decoder.readings(taps, after: previous, limit: 6).filter { reading in
             // An apostrophe that was typed stays, at most it moves.
             reading.text.lowercased() != source && (!source.contains("'") || onlyApostrophe(reading.text, source))
                 && reading.words.allSatisfy { TypingLexicon.frequency($0) != nil || isKnownWord($0) }
         }
         guard let best = readings.first else { return nil }
-        let kind: TypingDecoder.Kind = decoder.tree.id(source) != nil ? .listed
+        // "Dont" and "alot": the letters are right and only the spelling is not.
+        let apostrophe = !source.contains("'") && onlyApostrophe(best.text, source) || WordTree.slips.contains(source)
+        let kind: TypingDecoder.Kind = decoder.tree.id(source) != nil ? .listed : WordTree.slips.contains(source) ? .unknown
             : isKnownWord(source) ? .accepted : isKnownWord(capital) ? .name : .unknown
-        let apostrophe = !source.contains("'") && onlyApostrophe(best.text, source)
-        let margin = apostrophe ? TypingDecoder.apostropheMargin(kind, level) : TypingDecoder.margin(kind, level)
-        let confident = margin.map { best.score - literal > $0 } ?? false
-            && (!chosen || (apostrophe && best.text.hasPrefix("I'"))) && !stretched(source, best.text)
-        guard confident || (!chosen && (kind == .unknown || apostrophe)) else { return nil }
-        let words = readings.prefix(3).map { reading in
-            let styled = title ? reading.text.prefix(1).uppercased() + reading.text.dropFirst() : reading.text
-            return typed.contains("’") ? styled.replacingOccurrences(of: "'", with: "’") : styled
-        }
-        return Ranking(words: words, confident: confident)
+        // The checker knows it with the capital it was typed with.
+        if title && kind == .name { return nil }
+        // A short first word can be a name or slang that no checker knows, such as Kye or Heyy. Only a very common
+        // word replaces it.
+        let mayBeName = title && kind == .unknown && source.count < 5 && !apostrophe
+            && (TypingLexicon.frequency(best.text) ?? 0) < 6
+        return Weighed(readings: readings.map(\.text), lead: best.score - decoder.literal(source, taps, after: previous),
+                       kind: kind,
+                       onlyApostrophe: apostrophe, chosenCapital: chosen,
+                       mayReplace: (!chosen || (apostrophe && (starts || best.text.hasPrefix("I'")))) && !stretched(source, best.text)
+                           && !mayBeName)
     }
 
     /// The word before the one being typed, or nil at the start of a sentence or after other punctuation.
