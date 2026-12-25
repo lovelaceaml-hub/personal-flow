@@ -16,6 +16,11 @@ extension UITextInputTraits {
         default: return false
         }
     }
+
+    /// The field takes messages or longer text. A title or a form asks for Done, Next or Continue.
+    @MainActor var isForSentences: Bool {
+        !isSingleLineField && [.default, .send].contains(returnKeyType ?? .default)
+    }
 }
 #endif
 

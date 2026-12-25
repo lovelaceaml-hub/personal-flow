@@ -761,13 +761,15 @@ public final class FlowDatabase: @unchecked Sendable {
 
     /// Ends one unfinished row right now with its audio kept, for an app that is about to be
     /// suspended or a dictation the person stopped.
-    func markStopped(id: String, _ reason: StopReason) throws {
+    /// With `afterFailure` an attempt that has already failed is meant instead, so that nothing sends it again by itself.
+    func markStopped(id: String, _ reason: StopReason, afterFailure: Bool = false) throws {
+        let states = afterFailure ? "'failed_retryable'" : "'transcribing', 'polishing'"
         try lock.withLock {
             try runLocked(
                 """
                 UPDATE history_items
                 SET state = ?, error_code = ?, error_message = ?, updated_at = ?
-                WHERE id = ? AND state IN ('transcribing', 'polishing') AND deleted_at IS NULL
+                WHERE id = ? AND state IN (\(states)) AND deleted_at IS NULL
                       AND audio_rel_path IS NOT NULL
                 """,
                 params: [reason.state.rawValue, reason.code, reason.message, Date().timeIntervalSince1970, id]

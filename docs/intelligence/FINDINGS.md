@@ -31,7 +31,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | [G-25](#g-25) | Test recordings from August are still on the Mac | Medium | Awaiting authorization | 2027-01-15 |
 | [G-28](#g-28) | Documents did not match what is installed | Medium | Implemented | 2027-01-10 |
 | [G-29](#g-29) | A session that starts from GitHub could not find the rules | Medium | Implemented | 2027-01-04 |
-| [G-32](#g-32) | OpenAI's live transcription path stops working on February 26, 2027 | Medium | In progress | 2027-01-15 |
+| [G-32](#g-32) | OpenAI's live transcription path stops working on February 26, 2027 | Medium | Implemented | 2027-01-15 |
 | [G-34](#g-34) | No recovery steps, and no restore was ever tried | Medium | In progress | 2027-01-23 |
 | [G-35](#g-35) | The app this one replaces may still be paid for | Medium | Awaiting authorization | 2027-01-10 |
 | [G-45](#g-45) | The check for rewriting styles does not see most changed meanings | Medium | Identified | 2027-01-10 |
@@ -48,7 +48,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | [G-39](#g-39) | Three rare ways a style setting can act differently on a second device | Low | Identified | 2027-01-23 |
 | [G-40](#g-40) | The clean-up helper cannot remove a build folder whose checkout is gone | Low | Implemented | 2027-01-15 |
 | [G-41](#g-41) | A recording that waits for Retry during the update to styles can lose its cleanup strength | Low | Implemented | 2027-01-23 |
-| [G-42](#g-42) | A device on the last version lists styles it does not know as tones | Low | Identified | 2027-01-23 |
+| [G-42](#g-42) | A device on the last version lists styles it does not know as tones | Low | Closed | 2027-01-23 |
 | [G-43](#g-43) | Two differences from before styles are meant | Low | Closed | 2027-01-23 |
 | [G-44](#g-44) | “May expand text” switched off on a shipped transform is on again after the update to styles | Low | Identified | 2027-01-23 |
 
@@ -299,14 +299,14 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 **Copilot merges main into pull requests by itself**
 
 - Found: 2026-12-23. Where: GitHub: Agent Merge
-- Evidence: 12 runs on December 23, one of which pushed a second merge beside a session's own. What starts it is not established
+- Evidence: 12 runs on December 23, one of which pushed a second merge beside a session's own. What starts it is not established. On December 24 at 4:23 PM it merged main into the branches of pull requests 87, 91 and 92 after another merge. Those three new heads had no check at all, so the pass of each no longer covered its last commit
 - Severity Medium, priority 2. Status: **Awaiting authorization**
 - Cause: Not established
 - Action: Find the setting, then keep it with a rule or switch it off
 - Owner: Anthony. Due: 2027-01-04. Blocked by: None
 - Expected: No duplicate merges and no surprise pushes. Measured: 15 Linux minutes and 0 USD, read on December 23 when there were 8 runs
 - Check: The next branch that falls behind main gets one merge or none. Result: Read December 23, 2026. At 11:46 PM that day pull request 23 was marked ready for review and Copilot was assigned to it two seconds later, through the project's own account. Neither the coordinating nor the governance session did it. Who or what did is not established
-- Choice: Keep Copilot Agent Merge or switch it off? Cost: 0 USD so far. Each push it makes starts a new check. Recommended: Switch it off. Sessions already merge main
+- Choice: Keep Copilot Agent Merge or switch it off? Cost: 0 USD so far. A merge it makes can leave the last commit of a pull request with no check, as on December 24. Recommended: Switch it off. Sessions already merge main
 - Next: Anthony looks at Copilot's settings on GitHub, and says whether Copilot should work on pull request 23. Last review: 2026-12-24
 
 ## G-16
@@ -446,13 +446,13 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 - Found: 2026-12-23. Where: shared/PersonalFlowContracts OpenAIRealtimeStreamer
 - Evidence: 616 lines, used only without a Deepgram key. 0 uses since December 12. Anthony decided on December 24, 2026 to remove it, as recommended. Moving to the new model would have cost about 2.8 times more a minute
-- Severity Medium, priority 2. Status: **In progress**
+- Severity Medium, priority 2. Status: **Implemented**
 - Cause: OpenAI retires the model
 - Action: Remove the path. Without a Deepgram key the saved recording is transcribed instead
 - Owner: Refactor thread. Due: 2027-01-15. Blocked by: None
-- Expected: 616 fewer lines and nothing to migrate. Measured: 0 uses since December 12
-- Check: A dictation without a Deepgram key still returns text. Result: OpenAI's page read December 23, 2026
-- Next: The refactor thread removes the path in one pull request. Last review: 2026-12-24
+- Expected: 616 fewer lines and nothing to migrate. Measured: 960 lines removed and 156 added in 10 files in pull request 84. 0 uses since December 12
+- Check: A dictation without a Deepgram key still returns text. Result: Merged on December 24, 2026 as pull request 84. Tests show that a device with an OpenAI key and no Deepgram key starts no live stream and sends the saved recording as a file, and that every saved model name still works. Not yet tried in an installed app
+- Next: After the next install, dictate once on a device without a Deepgram key. Then this is Verified. R-2 closes with the install. Last review: 2026-12-24
 
 ## G-34
 
@@ -687,13 +687,14 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 - Found: 2026-12-23. Where: EncryptedGistSync.swift and seedDefaultsIfNeeded
 - Evidence: Reproduced in the same review. An iPhone that is not updated lists the Mac’s own transforms and kept strengths under Tones. A Mac that goes back lists 18 tones instead of 6, two of them renamed, and sends them on
-- Severity Low, priority 3. Status: **Identified**
+- Severity Low, priority 3. Status: **Closed**
 - Cause: New kinds of style share the tone list that the last version reads
 - Action: Send styles for selected text and kept strengths in a field of their own, and store a built-in style only once it is changed
 - Owner: Styles thread. Due: 2027-01-23. Blocked by: None
 - Expected: The last version shows the tones it had. Measured: No text or setting is lost, and the old keyboard offers only its six tones. A shipped transform that was deleted no longer arrives
-- Check: Export from this version, import with the last one, and compare its tone list. Result: Not fixed
-- Next: Can apply now: the Mac is on 2.9 and the iPhone on 3.8. Not looked at on the phone. It ends when iPhone 3.9 is installed. Look again if going back is ever used. Last review: 2026-12-23
+- Check: Export from this version, import with the last one, and compare its tone list. Result: Not fixed. The installed versions were read from docs/HANDOFF.md on December 24, 2026
+- Outcome: Never fixed in code. It no longer applies: Mac 2.15 and iPhone 3.10 are installed (docs/HANDOFF.md, December 24, 2026), both later than the last versions that read styles as tones. It applies again only if a device goes back to such a version
+- Next: Look again only if going back to a version before styles is ever used. Last review: 2026-12-23
 
 ## G-43
 

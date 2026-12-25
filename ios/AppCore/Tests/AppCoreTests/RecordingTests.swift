@@ -151,7 +151,7 @@ struct RecordingTests {
             activity.startRecording("earlier")
             activity.stopRecording(transcribing: true)
 
-            func cancel(_ id: String, tenths: Int) throws -> (RecordingPolicy.Cancelled, URL) {
+            func cancel(_ id: String, tenths: Int) throws -> (DictationCoordinator.CancelledRecording, URL) {
                 activity.startRecording(id)
                 let url = database.recordingsDirectory.appendingPathComponent("\(id).wav")
                 let writer = try RecordingWriter(url: url)
