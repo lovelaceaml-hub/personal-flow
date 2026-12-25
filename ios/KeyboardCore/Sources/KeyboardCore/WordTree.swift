@@ -128,7 +128,7 @@ struct WordTree: Sendable {
 
     /// Words that are right without the apostrophe too. Any other plain form, such as "dont", is a slip.
     private static let alsoWords: Set<String> = [
-        "well", "were", "ill", "id", "lets", "wont", "shed", "hell", "shell", "wed", "cant", "its", "whos"
+        "well", "were", "ill", "id", "lets", "wont", "shed", "hell", "shell", "wed", "its"
     ]
 
     /// The keys that type a word, without its apostrophes. Nil when a letter is not on the keyboard's first plane.

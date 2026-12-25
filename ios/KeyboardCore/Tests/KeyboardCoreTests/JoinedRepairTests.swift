@@ -16,10 +16,11 @@ struct JoinedRepairTests {
         // Too many slips to change it without asking.
         let offered = TapCorrection.ranked(for: "whatels", before: "whatels", after: nil, isKnownWord: { TypingLexicon.frequency($0) != nil })
         #expect(offered?.words.first == "what else" && offered?.confident == false)
-        // Capitals inside a word are a name or a code.
-        for typed in ["WhatElse", "WHATELSE", "SeeYouSoon"] {
-            #expect(TapCorrection.ranked(for: typed, before: typed, after: nil,
-                isKnownWord: { TypingLexicon.frequency($0) != nil }) == nil, "\(typed)")
+        // Capitals inside a word are a name or a code. Two long words are offered, never changed.
+        for (typed, offer) in [("WhatElse", "What else"), ("WHATELSE", "WHAT ELSE"), ("SeeYouSoon", nil)] {
+            let result = TapCorrection.ranked(for: typed, before: typed, after: nil,
+                isKnownWord: { TypingLexicon.frequency($0) != nil })
+            #expect(result?.words.first == offer && result?.confident != true, "\(typed)")
         }
     }
 

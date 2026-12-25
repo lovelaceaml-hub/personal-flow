@@ -43,11 +43,15 @@ enum TouchModel {
         return Float(-log(4 * (2 * .pi).squareRoot() * spread.y) - (dy * dy + side * side) / 2)
     }
 
+    /// "Seperate": a and e are mixed up by habit.
+    private static let habit: Float = -6
+
     /// Log likelihood of a tap for each of the 26 letters.
     static func likelihoods(_ tap: Tap) -> [Float] {
-        places.map { place in
+        places.enumerated().map { letter, place in
             let dx = (tap.x - place.x) / spread.x, dy = (tap.y - place.y) / spread.y
-            return max(Float(peak - (dx * dx + dy * dy) / 2), wrong)
+            let least = min(letter, Int(tap.key)) == 0 && max(letter, Int(tap.key)) == 4 ? habit : wrong
+            return max(Float(peak - (dx * dx + dy * dy) / 2), least)
         }
     }
 }
