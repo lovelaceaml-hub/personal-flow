@@ -15,8 +15,9 @@ struct TypingDecoder: Sendable {
     /// Log of how often each slip happens. Assumptions, close to published counts of phone typing.
     enum Slip {
         static let extra = Float(log(0.01)), missed = Float(log(0.008)), swapped = Float(log(0.006))
-        /// One of two equal letters is left out more often, by habit as well as by accident.
-        static let missedDouble = Float(log(0.05))
+        /// By habit as well as by accident: one of two equal letters left out, and "ie" for "ei" or the other way.
+        static let missedDouble = Float(log(0.05)), swappedIE = missedDouble
+        static func swap(_ a: UInt8, _ b: UInt8) -> Float { min(a, b) == 4 && max(a, b) == 8 ? swappedIE : swapped }
         /// Who misses one space, as in "onmyway", probably misses the next one too.
         static let space = Float(log(0.012)), nextSpace = Float(log(0.15))
         /// A letter counts as missed or swapped only when the tap is near enough to the letter that follows.
@@ -130,7 +131,7 @@ struct TypingDecoder: Sendable {
                         add(State(node: second, last: after, past: state.past, score: state.score + (after == letter || letter == state.last ? Slip.missedDouble : Slip.missed) + hit))
                         if n + 1 < lands.count, after != letter {
                             add(State(node: state.node, owed: letter, then: second, last: state.last, past: state.past,
-                                      score: state.score + Slip.swapped + hit))
+                                      score: state.score + Slip.swap(letter, after) + hit))
                         }
                     }
                 }

@@ -143,6 +143,16 @@ struct TypingDecoderTests {
         }
     }
 
+    @Test("I and E in the wrong order are a habit, so the repair also wins where the word is rare")
+    func swappedIE() {
+        for (typed, meant) in [("recieve", "receive"), ("beleive", "believe"), ("wierd", "weird"), ("freind", "friend")] {
+            for before in ["", "I will "] {
+                let result = rank(typed, before: before)
+                #expect(result?.words.first == meant && result?.confident == true, "\(before)\(typed)")
+            }
+        }
+    }
+
     @Test("A checker that knows IM as a name does not keep the apostrophe out of I'm")
     func apostropheBeforeName() {
         let knows: (String) -> Bool = { ["Im", "Ive", "Kim"].contains($0) || (TypingLexicon.frequency($0) != nil && !["im", "ive", "kim"].contains($0)) }
