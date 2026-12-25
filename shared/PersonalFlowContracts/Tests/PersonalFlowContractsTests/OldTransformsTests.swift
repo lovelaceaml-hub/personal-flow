@@ -59,14 +59,25 @@ struct OldTransformsTests {
         }
     }
 
-    @Test("The four leave the shared file, where earlier versions put them. A removed one and a person's own stay")
-    func theSharedFileLosesTheFour() {
-        var removed = TransformSpec.builtInDefaults[1]
-        (removed.updatedAt, removed.deletedAt) = (Date(), Date())
+    @Test("Two devices on different versions agree on the shared file, so neither rewrites it at every sync")
+    func theSharedFileStaysStill() {
+        // What earlier versions stored, and what a device on such a version still sends.
         let stored = SyncSnapshot(transforms: TransformSpec.builtInDefaults + [own])
-        let merged = EncryptedGistSync.merge(local: SyncSnapshot(transforms: [removed]), remote: stored)
-        #expect(merged.transforms.map(\.id).sorted() == [removed.id, own.id].sorted())
-        #expect(merged.transforms.first { $0.id == removed.id }?.deletedAt != nil)
+        let fromThisVersion = EncryptedGistSync.merge(local: SyncSnapshot(transforms: [own]), remote: stored)
+        let fromAnEarlierVersion = EncryptedGistSync.merge(local: stored, remote: stored)
+        #expect(fromThisVersion.contentEquals(stored))
+        #expect(fromAnEarlierVersion.contentEquals(stored))
+    }
+
+    @Test("A built-in one that was saved again, even unchanged, is a person's doing and is sent")
+    func aResavedBuiltInIsSent() async throws {
+        try await withRoot { root in
+            let db = try FlowDatabase(rootDirectory: root)
+            var saved = TransformSpec.builtInDefaults[0]
+            saved.updatedAt = Date()
+            try db.upsertTransform(saved)
+            #expect(EncryptedGistSync().exportLocalSnapshot(from: db).transforms.map(\.id) == [saved.id])
+        }
     }
 
     @Test("One a person wrote before styles still becomes a style, at the start and when it arrives")

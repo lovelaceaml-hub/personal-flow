@@ -7,8 +7,10 @@
 
 Anything unclear means true, so a mistake costs minutes and never skips a test.
 
-  reminder   read "git diff --name-status" lines. Prints a note when files were removed or the checks changed
-             and nothing under docs did. It prints nothing otherwise, and it never fails a check
+One more mode prints a sentence, or nothing, and never fails a check:
+
+  reminder   read "git diff --name-status" lines. A note when files were removed or the checks changed
+             and nothing under docs did
 """
 import sys
 
@@ -46,14 +48,19 @@ def needs_mac_for_runs(lines):
     return "completed success" not in seen
 
 
+CHECK_FILES = {"scripts/verify.sh", "scripts/ci_scope.py"}
+
+
 def records_reminder(lines):
     """Three merges on December 24, 2026 removed features and left the documents and the register as they were."""
-    changes = [line.split("\t", 1) for line in lines if "\t" in line]
-    changes = [(status, path.lstrip('"')) for status, path in changes]
-    if any(path.startswith("docs/") for _, path in changes):
+    # A renamed file comes as "R100", the old path and the new one. It is moved, not removed.
+    changes = [(fields[0], [path.lstrip('"') for path in fields[1:]])
+               for fields in (line.split("\t") for line in lines) if len(fields) > 1]
+    paths = [path for _, group in changes for path in group]
+    if any(path.startswith("docs/") for path in paths):
         return ""
-    removed = [path for status, path in changes if status.startswith("D")]
-    checks = [path for _, path in changes if path.startswith(".github/")]
+    removed = [group[0] for status, group in changes if status.startswith("D")]
+    checks = [path for path in paths if path.startswith(".github/") or path in CHECK_FILES]
     if not removed and not checks:
         return ""
     what = " and ".join(part for part in (f"removes {len(removed)} file{'s' * (len(removed) != 1)}" if removed else "",

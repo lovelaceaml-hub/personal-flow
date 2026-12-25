@@ -5,14 +5,14 @@ import Testing
 @Suite("Paste target")
 struct PasteTargetTests {
     @Test("A plain control takes no text", arguments: ["AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton",
-                                                       "AXMenuButton", "AXSlider", "AXImage"])
+                                                       "AXMenuButton", "AXSlider"])
     func controlsTakeNoText(role: String) {
         #expect(PasteTarget.isClearlyNotText(role: role))
     }
 
     @Test("A text field, and everything an app that takes a paste may call itself, pastes as before",
           arguments: ["AXTextField", "AXTextArea", "AXComboBox", "AXWebArea", "AXGroup", "AXScrollArea", "AXTable",
-                      "AXOutline", "AXRow", "AXCell", "AXList", "AXLayoutArea", "AXWindow", "AXUnknown", "MadeUpRole", ""])
+                      "AXOutline", "AXRow", "AXCell", "AXList", "AXLayoutArea", "AXWindow", "AXImage", "AXUnknown", "MadeUpRole", ""])
     func theRestIsNotJudged(role: String) {
         #expect(!PasteTarget.isClearlyNotText(role: role))
     }

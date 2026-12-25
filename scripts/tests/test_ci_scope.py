@@ -27,6 +27,7 @@ class ScopeTests(unittest.TestCase):
         self.assertTrue(note.startswith("Reminder, not a failure"))
         self.assertIn("removes 1 file,", scope.records_reminder(removed[:1]))
         self.assertIn("changes the checks", scope.records_reminder(["M\t.github/workflows/verify.yml"]))
+        self.assertIn("changes the checks", scope.records_reminder(["M\tscripts/verify.sh"]))
         self.assertIn("removes 1 file and changes the checks",
                       scope.records_reminder(["D\tscripts/old.sh", "M\t.github/workflows/verify.yml"]))
 
@@ -35,6 +36,9 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(scope.records_reminder(["D\tscripts/old.sh", "M\tdocs/USER-MANUAL.md"]), "")
         self.assertEqual(scope.records_reminder(["M\tshared/A/Sources/A/Kept.swift", "A\tshared/A/Sources/A/New.swift"]), "")
         self.assertEqual(scope.records_reminder([]), "")
+        # A moved file is not a removed one, and a file moved into docs is a change to the documents.
+        self.assertEqual(scope.records_reminder(["R100\tscripts/old.sh\tscripts/new.sh"]), "")
+        self.assertEqual(scope.records_reminder(["D\tscripts/old.sh", "R090\tNOTES.md\tdocs/NOTES.md"]), "")
         # A removed document is a change to the documents.
         self.assertEqual(scope.records_reminder(["D\tdocs/OLD.md"]), "")
 

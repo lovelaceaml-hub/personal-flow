@@ -152,7 +152,11 @@ final class Paster {
         // Read before ⌘V, from the element the line above already asked for. An app that did not answer
         // there is not asked again, so this never adds a wait for a slow app: no answer pastes as before.
         let role = watchesFocus && saved != nil ? focusRole() : nil
-        let noTextField = PasteTarget.isClearlyNotText(role: role)
+        // If he copied something while the app was asked, the clipboard is his and nothing is said about it.
+        let noTextField = PasteTarget.isClearlyNotText(role: role) && pasteboard.changeCount == changeCountAfterOurWrite
+        // The words will stay, so they are written again without the mark that says "gone in a moment".
+        // Before ⌘V, so the app that pastes never meets an empty clipboard.
+        if noTextField, saved?.isEmpty == false { PasteboardIO.writeDictated(text, briefly: false, to: pasteboard) }
         // Clipboard providers and Accessibility may take time. Recheck after both operations,
         // including the deferred second half of Backtrack.
         let valid = saved != nil && validate()
@@ -184,8 +188,10 @@ final class Paster {
             return .copied(secure ? .secureInputActive : .shortcutUnavailable)
         }
 
-        if let role = PasteTarget.loggedRole(role) {
-            FlowLog.role(noTextField ? "paste.no_text_field" : "paste.focus_counted", requestID: requestID, role: role)
+        if noTextField {
+            FlowLog.role("paste.no_text_field", requestID: requestID, role: role)
+        } else {
+            FlowLog.role("paste.focus_counted", requestID: requestID, role: role)
         }
         if noTextField {
             // The words may have gone nowhere. Nothing is put back, so the clipboard still holds them, and the

@@ -53,11 +53,13 @@ public enum PasteTarget {
     /// an unknown role or no answer is not on it, because apps that take a paste describe themselves that way
     /// (a browser, a spreadsheet, a canvas editor), and those must keep working exactly as before.
     public static let rolesWithoutText: Set<String> = [
-        "AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXSlider", "AXImage",
+        "AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXSlider",
     ]
     /// Not judged, only counted in the log, to see how often they occur before the list above grows.
     public static let rolesCounted: Set<String> = [
         "AXList", "AXTable", "AXOutline", "AXRow", "AXCell", "AXGroup", "AXWebArea", "AXScrollArea", "AXWindow",
+        // A browser may call a drawing surface an image, and some of those take a paste.
+        "AXImage",
     ]
 
     public static func isClearlyNotText(role: String?) -> Bool {

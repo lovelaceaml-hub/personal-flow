@@ -240,8 +240,9 @@ public final class EncryptedGistSync: Sendable {
             styleArrangements: local.styleArrangements == nil && remote.styleArrangements == nil ? nil
                 : mergeByID(local.styleArrangements ?? [], remote.styleArrangements ?? [], id: \.id, updatedAt: \.updatedAt),
             appToneMappings: mergeByID(local.appToneMappings, remote.appToneMappings, id: \.bundleID, updatedAt: \.updatedAt),
-            // The file on the server still holds the four from earlier versions. They leave it here, or they would stay for good.
-            transforms: mergeByID(local.transforms, remote.transforms, id: \.id, updatedAt: \.updatedAt).filter { !$0.isUntouchedBuiltIn },
+            // The four built-in ones that earlier versions sent stay in the shared file for now. Dropping them here
+            // while the other device still sends them would make the two rewrite the file in turn at every sync.
+            transforms: mergeByID(local.transforms, remote.transforms, id: \.id, updatedAt: \.updatedAt),
             notes: mergeByID(local.notes, remote.notes, id: \.id, updatedAt: \.updatedAt),
             recentHistory: cappedHistory(mergeHistory(local.recentHistory, remote.recentHistory))
         )

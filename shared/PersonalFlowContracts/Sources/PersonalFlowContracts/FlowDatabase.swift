@@ -360,8 +360,9 @@ public final class FlowDatabase: @unchecked Sendable {
         try transaction {
             // New wording reaches a built-in style that nobody edited. An edited one is always newer.
             for tone in ToneProfile.builtInDefaults { try upsertTone(tone, onlyIfNewer: true) }
-            // transform_specs is from before styles and is no longer filled. The table stays: a database that was
-            // made earlier holds rows, and one a person wrote or changed still becomes a style (adoptOldWritingSettings).
+            // transform_specs is from before styles, and the app no longer puts its four built-in rows there. The table
+            // stays: an earlier database holds rows, a sync may still bring some, and one a person wrote or changed
+            // still becomes a style (adoptOldWritingSettings).
             for mapping in AppToneMapping.builtInDefaults {
                 try runLocked(
                     "INSERT OR IGNORE INTO app_tone_mappings (bundle_id, app_name, tone_id, updated_at) VALUES (?, ?, ?, ?)",
