@@ -1,3 +1,5 @@
+import PersonalFlowContracts
+
 /// Pure decisions the keyboard's WebMic capture makes about the audio it hears. No UIKit or WebKit,
 /// so they are unit tested with `swift test` on the Mac. `WebMicRecorder` (iOS only) calls them.
 enum WebMicDecisions {
@@ -17,6 +19,32 @@ enum WebMicDecisions {
     /// transcriber may invent text. Judged by speech duration, not one loud sample.
     static func hasSpeech(seconds: Double, speechSeconds: Double) -> Bool {
         seconds >= 0.3 && speechSeconds >= 0.25
+    }
+
+    /// A microphone gives some noise in any room. Nothing but zeros for this long means iOS or another app holds it.
+    static let soundWait = 3.0
+
+    enum HiddenStep: Equatable {
+        case goOn, finish, cancel
+        case end(ContinuousDictation.Ending)
+        /// Somebody saved it already, because this process was silent for too long.
+        case letGo
+    }
+
+    /// What a recording does next while its keyboard is hidden. `phase` is what the shared file says, nil when it
+    /// is about another recording. `silent` is the time without any
+    /// audio, `soundless` the time with nothing but zeros. Some headsets send zeros between sentences, so that one is longer.
+    static func hiddenStep(phase: ContinuousDictation.Phase?, seconds: Double, silent: Double, soundless: Double,
+                           interrupted: Bool) -> HiddenStep {
+        switch phase {
+        case nil: return .letGo
+        case .cancelling: return .cancel
+        case .finishing: return .finish
+        default: break
+        }
+        if interrupted { return .end(.interrupted) }
+        if silent >= 2 || soundless >= 10 { return .end(.iPhoneStopped) }
+        return seconds >= DictationLimits.maximumRecordingSeconds ? .end(.limit) : .goOn
     }
 
     enum PageEvent { case loadFailed, startTimedOut, startRequested }

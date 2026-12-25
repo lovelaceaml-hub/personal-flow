@@ -157,6 +157,55 @@ struct DeepgramIntegrityTests {
         #expect(conn.sentCount == chunkCount, "sent \(conn.sentCount) of \(chunkCount) chunks")
         #expect(result.text == "hello world")
     }
+
+    @Test("a connection that stands still keeps no more than its limit, and is never a finished transcript")
+    func stalledSocketHasALimit() async throws {
+        let conn = ScriptedConnection(inbox: [finalResult], sendsMetadata: true, gateOpen: false)
+        let streamer = DeepgramRealtimeStreamer(apiKey: "test-key", unsentLimit: 1, factory: ScriptedFactory(conn: conn))
+        await streamer.start()
+        for _ in 0..<50 { streamer.enqueuePCM16_16kHz(Data(count: 3_200)) }
+        #expect(streamer.intake.counts.accepted == 10 && streamer.intake.counts.rejected == 40)
+        conn.openGate()
+        do {
+            _ = try await streamer.finish(timeoutSeconds: 2)
+            Issue.record("finish() returned a transcript although sound was missing")
+        } catch let error as CloudError {
+            #expect(error.code == "network_unreachable" && error.retryable)
+        }
+    }
+
+    @Test("sound that was sent makes room, however long the recording is")
+    func sentSoundMakesRoom() async throws {
+        let conn = ScriptedConnection(inbox: [finalResult], sendsMetadata: true)
+        let streamer = DeepgramRealtimeStreamer(apiKey: "test-key", unsentLimit: 1, factory: ScriptedFactory(conn: conn))
+        await streamer.start()
+        for index in 1...60 {
+            streamer.enqueuePCM16_16kHz(Data(count: 3_200))
+            for _ in 0..<400 where conn.sentCount < index { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        #expect(try await streamer.finish(timeoutSeconds: 4).text == "hello world")
+        #expect(conn.sentCount == 60)
+    }
+
+    @Test("many sentences read the same live and at the end, whether distant voices are left out or not", arguments: [false, true])
+    func manySentencesStayInOrder(nearVoiceOnly: Bool) async throws {
+        func result(_ text: String, final: Bool) -> String {
+            #"{"type":"Results","is_final":\#(final),"channel":{"alternatives":[{"transcript":"\#(text)"}]}}"#
+        }
+        let sentences = (1...300).map { "Sentence \($0)." }
+        let inbox = sentences.flatMap { [result("Sen", final: false), result($0, final: true), result("", final: true)] }
+        let previews = OSAllocatedUnfairLock(initialState: [String]())
+        let streamer = DeepgramRealtimeStreamer(
+            apiKey: "test-key", nearVoiceOnly: nearVoiceOnly, factory: ScriptedFactory(conn: ScriptedConnection(inbox: inbox, sendsMetadata: true)),
+            onPartialTranscript: { text in previews.withLock { $0.append(text) } }
+        )
+        await streamer.start()
+        let whole = sentences.joined(separator: " ")
+        for _ in 0..<1_000 where previews.withLock({ $0.last }) != whole { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(previews.withLock { $0[2] } == "Sentence 1. Sen")
+        #expect(previews.withLock { $0.last } == whole)
+        #expect(try await streamer.finish(timeoutSeconds: 4).text == whole)
+    }
 }
 
 /// Remembers the request the streamer opens, so a test can read its URL.

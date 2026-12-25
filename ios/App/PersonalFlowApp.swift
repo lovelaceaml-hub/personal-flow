@@ -8,7 +8,7 @@ struct PersonalFlowApp: App {
 
     init() {
         #if DEBUG
-        if WebMicSelfTest.isRequested { return }
+        if WebMicSelfTest.isRequested || RecordPagePreview.isRequested { return }
         #endif
         _host = State(initialValue: try? SessionHost.open())
     }
@@ -20,6 +20,8 @@ struct PersonalFlowApp: App {
                 Color.clear
                     .task { await runRecorderSelfTest() }
                     .onOpenURL(perform: WebMicSelfTest.recordKeyboardRoute)
+            } else if RecordPagePreview.isRequested {
+                RecordPagePreview()
             } else {
                 appContent
             }

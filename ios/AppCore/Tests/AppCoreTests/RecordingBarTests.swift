@@ -6,9 +6,9 @@ import Testing
 @Suite("Recording bar")
 struct RecordingBarTests {
     private func state(recording: Bool = false, transcribing: Bool = false, problem: String? = nil,
-                       notice: String? = nil, deleted: String? = nil) -> RecordingBarState {
+                       notice: String? = nil, deleted: String? = nil, keyboard: Double? = nil) -> RecordingBarState {
         RecordingBarState(isRecording: recording, isTranscribing: transcribing, seconds: 14, problem: problem, notice: notice,
-                          deleted: deleted)
+                          deleted: deleted, keyboardSeconds: keyboard)
     }
 
     @Test func showsTheMostUrgentThing() {
@@ -21,6 +21,8 @@ struct RecordingBarTests {
         #expect(state(transcribing: true, problem: "p") == .transcribing)
         // Cancel and Done must never be hidden by an older message.
         #expect(state(recording: true, problem: "p", notice: "n") == .recording(seconds: 14))
+        // Nor Stop for a keyboard that still listens.
+        #expect(state(transcribing: true, problem: "p", deleted: "d", keyboard: 5) == .keyboard(seconds: 5))
     }
 
     @Test func retryBelongsToTheRecordingThatFailed() {
@@ -44,7 +46,7 @@ struct RecordingBarTests {
             messages.showProblem(offline, recordingID: "old")
             messages.clear() // A new note starts while the old one is tried again.
             messages.showProblem(offline, recordingID: "new")
-            messages.showNotice("Cancelled. Kept in Records.", recordingID: "newest")
+            messages.showNotice(RecordingMessages.cancelled, recordingID: "newest")
             let before = messages
             messages.retried("old", stillFailing: reason)
             #expect(messages == before)
@@ -57,13 +59,32 @@ struct RecordingBarTests {
 
     @Test func closingAProblemShowsTheNoticeBehindIt() {
         var messages = RecordingMessages()
-        messages.showNotice("Cancelled. Kept in Records.", recordingID: "new")
+        messages.showNotice(RecordingMessages.cancelled, recordingID: "new")
         messages.showProblem("Could not reach the service.", recordingID: "old")
         messages.dismiss()
         #expect(messages.problem == nil)
         #expect(messages.notice?.recordingID == "new")
         messages.dismiss()
         #expect(messages == RecordingMessages())
+    }
+
+    @Test func whyARecordingEndedStaysBesideWhatWasLeftOut() throws {
+        var messages = RecordingMessages()
+        let reason = try #require(RecordingPolicy.EndReason.interrupted.notice)
+        messages.showNotice(reason, recordingID: "note")
+        messages.showNotice("12 distant words left out.", recordingID: "note")
+        #expect(messages.notice?.text == reason + "\n12 distant words left out.")
+        messages.showNotice("3 distant words left out.", recordingID: "next")
+        #expect(messages.notice?.text == "3 distant words left out.", "Another recording starts again")
+        messages.showNotice("12 distant words left out.", after: reason, recordingID: "note")
+        #expect(messages.notice?.text == reason + "\n12 distant words left out.", "The reason comes back after another recording")
+        messages.retrying("note")
+        messages.showNotice("Your words are in a new note.", recordingID: "note")
+        messages.retried("note", stillFailing: nil)
+        #expect(messages.notice?.text == "Your words are in a new note.", "What the new try says stays")
+        messages.showNotice("One.")
+        messages.showNotice("Two.")
+        #expect(messages.notice?.text == "Two.", "About no recording")
     }
 
     @Test func timerCountsMinutes() {

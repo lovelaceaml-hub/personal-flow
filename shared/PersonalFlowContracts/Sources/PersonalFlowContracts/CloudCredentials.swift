@@ -10,13 +10,20 @@ public struct CloudConfig: Codable, Sendable, Equatable {
     public var githubToken: String
     public var gistID: String
     public var gistAESKeyBase64: String
+    /// The models are part of the version, so a device never keeps asking an old one. They are not saved with the keys.
     public var openAIASRModel: String
     public var anthropicPolishModel: String
     public var anthropicCommandModel: String
     public var openAIFallbackPolishModel: String
     public var openAIFallbackCommandModel: String
     public var realtimeStreamingEnabled: Bool
+    /// Leave out words of distant voices from live dictation. Each device has its own switch.
+    public var nearVoiceOnly: Bool
     public var groqTurboEnabled: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case openAIKey, anthropicKey, groqKey, deepgramKey, githubToken, gistID, gistAESKeyBase64, realtimeStreamingEnabled, nearVoiceOnly, groqTurboEnabled
+    }
 
     public init(
         openAIKey: String = "",
@@ -26,12 +33,13 @@ public struct CloudConfig: Codable, Sendable, Equatable {
         githubToken: String = "",
         gistID: String = "",
         gistAESKeyBase64: String = "",
-        openAIASRModel: String = "gpt-4o-transcribe",
+        openAIASRModel: String = "gpt-transcribe",
         anthropicPolishModel: String = "claude-haiku-5-5",
         anthropicCommandModel: String = "claude-sonnet-5-5",
         openAIFallbackPolishModel: String = "gpt-6-luna",
         openAIFallbackCommandModel: String = "gpt-6.1-terra",
         realtimeStreamingEnabled: Bool = true,
+        nearVoiceOnly: Bool = false,
         groqTurboEnabled: Bool = true
     ) {
         self.openAIKey = openAIKey
@@ -47,11 +55,18 @@ public struct CloudConfig: Codable, Sendable, Equatable {
         self.openAIFallbackPolishModel = openAIFallbackPolishModel
         self.openAIFallbackCommandModel = openAIFallbackCommandModel
         self.realtimeStreamingEnabled = realtimeStreamingEnabled
+        self.nearVoiceOnly = nearVoiceOnly
         self.groqTurboEnabled = groqTurboEnabled
+    }
+
+    /// Whether somebody can write text in a style. Groq only does light cleanup.
+    public var hasWritingService: Bool {
+        [anthropicKey, openAIKey].contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init()
         self.openAIKey = try c.decodeIfPresent(String.self, forKey: .openAIKey) ?? ""
         self.anthropicKey = try c.decodeIfPresent(String.self, forKey: .anthropicKey) ?? ""
         self.groqKey = try c.decodeIfPresent(String.self, forKey: .groqKey) ?? ""
@@ -59,27 +74,9 @@ public struct CloudConfig: Codable, Sendable, Equatable {
         self.githubToken = try c.decodeIfPresent(String.self, forKey: .githubToken) ?? ""
         self.gistID = try c.decodeIfPresent(String.self, forKey: .gistID) ?? ""
         self.gistAESKeyBase64 = try c.decodeIfPresent(String.self, forKey: .gistAESKeyBase64) ?? ""
-        self.openAIASRModel = try c.decodeIfPresent(String.self, forKey: .openAIASRModel) ?? "gpt-4o-transcribe"
-        let decodedPolish = try c.decodeIfPresent(String.self, forKey: .anthropicPolishModel) ?? "claude-haiku-5-5"
-        self.anthropicPolishModel = (decodedPolish == "claude-haiku-4-5") ? "claude-haiku-5-5" : decodedPolish
-        let decodedCommand = try c.decodeIfPresent(String.self, forKey: .anthropicCommandModel) ?? "claude-sonnet-5-5"
-        self.anthropicCommandModel = (decodedCommand == "claude-sonnet-4-6") ? "claude-sonnet-5-5" : decodedCommand
-        let decodedFallbackPolish = try c.decodeIfPresent(String.self, forKey: .openAIFallbackPolishModel) ?? "gpt-6-luna"
-        self.openAIFallbackPolishModel = (decodedFallbackPolish == "gpt-4.1-mini" || decodedFallbackPolish == "gpt-4.1-nano") ? "gpt-6-luna" : decodedFallbackPolish
-        let decodedFallbackCommand = try c.decodeIfPresent(String.self, forKey: .openAIFallbackCommandModel) ?? "gpt-6.1-terra"
-        self.openAIFallbackCommandModel = (decodedFallbackCommand == "gpt-4.1") ? "gpt-6.1-terra" : decodedFallbackCommand
         self.realtimeStreamingEnabled = try c.decodeIfPresent(Bool.self, forKey: .realtimeStreamingEnabled) ?? true
+        self.nearVoiceOnly = try c.decodeIfPresent(Bool.self, forKey: .nearVoiceOnly) ?? false
         self.groqTurboEnabled = try c.decodeIfPresent(Bool.self, forKey: .groqTurboEnabled) ?? true
-    }
-
-    // The persisted model still selects Realtime. File transcription has a separate successor.
-    var openAIFileASRModel: String {
-        switch openAIASRModel {
-        case "gpt-4o-transcribe", "gpt-4o-transcribe-2025-03-20", "gpt-live-transcribe":
-            "gpt-transcribe"
-        default:
-            openAIASRModel
-        }
     }
 
     public var hasASRKey: Bool {

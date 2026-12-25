@@ -170,11 +170,37 @@ public struct HistoryItem: Codable, Sendable, Identifiable, Equatable {
     /// Its raw text is what somebody said. An edit of selected text keeps its instruction there, on either device.
     var isSpoken: Bool { source != .macCommand && selectionOriginal == nil }
 
-    /// Saved audio can be transcribed again after any failure, or after a cancel that kept it. A dictation
-    /// cancelled in the keyboard has no error code and is never offered.
+    /// Saved audio can be transcribed again after any failure, or after a cancel that kept it. A keyboard dictation
+    /// under 3 seconds, cancelled while it was being transcribed, has no error code and is never offered.
     public var canRetry: Bool {
         guard deletedAt == nil, audioRelPath != nil else { return false }
         return state == .failedRetryable || (state == .cancelled && errorCode != nil)
+    }
+
+    /// How many words of distant voices the live service heard and the text leaves out. The number is part of
+    /// the model's name ("+near12").
+    public var leftOutWords: Int {
+        (asrModel ?? "").split(separator: "+").lazy.compactMap { $0.hasPrefix("near") ? Int($0.dropFirst(4)) : nil }.first ?? 0
+    }
+
+    /// Says so, short enough for the bar of a small keyboard, or nil when every word is there.
+    var leftOutNotice: String? {
+        switch leftOutWords {
+        case 0: nil
+        case 1: "1 distant word left out"
+        default: "\(leftOutWords) distant words left out"
+        }
+    }
+
+    /// The text is still what the app wrote for the recording. The wand's own instructions, Clean up and styles for
+    /// finished text change only what is delivered. After a refused style this says no, so nothing is written over.
+    var isAsWritten: Bool {
+        deliveredText.trimmingCharacters(in: .whitespacesAndNewlines) == polishedText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Its recording can be transcribed again to get the left-out words back.
+    public var canRetryWithEveryVoice: Bool {
+        deletedAt == nil && audioRelPath != nil && leftOutWords > 0 && isSpoken && FlowRequestState.finished.contains(state)
     }
 
     /// Silence and a cancelled dictation can be retried too, but they are not failures that need attention.
@@ -262,7 +288,7 @@ public struct ToneProfile: Codable, Sendable, Identifiable, Equatable, Hashable 
     public var isHidden: Bool?
     /// For text that is already written. Never offered while speaking.
     public var isForSelections: Bool?
-    /// The kind of app Automatic is tuned for right now, as the id of the style that suits it. Never stored.
+    /// The kind of app Automatic is used in right now, as the id of the style that suits it. Never stored.
     public internal(set) var tuning: String?
 
     private enum CodingKeys: String, CodingKey {
@@ -378,6 +404,15 @@ public struct TransformSpec: Codable, Sendable, Identifiable, Equatable {
         self.isBuiltIn = isBuiltIn
         self.updatedAt = updatedAt
         self.deletedAt = deletedAt
+    }
+
+    /// One of the four built-in ones as the app itself put it there: same text, and the date they all shipped with.
+    /// One that a person saved again carries a newer date, and may have to win over an edit on another device.
+    var isUntouchedBuiltIn: Bool {
+        deletedAt == nil && Self.builtInDefaults.contains {
+            $0.id == id && $0.name == name && $0.instruction == instruction && $0.isExpanding == isExpanding
+                && updatedAt <= $0.updatedAt
+        }
     }
 
     public static let builtInDefaults: [TransformSpec] = [

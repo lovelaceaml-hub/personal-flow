@@ -25,7 +25,6 @@ struct FlowInsightsTests {
         #expect(today.failures == 1)
         #expect(today.speechWPM == 180)
         #expect(today.averageProcessingSeconds == 0.3)
-        #expect(today.streak == 2)
         #expect(today.days.count == 1)
         let week = try db.insights(days: 7, now: now)
         #expect(week.dictations == 2)
@@ -49,7 +48,6 @@ struct FlowInsightsTests {
         #expect(current.edits == 1)
         #expect(current.dictations == 0)
         #expect(current.speechWPM == nil)
-        #expect(current.streak == 0)
     }
 
     @Test func earlierDaysAreTheSameSpanJustBeforeAndStopWhereHistoryDoes() throws {

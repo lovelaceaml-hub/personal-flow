@@ -17,7 +17,7 @@ public struct RecordDetailView: View {
     public var body: some View {
         Group {
             switch page {
-            case .ask: MeetingQuestionView(model: model, config: config)
+            case .ask: AskView(model: model.assistant, config: config) { model.open($0) }
             case .record(.note(let note)): NoteDetail(model: model, note: note).id(note.id)
             case .record(.dictation(let item)): DictationDetail(model: model, item: item).id(item.id)
             case .record(.meeting(let meeting)): MeetingRecordView(model: model, id: meeting.id, config: config).id(meeting.id)
@@ -51,6 +51,8 @@ private struct RecordHeader: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let source: String
     let date: Date
+    let model: RecordsModel
+    let record: FlowRecord
     let copy: (() -> Void)?
 
     var body: some View {
@@ -63,22 +65,80 @@ private struct RecordHeader: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            CopyButton("Copy") { copy?() }
-                .disabled(copy == nil)
-                .fixedSize()
+            HStack(spacing: 8) {
+                WandMenu(model: model, record: record).disabled(copy == nil)
+                CopyButton("Copy") { copy?() }
+                    .disabled(copy == nil)
+            }
+            .fixedSize()
         }
     }
 }
 
+/// What just happened to the words, with the one way back.
 private struct OutcomeLine: View {
     let model: RecordsModel
-    let id: FlowRecord.ID
+    let record: FlowRecord
 
     var body: some View {
-        if let outcome = model.outcome, outcome.recordID == id {
-            Text(outcome.text)
-                .font(.footnote)
-                .foregroundStyle(outcome.isProblem ? AnyShapeStyle(FlowTheme.attention) : AnyShapeStyle(.secondary))
+        if let text {
+            HStack {
+                Text(text)
+                    .foregroundStyle(outcome?.isProblem == true ? AnyShapeStyle(FlowTheme.attention) : AnyShapeStyle(.secondary))
+                if let back {
+                    Spacer(minLength: 8)
+                    Button(action: back.action) {
+                        Text(back.name).frame(minWidth: FlowTheme.target, minHeight: FlowTheme.target, alignment: .trailing).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+            .font(.footnote)
+        }
+    }
+
+    private var outcome: RecordsModel.Outcome? { model.outcome.flatMap { $0.recordID == record.id ? $0 : nil } }
+
+    /// A dictation never changes, so words edited on its page are lost unless they become a note.
+    private var edited: HistoryItem? {
+        guard case .dictation(let item) = record, model.isEdited(item) else { return nil }
+        return item
+    }
+
+    private var text: String? {
+        guard edited != nil, outcome?.isProblem != true else { return outcome?.text }
+        return (outcome?.text ?? "Edited here.") + " Save it as a note to keep it."
+    }
+
+    private var back: (name: String, action: () -> Void)? {
+        if model.canUndoWand(record) { return ("Undo", { model.undoWand(record) }) }
+        return edited.map { item in ("Reset", { model.edit(item, nil) }) }
+    }
+}
+
+/// Says how many words of distant voices were left out, and gets them back.
+private struct LeftOutLine: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let model: RecordsModel
+    let item: HistoryItem?
+
+    var body: some View {
+        if let item, item.canRetryWithEveryVoice, let count = item.leftOutNotice {
+            let isRetrying = model.retryingIDs.contains(item.id)
+            // The new text would stay hidden behind an edit.
+            let isEdited = model.isEdited(item)
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+            layout {
+                Text(isEdited ? count + ". Undo or reset your edit first." : count)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button(isRetrying ? "Listening…" : "Bring back") { Task { await model.retry(item) } }
+                    .recordAction()
+                    .disabled(isRetrying || isEdited)
+            }
         }
     }
 }
@@ -128,11 +188,12 @@ private struct DictationDetail: View {
 
     private var id: FlowRecord.ID { .dictation(item.id) }
     private var showsOriginal: Bool { item.hasOriginal && model.showingOriginal.contains(id) }
+    private var proposal: RecordsModel.Proposal? { model.proposal(for: id) }
     private var visibleText: String { showsOriginal ? item.rawText : model.text(of: item) }
 
     var body: some View {
         RecordPage {
-            RecordHeader(source: source, date: item.createdAt, copy: visibleText.isEmpty ? nil : { model.actions?.copyText(visibleText) })
+            RecordHeader(source: source, date: item.createdAt, model: model, record: .dictation(item), copy: visibleText.isEmpty ? nil : { model.actions?.copyText(visibleText) })
             if let problem = item.problem {
                 let layout = typeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
@@ -149,8 +210,12 @@ private struct DictationDetail: View {
                     }
                 }
             }
-            if item.hasOriginal { VersionPicker(model: model, id: id, current: "Polished") }
-            if showsOriginal {
+            if proposal == nil { LeftOutLine(model: model, item: item) }
+            if item.hasOriginal, proposal == nil { VersionPicker(model: model, id: id, current: "Polished") }
+            if let proposal {
+                ProposalPage(model: model, proposal: proposal)
+                Spacer(minLength: 0)
+            } else if showsOriginal {
                 Text(item.rawText).textSelection(.enabled).flowCard()
                 Button("Use this version") {
                     model.edit(item, item.rawText)
@@ -163,18 +228,10 @@ private struct DictationDetail: View {
                     get: { model.text(of: item) }, set: { model.edit(item, $0) }
                 ))
                 .frame(minHeight: 160, maxHeight: .infinity)
-                if model.isEdited(item) {
-                    HStack {
-                        Text("Edited here. Save it as a note to keep it.").foregroundStyle(.secondary)
-                        Spacer(minLength: 8)
-                        Button("Reset") { model.edit(item, nil) }.buttonStyle(.borderless)
-                    }
-                    .font(.footnote)
-                }
             } else {
                 Spacer(minLength: 0)
             }
-            OutcomeLine(model: model, id: id)
+            OutcomeLine(model: model, record: .dictation(item))
             if model.teaching?.itemID == item.id { TeachWord(model: model, item: item) } else { actions }
         }
     }
@@ -189,7 +246,6 @@ private struct DictationDetail: View {
         WrapLayout {
             if item.audioRelPath != nil { PlayButton(model: model, item: item) }
             if !model.text(of: item).isEmpty {
-                RewriteMenu(model: model, item: item)
                 Button("Teach word") { model.startTeaching(item) }.recordAction()
                 Button("Save as note") { model.saveAsNote(item) }.recordAction()
             }
@@ -198,61 +254,92 @@ private struct DictationDetail: View {
     }
 }
 
-private struct RewriteMenu: View {
+/// The wand on a page: Clean up first, then the styles and an instruction of one's own.
+private struct WandMenu: View {
     @Bindable var model: RecordsModel
-    let item: HistoryItem
+    let record: FlowRecord
     @State private var writing = false
 
     var body: some View {
         Menu {
-            RewriteItems(styles: model.rewriteStyles(for: item)) { style in Task { await model.rewrite(item, with: style) } }
-            Divider()
-            Button("Your own instruction…") { writing = true }
+            WandItems(model: model, record: record)
+            if model.canRewrite { Button("Your own instruction…") { writing = true } }
         } label: {
-            RewriteLabel(isWorking: model.rewritingID == item.id)
+            Group {
+                if isWorking { ProgressView().controlSize(.small) } else { Image(systemName: "wand.and.stars").fontWeight(.semibold) }
+            }
+            #if os(iOS)
+            .frame(minWidth: FlowTheme.target, minHeight: FlowTheme.target).contentShape(Rectangle())
+            #endif
         }
-        .rewriteMenu(model)
+        .menuStyle(.button)
+        #if os(iOS)
+        .buttonStyle(.borderless)
+        #else
+        .buttonStyle(.bordered)
+        .menuIndicator(.hidden)
+        .help("Clean up or rewrite")
+        #endif
+        .fixedSize()
+        .accessibilityLabel(isWorking ? "Rewriting" : "Clean up or rewrite")
+        .disabled(model.rewritingID != nil)
         .alert("Rewrite", isPresented: $writing) {
             TextField("What should change?", text: $model.instruction)
             Button("Cancel", role: .cancel) {}
             Button("Rewrite") {
                 let instruction = model.instruction
-                Task { await model.rewrite(item, with: nil, instruction: instruction) }
+                Task { await model.rewrite(record, with: nil, instruction: instruction) }
             }
             .disabled(model.instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
     }
+
+    private var isWorking: Bool { model.rewritingID == record.id }
 }
 
-/// The styles in a Rewrite menu: those for speaking, then those for finished text.
-struct RewriteItems: View {
-    let styles: (speaking: [ToneProfile], text: [ToneProfile])
-    let pick: (ToneProfile) -> Void
+/// Clean up, then the styles for speaking and those for finished text, in the order of every other list.
+struct WandItems: View {
+    let model: RecordsModel
+    let record: FlowRecord
 
     var body: some View {
-        ForEach(styles.speaking) { style in Button(style.name) { pick(style) } }
-        if !styles.text.isEmpty {
-            Divider()
-            ForEach(styles.text) { style in Button(style.name) { pick(style) } }
+        Button("Clean up", systemImage: "wand.and.stars") {
+            model.open(record.id)
+            Task { await model.cleanUp(record) }
+        }
+        if model.canRewrite {
+            let styles = model.rewriteStyles(for: record)
+            Section("Sends the text to your writing service") { rows(styles.speaking) }
+            if !styles.text.isEmpty { Section { rows(styles.text) } }
+        }
+    }
+
+    private func rows(_ styles: [ToneProfile]) -> some View {
+        ForEach(styles) { style in
+            Button(style.mayAddWords ? "\(style.name) (may add words)" : style.name) {
+                model.open(record.id)
+                Task { await model.rewrite(record, with: style) }
+            }
         }
     }
 }
 
-private struct RewriteLabel: View {
-    let isWorking: Bool
+/// A rewritten dictation or note, before it replaces the words. The wand stays above it for another style.
+private struct ProposalPage: View {
+    let model: RecordsModel
+    let proposal: RecordsModel.Proposal
 
     var body: some View {
-        if isWorking {
-            HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Rewriting") }
-        } else {
-            Text("Rewrite")
+        VStack(alignment: .leading, spacing: 8) {
+            Text(proposal.text).textSelection(.enabled).flowCard()
+            Text(proposal.notice).font(.footnote).foregroundStyle(.secondary)
+            WrapLayout {
+                Button("Replace text") { model.useProposal() }.flowProminent().controlSize(.large)
+                Button("Keep original") { model.dropProposal() }.recordAction()
+            }
+            Text("Original").font(.footnote.weight(.medium)).foregroundStyle(.secondary).padding(.top, 8)
+            Text(proposal.source).foregroundStyle(.secondary).textSelection(.enabled)
         }
-    }
-}
-
-private extension View {
-    func rewriteMenu(_ model: RecordsModel) -> some View {
-        menuStyle(.button).recordAction().fixedSize().disabled(model.rewritingID != nil)
     }
 }
 
@@ -307,6 +394,7 @@ private struct NoteDetail: View {
 
     private var id: FlowRecord.ID { .note(note.id) }
     private var draft: NoteDraft { model.draft(of: note) }
+    private var proposal: RecordsModel.Proposal? { model.proposal(for: id) }
     private var showsOriginal: Bool { original != nil && model.showingOriginal.contains(id) }
 
     /// The words as they were heard, when the note says something else now.
@@ -318,9 +406,13 @@ private struct NoteDetail: View {
     var body: some View {
         let copied = showsOriginal ? original ?? "" : draft.edited.body
         RecordPage {
-            RecordHeader(source: "Note", date: note.updatedAt, copy: copied.isEmpty ? nil : { model.actions?.copyText(copied) })
-            if original != nil { VersionPicker(model: model, id: id, current: "Note") }
-            if showsOriginal {
+            RecordHeader(source: "Note", date: note.updatedAt, model: model, record: .note(note), copy: copied.isEmpty ? nil : { model.actions?.copyText(copied) })
+            if proposal == nil { LeftOutLine(model: model, item: model.openedRecording) }
+            if original != nil, proposal == nil { VersionPicker(model: model, id: id, current: "Note") }
+            if let proposal {
+                ProposalPage(model: model, proposal: proposal)
+                Spacer(minLength: 0)
+            } else if showsOriginal {
                 Text(original ?? "").textSelection(.enabled).flowCard()
                 Spacer(minLength: 0)
             } else {
@@ -328,19 +420,9 @@ private struct NoteDetail: View {
                 RecordEditor(model: model, record: id, label: "Note text", text: text(\.body))
                     .frame(minHeight: 160, maxHeight: .infinity)
             }
-            OutcomeLine(model: model, id: id)
+            OutcomeLine(model: model, record: .note(note))
             WrapLayout {
                 if let recording = model.openedRecording, recording.audioRelPath != nil { PlayButton(model: model, item: recording) }
-                if let recording = model.rewritable(note) {
-                    Menu {
-                        RewriteItems(styles: (model.rewriteStyles(for: recording).speaking, [])) { style in
-                            Task { await model.rewrite(note, with: style) }
-                        }
-                    } label: {
-                        RewriteLabel(isWorking: model.rewritingID == note.id)
-                    }
-                    .rewriteMenu(model)
-                }
                 if !draft.isNew {
                     Button(draft.edited.pinned ? "Unpin" : "Pin", systemImage: draft.edited.pinned ? "pin.slash" : "pin") { model.togglePin(note) }
                         .recordAction()

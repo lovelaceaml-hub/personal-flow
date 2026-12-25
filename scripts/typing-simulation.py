@@ -8,9 +8,8 @@
 How the finger is simulated, what the counts mean and where the numbers come from is in bench/typing-benchmark.md.
 """
 import argparse
-import difflib
+import hashlib
 import json
-import os
 import random
 import re
 import subprocess as sp
@@ -140,7 +139,14 @@ def slip(random, words, common):
 
 
 def trials(which, speeds, limit=None):
-    """Every trial with its answer. The same seed gives the same taps for every keyboard and revision."""
+    """Every trial with its answer. The same seed gives the same taps for every keyboard and revision.
+    The end of each name comes from its taps, so a result of other taps is never counted."""
+    for trial in made_up(which, speeds, limit):
+        taps = json.dumps([trial["before"], trial["taps"]])
+        yield trial | dict(id=f"{trial['id']}-{hashlib.sha256(taps.encode()).hexdigest()[:8]}")
+
+
+def made_up(which, speeds, limit):
     texts = list(sentences(ROOT / f"bench/typing-messages-{which}.txt"))[:limit]
     # Accents are typed by holding a key, so these words are typed without them.
     keep = [unaccented(line).split("\t") for line in (ROOT / f"bench/typing-keep-{which}.tsv").read_text().splitlines()]
@@ -164,7 +170,9 @@ def trials(which, speeds, limit=None):
                                words=words, taps=taps, owners=owners)
             for i, (group, before, token) in enumerate(keep):
                 if i % PEOPLE == person:
-                    yield dict(id=f"{speed}-keep-{i}", kind=group, speed=speed, person=f"{speed}{person}",
+                    # At the start of a sentence the keyboard gives the capital by itself.
+                    shift = any(c.isupper() for c in (token if before and before[-1] not in ".?!" else token[1:]))
+                    yield dict(id=f"{speed}-keep-{i}", kind=group, speed=speed, person=f"{speed}{person}", shift=shift,
                                before=before + " " if before else "", token=token, taps=finger.exact(token))
 
 
@@ -173,38 +181,53 @@ def unaccented(text):
 
 
 def plain(text):
-    return re.sub(r"[^a-z' ]", "", text.lower().replace("’", "'"))
+    """The words alone: without capitals, accents and punctuation. A digit stays, so "home5" is not "home"."""
+    return re.sub(r"[^a-z0-9' ]", "", re.sub(r"\s", " ", unaccented(text).lower().replace("’", "'")))
 
 
 def right_words(wanted, text):
     """Which wanted words are in the text, in order."""
     got = plain(text).split()
-    good = set()
-    for a, _, size in difflib.SequenceMatcher(None, wanted, got, autojunk=False).get_matching_blocks():
-        good.update(range(a, a + size))
+    # The longest run of words both have, in order.
+    best = [[0] * (len(got) + 1) for _ in range(len(wanted) + 1)]
+    for a in reversed(range(len(wanted))):
+        for b in reversed(range(len(got))):
+            best[a][b] = best[a + 1][b + 1] + 1 if wanted[a] == got[b] else max(best[a + 1][b], best[a][b + 1])
+    good, a, b = set(), 0, 0
+    while a < len(wanted) and b < len(got):
+        if wanted[a] == got[b]:
+            good.add(a)
+            a, b = a + 1, b + 1
+        elif best[a + 1][b] >= best[a][b + 1]:
+            a += 1
+        else:
+            b += 1
     return good
 
 
 def pieces(trial, typed):
-    """Split a message where a space was meant and a space was typed. Gives (first word, last word, letters)."""
+    """Split a message where a space was meant and a space was typed. Gives (first word, last word, letters, last tap)."""
     first, letters = 0, ""
     for n, (key, owner) in enumerate(zip(typed, trial["owners"])):
         if owner == -1 and key == " ":
             last = trial["owners"][n - 1] if n else 0
-            yield first, max(first, last), letters
+            yield first, max(first, last), letters, n
             first, letters = max(first, last) + 1, ""
         else:
             letters += key
 
 
 def count(items, results):
-    """Counts per speed. A result has the keys that were hit, the final text and the bar at each space."""
+    """Counts per speed. A result has the final text, and for this keyboard the keys and the bar at each space.
+    What was mistyped comes from the nearest key, so it is the same for every keyboard."""
     totals, misses = defaultdict(Counter), []
     for trial in items:
         result = results.get(trial["id"])
-        if result is None:
-            continue
         c = totals[trial["speed"]]
+        if result is None:
+            c["not typed"] += 1
+            continue
+        keys = [nearest(*tap) for tap in trial["taps"]]
         if trial["kind"] == "slip":
             wanted = [plain(word) for word in trial["words"]]
             size = "short" if len(wanted[trial["word"]]) < 5 else "long"
@@ -216,23 +239,29 @@ def count(items, results):
                 misses.append((trial["speed"], trial["slip"], wanted[trial["word"]], result["text"]))
             continue
         if trial["kind"] != "message":
-            c["kept words"] += 1
-            # A capital at the start of a sentence or a name is not a change of the word.
-            if result["text"].strip().lower() != (trial["before"] + trial["token"]).strip().lower():
-                c["kept words changed"] += 1
+            # Another keyboard is not given Shift, so a word that needs it is not compared with it.
+            shifted = "typed" in result and trial["shift"]
+            if trial["shift"] and not shifted:
+                continue
+            name = "shifted words" if shifted else "kept words"
+            c[name] += 1
+            # A capital, a curly apostrophe or a restored accent is not a change of the word.
+            last = plain(result["text"]).split()[-1:]
+            if last != [trial["token"].lower()]:
+                c[name + " changed"] += 1
                 c["changed " + trial["kind"]] += 1
                 misses.append((trial["speed"], trial["kind"], trial["token"], result["text"]))
             continue
         wanted = [plain(word) for word in trial["words"]]
         good = right_words(wanted, result["text"])
         c["words"] += len(wanted)
-        c["wrong before"] += len(wanted) - len(right_words([w.replace("'", "") for w in wanted], result["typed"]))
+        c["wrong before"] += len(wanted) - len(right_words(wanted, "".join(keys)))
         c["wrong after"] += len(wanted) - len(good)
-        bars, place = result.get("bars") or [], 0
-        for first, last, letters in pieces(trial, result["typed"]):
+        c["words too many"] += max(0, len(plain(result["text"]).split()) - len(wanted))
+        bars = result.get("bars")
+        for first, last, letters, end in pieces(trial, keys):
             intended = wanted[first:last + 1]
             fixed = all(n in good for n in range(first, last + 1))
-            place += letters.count(" ") + 1
             if letters == " ".join(intended):
                 c["good"] += 1
                 if not fixed:
@@ -249,9 +278,13 @@ def count(items, results):
                     c["fixed"] += 1
                     c["fixed " + kind] += 1
                     continue
-                offered = place <= len(bars) and any(
-                    plain(word) == " ".join(intended) for word in bars[place - 1].split("|"))
-                c["offered"] += offered
+                offered = False
+                if bars is not None:
+                    place = result["typed"][:end + 1].count(" ")
+                    offered = 0 < place <= len(bars) and any(
+                        plain(word) == " ".join(intended) for word in bars[place - 1].split("|"))
+                    c["bars"] += 1
+                    c["offered"] += offered
                 misses.append((trial["speed"], "offered" if offered else "missed",
                                f"{letters} for {' '.join(intended)}", result["text"]))
     return totals, misses
@@ -259,11 +292,17 @@ def count(items, results):
 
 def show(totals, times=()):
     share = lambda part, whole: f"{part} of {whole} ({100 * part / whole:.1f}%)" if whole else "none"
+
+    def missing(c):
+        if c["not typed"]:
+            print("  messages without a result   ", c["not typed"])
+
     for speed, c in totals.items():
         if speed == "plain slips":
             print("\nOne plain slip in a message")
             for name in ("all", "short", "long", "neighbor", "swapped", "left out", "doubled"):
                 print(f"  {name:<28}", share(c["slips fixed " + name], c["slips " + name]))
+            missing(c)
             continue
         print(f"\n{speed}: {c['words']} words")
         print("  wrong words, no correction  ", share(c["wrong before"], c["words"]))
@@ -271,10 +310,15 @@ def show(totals, times=()):
         print("  mistyped, made right        ", share(c["fixed"], c["mistyped"]))
         for kind in ("short", "long", "missed space"):
             print(f"    {kind:<26}", share(c["fixed " + kind], c["mistyped " + kind]))
-        print("  left wrong, right one in bar", share(c["offered"], c["mistyped"] - c["fixed"]))
+        print("  words too many              ", c["words too many"])
+        if c["bars"]:
+            print("  left wrong, right one in bar", share(c["offered"], c["bars"]))
         print("  good words broken           ", share(c["good broken"], c["good"]))
         print("  apostrophe put back         ", share(c["apostrophe put back"], c["apostrophe left out"]))
         print("  names, slang, codes changed ", share(c["kept words changed"], c["kept words"]))
+        if c["shifted words"]:
+            print("    typed with Shift          ", share(c["shifted words changed"], c["shifted words"]))
+        missing(c)
     for kind, name, *values in times:
         if kind == "LOAD":
             empty, loaded, highest = map(float, values)
@@ -323,10 +367,7 @@ def run(args, items):
         command = [folder / "simulation", folder / "taps.tsv", args.level, "none" if args.no_checker else "checker"]
         if args.simulator:
             command = ["xcrun", "simctl", "spawn", args.simulator, *command]
-        wanted = {"WEIGHTS": "1", "SIMCTL_CHILD_WEIGHTS": "1"} if args.save else {}
-        output = sp.run(command, cwd=folder, check=True, text=True, stdout=sp.PIPE, env=os.environ | wanted).stdout
-    if args.save:
-        Path(args.save).write_text(output)
+        output = sp.run(command, cwd=folder, check=True, text=True, stdout=sp.PIPE).stdout
     results, times = {}, []
     for line in output.splitlines():
         fields = line.split("\t")
@@ -350,11 +391,8 @@ def main():
     parser.add_argument("--missed-spaces", type=float, metavar="CHANCE", help="chance per space at every speed, for example 0.05")
     parser.add_argument("--limit", type=int, help="use only the first messages")
     parser.add_argument("--misses", type=int, default=0, help="print this many failures, for the tune set only")
-    parser.add_argument("--save", metavar="FILE", help="keep every result, for the tune set only. Its times are not to be used")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
-    if args.save and args.which != "tune":
-        parser.error("the held-out messages are only counted, never looked at")
     if args.missed_spaces is not None:
         for speed in SPEEDS.values():
             speed["nospace"] = args.missed_spaces
@@ -368,11 +406,10 @@ def main():
     if args.action == "run":
         results, times = run(args, items)
     else:
-        # Another keyboard reports only its text. What the keys alone would give comes from the nearest key.
-        results = {row["id"]: row for row in map(json.loads, Path(args.file).read_text().splitlines())}
-        for trial in items:
-            if trial["id"] in results:
-                results[trial["id"]].setdefault("typed", "".join(nearest(*tap) for tap in trial["taps"]))
+        # Another keyboard reports only its text.
+        results = {row["id"]: dict(text=row["text"]) for row in map(json.loads, Path(args.file).read_text().splitlines())}
+        if others := results.keys() - {t["id"] for t in items}:
+            sys.exit(f"{len(others)} results belong to other taps. Use the same --set, --speed, --limit and --missed-spaces.")
     totals, misses = count(items, results)
     if args.json:
         print(json.dumps(dict(counts=totals, times=times), indent=1, sort_keys=True))

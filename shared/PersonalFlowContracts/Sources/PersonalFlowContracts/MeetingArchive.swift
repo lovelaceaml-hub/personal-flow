@@ -38,23 +38,30 @@ public struct MeetingRecord: Codable, Equatable, Sendable, Identifiable {
     public var startedAt: Date
     public var segments: [MeetingSegment]
     public var insights: [MeetingInsight]
+    /// What the person typed during the meeting. Missing in meetings from before December 2026.
+    public var thoughts: String?
 
-    public init(id: UUID = UUID(), title: String, startedAt: Date = Date(), segments: [MeetingSegment] = [], insights: [MeetingInsight] = []) {
+    public init(id: UUID = UUID(), title: String, startedAt: Date = Date(), segments: [MeetingSegment] = [], insights: [MeetingInsight] = [],
+                thoughts: String? = nil) {
         self.id = id
         self.title = title
         self.startedAt = startedAt
         self.segments = segments
         self.insights = insights
+        self.thoughts = thoughts
     }
 }
 
 /// A separate local store. The caller supplies the private application support directory.
 /// Nothing in this store participates in dictation history, dictionary sync or cloud backup.
 public actor MeetingArchive {
+    /// Conversations with Ask AI are kept beside the meetings.
+    nonisolated let directory: URL
     private let folder: URL
     private let files = FileManager.default
 
     public init(directory: URL, profileID: UUID) {
+        self.directory = directory
         folder = directory.resolvingSymlinksInPath().appendingPathComponent("MeetingArchive", isDirectory: true)
             .appendingPathComponent(profileID.uuidString, isDirectory: true)
     }

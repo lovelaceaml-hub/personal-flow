@@ -21,21 +21,26 @@ struct SettingsTab: View {
             let open = arrangement == .single ? nil : host.settingsPage ?? .keyboard
             List {
                 Section {
-                    Toggle(isOn: liveTranscription) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Live transcription")
-                            Text(liveStatus).font(.footnote).foregroundStyle(.secondary)
-                        }
+                    ContinuousSwitch(host: host, problem: $problem)
+                    SettingsSwitch(title: "Live transcription", line: liveStatus, isOn: liveTranscription)
+                    if host.config.realtimeStreamingEnabled, host.config.hasDeepgramKey {
+                        SettingsSwitch(title: "Leave out distant voices", line: "Such as a video in the room", isOn: nearVoiceOnly)
                     }
+                    WritingSwitches(database: host.database, problem: $problem)
+                } header: {
+                    Text("Dictation")
+                } footer: {
+                    Text("With Continuous dictation the microphone stays on after you leave the keyboard, and iPhone shows its orange dot. It stops by itself after just under 4 minutes. Open a keyboard or Personal Flow to stop it sooner. Between dictations the microphone is off.")
                 }
+                HiddenSoundSection(host: host)
                 Section {
-                    row("Keyboard", host.appGroup.isUsable ? nil : "Not connected", page: .keyboard, open: open,
+                    row("Keyboard", host.appGroup.isUsable ? "Turn it on and try it" : "Not connected", page: .keyboard, open: open,
                         needsAttention: !host.appGroup.isUsable)
                     row("Microphone", microphone, page: .microphone, open: open, needsAttention: host.microphone == .denied)
                     row("Sync", sync, page: .sync, open: open, needsAttention: host.syncError != nil)
-                    Button { scanning = true } label: { SettingsRow(title: "Set up from Mac", value: "Scan code") }
+                    Button { scanning = true } label: { SettingsRow(title: "Set up from Mac", line: "Scan the code on your Mac") }
                         .buttonStyle(.plain)
-                    row("Typing and swipe practice", nil, page: .practice, open: open)
+                    row("Typing and swipe practice", "See how many words come out right", page: .practice, open: open)
                 } header: {
                     Text("This iPhone")
                 } footer: {
@@ -59,6 +64,8 @@ struct SettingsTab: View {
             }
             .paneList()
             .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .sidePageBack(host)
         } main: { arrangement in
             Lingering(value: host.settingsPage ?? (arrangement == .single ? nil : .keyboard), isOn: arrangement == .single) { page in
                 if let page {
@@ -72,6 +79,8 @@ struct SettingsTab: View {
             if page != .practice { practiceRun = SwipePracticeSession() }
             if page != .keyboard, page != nil { keyboardPractice = "" }
         }
+        // A sheet would hide that the microphone is on, and how to go back.
+        .onChange(of: host.activity) { _, activity in if activity == .recording { scanning = false } }
         .sheet(isPresented: $scanning) {
             QRScannerView(
                 onScanned: { code in
@@ -94,11 +103,16 @@ struct SettingsTab: View {
         })
     }
 
+    private var nearVoiceOnly: Binding<Bool> {
+        Binding(get: { host.config.nearVoiceOnly }, set: { enabled in
+            problem = host.updateConfig { $0.nearVoiceOnly = enabled }
+        })
+    }
+
     private var liveStatus: String {
         guard host.config.realtimeStreamingEnabled else { return "Off. Words appear after you tap Done." }
-        // The same order the dictation coordinator uses.
-        if host.config.hasDeepgramKey { return "On · Deepgram" }
-        return host.config.hasASRKey ? "On · OpenAI" : "Needs a Deepgram or OpenAI key"
+        // Live words come from Deepgram only. Without its key the recording is transcribed after Done.
+        return host.config.hasDeepgramKey ? "On · Deepgram" : "Needs a Deepgram key"
     }
 
     private var microphone: String {
@@ -117,7 +131,7 @@ struct SettingsTab: View {
 
     private func row(_ title: String, _ value: String?, page: SettingsPage, open: SettingsPage?, needsAttention: Bool = false) -> some View {
         Button { host.settingsPage = page } label: {
-            SettingsRow(title: title, value: value, needsAttention: needsAttention)
+            SettingsRow(title: title, line: value, needsAttention: needsAttention)
         }
         .buttonStyle(.plain)
         .selectedRow(open == page)
@@ -152,34 +166,87 @@ struct SettingsTab: View {
 
 private struct SettingsRow: View {
     let title: String
-    let value: String?
+    let line: String?
     var needsAttention = false
 
     var body: some View {
         HStack(spacing: 8) {
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    Text(title).fixedSize()
-                    Spacer(minLength: 8)
-                    status.fixedSize()
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                    status
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            SettingsWords(title: title, line: line, needsAttention: needsAttention)
+            Spacer(minLength: 0)
             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
         }
         .frame(minHeight: 24)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
+}
 
-    @ViewBuilder private var status: some View {
-        if let value {
-            Text(value).foregroundStyle(needsAttention ? AnyShapeStyle(FlowTheme.attention) : AnyShapeStyle(.secondary))
+/// The name of a setting, and one line that says how it stands or what it does.
+private struct SettingsWords: View {
+    let title: String
+    let line: String?
+    var needsAttention = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            if let line {
+                Text(line).font(.footnote).foregroundStyle(needsAttention ? AnyShapeStyle(FlowTheme.attention) : AnyShapeStyle(.secondary))
+            }
         }
+    }
+}
+
+private struct SettingsSwitch: View {
+    let title: String
+    let line: String
+    let isOn: Binding<Bool>
+
+    var body: some View { Toggle(isOn: isOn) { SettingsWords(title: title, line: line) } }
+}
+
+/// Whether a recording goes on when its keyboard hides. The keyboard reads it at the start of each dictation.
+private struct ContinuousSwitch: View {
+    let host: SessionHost
+    @Binding var problem: String?
+    @State private var changes = 0
+
+    var body: some View {
+        let _ = changes // The saved value is the only one, so a change draws the row again.
+        SettingsSwitch(title: "Continuous dictation", line: "Keep talking while you change pages or apps.", isOn: Binding(
+            get: { host.database.getSettingBool(ContinuousDictation.enabledSetting, default: false) },
+            set: { enabled in
+                problem = host.setContinuousDictation(enabled)
+                changes += 1
+            }
+        ))
+    }
+}
+
+/// How spoken layout is handled. Changes save themselves.
+private struct WritingSwitches: View {
+    @Environment(\.scenePhase) private var scenePhase
+    let database: FlowDatabase
+    @Binding var problem: String?
+    @State private var changes = 0
+
+    /// Read each time, because the keyboard's own settings change the same choices.
+    private var current: WritingProfile { database.resolveWritingProfile(forBundleID: nil) }
+
+    var body: some View {
+        // Draws again after a change here and when the person comes back from the keyboard.
+        let _ = (changes, scenePhase)
+        SettingsSwitch(title: "Smart formatting", line: "Say “new paragraph,” “bullet point” or “checklist item”", isOn: value(\.smartFormatting))
+        SettingsSwitch(title: "Listen for “structure prompt:”", line: "Say it first to write one dictation as an AI prompt", isOn: value(\.structurePrompts))
+    }
+
+    private func value(_ key: WritableKeyPath<WritingProfile, Bool>) -> Binding<Bool> {
+        Binding(get: { current[keyPath: key] }, set: { new in
+            do {
+                try database.updateWritingProfile { $0[keyPath: key] = new }
+                changes += 1
+            } catch { problem = "Your writing settings could not be saved." }
+        })
     }
 }
 
