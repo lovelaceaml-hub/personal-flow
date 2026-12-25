@@ -108,11 +108,11 @@ enum SpokenCorrection {
         }
     }
 
-    /// Which of the words that `regex` finds ("not", "maybe") a correction excuses. The phrase that corrects brings its own "no". Any other
-    /// one may go only with what it belongs to: "I'm not going, sorry, I'm staying", or when that is said again: "do not call the hall,
-    /// I mean, call the hall". In "Dana is not coming on Friday, sorry, Saturday" only the day was taken back.
+    /// Which of the words that `regex` finds ("not", "maybe") a correction excuses. Only a sure phrase does: after "sorry" and the others
+    /// a lost "not" says the opposite too easily. The phrase brings its own "no". Any other one may go only with what it belongs to, or
+    /// when that is said again. In "Dana is not coming on Friday, no wait, Saturday" only the day was taken back.
     static func excused(_ regex: NSRegularExpression, in text: String, by candidate: String) -> [String] {
-        let ns = text as NSString, left = Set(words(candidate)), corrections = takenBack(in: text, by: candidate)
+        let ns = text as NSString, left = Set(words(candidate)), corrections = takenBack(in: text, by: candidate).filter(\.isSure)
         return regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).filter { match in
             corrections.contains { reach in
                 if NSIntersectionRange(match.range, reach.cue).length > 0 { return true }
