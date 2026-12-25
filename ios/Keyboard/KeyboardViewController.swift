@@ -19,6 +19,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     /// Tells the keyboard view when iPhone Duo opens, folds or turns.
     private let posture = KeyboardPosture()
     private(set) var documentRevision = 0
+    private(set) var editCount = 0
     private var heightConstraint: NSLayoutConstraint?
     /// iOS first lays this view out as tall as the screen. Without a limit that stretches the keys for a moment.
     private var hostHeightLimit: NSLayoutConstraint?
@@ -134,17 +135,20 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     func insertText(_ text: String) {
         textDocumentProxy.insertText(text)
         documentRevision += 1
+        editCount += 1
     }
 
     func deleteBackward() {
         textDocumentProxy.deleteBackward()
         documentRevision += 1
+        editCount += 1
     }
 
     func moveCursor(by offset: Int) {
         textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
         // The keyboard's own trackpad moves the cursor, and UIKit may not call back for it.
         documentRevision += 1
+        editCount += 1
     }
 
     // advanceToNextInputMode() is inherited from UIInputViewController and already

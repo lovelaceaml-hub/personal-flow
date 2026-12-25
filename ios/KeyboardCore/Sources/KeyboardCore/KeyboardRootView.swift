@@ -20,6 +20,7 @@ public struct KeyboardRootView: View {
     @State private var hasText = false
     @State private var lastDictation: (text: String, document: KeyboardDocument)?
     @State private var typedToken: TypedToken?
+    @State private var lateHost = LateHost()
     @State private var typedContext: TypedContext?
     private var adaptation: KeyboardLearning { dictation.adaptation }
     @State private var pending = PendingEdits()
@@ -159,6 +160,7 @@ public struct KeyboardRootView: View {
                 if fieldID != nil { resetKeys() }
                 fieldID = id
             }
+            if let snapshot { lateHost.saw(snapshot) }
             reconcileEdits(at: snapshot)
             guard canUseSwipeResults, !showingEmoji, !showingSettings, !isTrackpadActive else { return }
             if var result = swipeResult, let snapshot {
@@ -188,6 +190,7 @@ public struct KeyboardRootView: View {
             lastDictation = nil
             forgetTap()
             pending = PendingEdits()
+            lateHost = LateHost()
             refreshed = nil
             cancelPendingLift()
             stopBackspaceRepeat()
@@ -883,15 +886,31 @@ public struct KeyboardRootView: View {
 
     /// The only way the keyboard replaces text. Nothing is deleted unless exactly that text is
     /// in front of the cursor now. Returns the field as it will read once the host catches up.
+    /// Without `old` it only adds text, which is safe while the host is behind.
     private func replaceSuffix(_ old: String, with new: String) -> KeyboardEditReceipt? {
-        guard let target, let current = currentDocument, !current.hasSelection else { return nil }
-        let before = target.textBeforeCursor ?? ""
+        guard let target, let current = currentDocument, !current.hasSelection,
+              old.isEmpty || !lateHost.isBehind(at: current, edits: target.editCount) else { return nil }
+        var shown = expectedDocument(at: current), start = target.editCount
+        let before = shown.sameInsertionPoint(as: current) ? target.textBeforeCursor ?? "" : shown.before
         guard before.hasSuffix(old) else { return nil }
-        for _ in old { target.deleteBackward() }
-        if !new.isEmpty { target.insertText(new) }
-        return KeyboardEditReceipt(KeyboardDocument(
-            id: current.id, revision: target.documentRevision, before: before.dropLast(old.count) + new,
-            after: current.after, hasSelection: false))
+        func moved(to text: String) {
+            let next = KeyboardDocument(id: current.id, revision: target.documentRevision, before: text,
+                                        after: current.after, hasSelection: false)
+            lateHost.moved(from: shown, to: next, start: start, edits: target.editCount)
+            shown = next
+            start = target.editCount
+        }
+        for count in 0..<old.count {
+            target.deleteBackward()
+            // Follow each letter of a word, not of a long dictation that is taken back.
+            if old.count <= 64 || count == old.count - 1 { moved(to: String(before.dropLast(count + 1))) }
+        }
+        if !new.isEmpty {
+            target.insertText(new)
+            moved(to: before.dropLast(old.count) + new)
+        }
+        noteShownText()
+        return KeyboardEditReceipt(shown)
     }
 
     // MARK: - Keyboard Rows
@@ -1263,7 +1282,8 @@ public struct KeyboardRootView: View {
         spelling.reset()
     }
 
-    private func reconcileEdits(at current: KeyboardDocument?) {
+    private func reconcileEdits(at live: KeyboardDocument?) {
+        let current = live.map { expectedDocument(at: $0) }
         if let typedContext, current.map({ typedContext.document.sameInsertionPoint(as: $0) }) != true {
             self.typedContext = nil
         }
@@ -1275,7 +1295,7 @@ public struct KeyboardRootView: View {
             forgetTap()
             return
         }
-        if typedToken?.isCurrentOrPending(current) == false { forgetTap() }
+        if typedToken?.document.sameInsertionPoint(as: current) == false { forgetTap() }
     }
 
     private func dismissCorrection() {
@@ -1408,11 +1428,14 @@ public struct KeyboardRootView: View {
         keyClick()
         let punctuation = ".!?,;:".contains(ch)
         if punctuation && expandQuickText(boundary: ch) { return }
+        noteShownText()
         if punctuation && correctTappedWord(boundary: ch) != nil { return }
-        let before = currentDocument
-        let adjustment = punctuationEdit(for: ch, in: before)
-        let removeSuggestionSpace = pending.takeSuggestedSpace(at: before) && (punctuation || ch == "'")
+        let live = currentDocument
+        let before = live.map { expectedDocument(at: $0) }
+        let adjustment = punctuationEdit(for: ch, in: live)
+        let removeSuggestionSpace = pending.takeSuggestedSpace(at: live) && (punctuation || ch == "'")
         let removesSpace = removeSuggestionSpace || adjustment?.deleteBackward == 1
+        let start = target?.editCount ?? 0
         if removesSpace { target?.deleteBackward() }
         acceptPending()
         let word = swipeResult?.expectsSpace == true ? swipeResult?.document : pending.emoji?.document
@@ -1434,6 +1457,7 @@ public struct KeyboardRootView: View {
         let wordDocument = trackWord ? before.map {
             leadingSpace ? $0.afterInserting(" ", revision: $0.revision) : $0
         } : nil
+        let insertionStart = target?.editCount ?? 0
         target?.insertText(output)
         if let before, let target {
             // Work out the new text here. The host may not show it for another run loop.
@@ -1442,7 +1466,9 @@ public struct KeyboardRootView: View {
             let receipt = KeyboardEditReceipt(KeyboardDocument(
                 id: before.id, revision: target.documentRevision, before: text + output,
                 after: before.after, hasSelection: false))
-            pending.key = (before, receipt)
+            lateHost.moved(from: capitalized?.document ?? before, to: receipt.document,
+                           start: capitalized == nil ? start : insertionStart, edits: target.editCount)
+            noteShownText()
             if punctuation, preferences.smartPunctuation { pending.punctuation = receipt }
         }
         if let wordDocument, let target {
@@ -1509,7 +1535,7 @@ public struct KeyboardRootView: View {
               let before = target.textBeforeCursor else { insertReturn(afterCorrection: corrected); return }
         let line = String(before.reversed().prefix { !$0.isNewline }.reversed())
         if marker?.isCurrent(at: doc) == true, SmartFormatting.emptyListMarker(line) {
-            _ = replaceSuffix(line, with: "")
+            if replaceSuffix(line, with: "") == nil { insertReturn(afterCorrection: corrected) }
             return
         }
         guard let next = SmartFormatting.nextListPrefix(for: line) else {
@@ -1517,7 +1543,7 @@ public struct KeyboardRootView: View {
             return
         }
         let insertion = "\n" + next
-        target.insertText(insertion)
+        insertReturn(insertion)
         let receipt = KeyboardEditReceipt(doc.afterInserting(insertion, revision: target.documentRevision))
         pending.listMarker = receipt
         offerUndo(CorrectionUndo(receipt: receipt, remove: next, restore: "", backspaceRestore: ""))
@@ -1525,12 +1551,25 @@ public struct KeyboardRootView: View {
     }
 
     /// Apps submit, move on or dismiss only when Return arrives by itself.
-    private func insertReturn(afterCorrection corrected: Bool) {
+    private func insertReturn(_ text: String = "\n", afterCorrection corrected: Bool = false) {
         guard let target else { return }
-        target.insertText("\n")
+        target.insertText(text)
+        lateHost.returned(edits: target.editCount)
         if corrected {
             pending.correction = pending.correction?.followed(by: "\n", revision: target.documentRevision)
         }
+    }
+
+    /// Types text and keeps following the field. Returns the field as it will read once the app catches up.
+    private func insertFollowed(_ text: String) -> KeyboardDocument? {
+        guard let target else { return nil }
+        let before = currentDocument.map { expectedDocument(at: $0) }, start = target.editCount
+        target.insertText(text)
+        guard let before else { return nil }
+        let after = before.afterInserting(text, revision: target.documentRevision)
+        lateHost.moved(from: before, to: after, start: start, edits: target.editCount)
+        noteShownText()
+        return after
     }
 
     private func tapShift() {
@@ -1566,6 +1605,7 @@ public struct KeyboardRootView: View {
         }
         if expandQuickText(boundary: " ") { return }
         if expandTypedSnippet() { return }
+        noteShownText()
         let literal = ((preferences.automaticCorrection && preferences.sentenceCorrections) || learningWords) && target.allowsSpellingCorrections
             && target.allowsSwipeTyping ? typedToken : nil
         var proposedSplit: String?
@@ -1577,20 +1617,17 @@ public struct KeyboardRootView: View {
         let document = currentDocument
         if preferences.doubleSpacePeriod, target.autocapitalization == .sentences,
            let space = pending.space, let document, space.receipt.isCurrent(at: document),
-           TypingBehavior.completesSentence(before: document.before, secondsSincePreviousSpace: now - space.at) {
-            _ = replaceSuffix(" ", with: ". ")
+           TypingBehavior.completesSentence(before: document.before, secondsSincePreviousSpace: now - space.at),
+           replaceSuffix(" ", with: ". ") != nil {
             pending.space = nil
         } else {
-            let before = literal == nil ? nil : target.textBeforeCursor
-            target.insertText(" ")
-            if let literal, let document {
-                typedContext = TypedContext(token: literal, at: document, before: before,
+            let before = document.map { expectedDocument(at: $0) }
+            let inserted = insertFollowed(" ")
+            if let literal, let before {
+                typedContext = TypedContext(token: literal, at: before, before: before.before,
                                             revision: target.documentRevision, proposedSplit: proposedSplit)
             }
-            pending.space = document.map {
-                (now, KeyboardEditReceipt($0.afterInserting(" ", revision: target.documentRevision)))
-            }
-            if let document, let space = pending.space { pending.key = (document, space.receipt) }
+            pending.space = inserted.map { (now, KeyboardEditReceipt($0)) }
         }
         if plane != .letters { plane = .letters }
         refreshAfterEdit()
@@ -1706,7 +1743,8 @@ public struct KeyboardRootView: View {
     private func performSingleBackspace() {
         if reverseCorrection(backspace: true) { return }
         let token = typedToken
-        let prior = token == nil ? nil : currentDocument
+        let live = currentDocument, text = target?.textBeforeCursor ?? ""
+        let prior = live.map { expectedDocument(at: $0) }
         pending.snippet = nil
         forgetTap()
         pending.clearSpacing()
@@ -1719,9 +1757,18 @@ public struct KeyboardRootView: View {
            replaceSuffix(previousSwipe.insertion, with: "") != nil {
             // The whole swiped word is gone.
         } else {
+            let start = target?.editCount ?? 0
             target?.deleteBackward()
+            if let prior, let live, let target, !text.isEmpty, prior.sameInsertionPoint(as: live) {
+                let shorter = KeyboardDocument(id: prior.id, revision: target.documentRevision,
+                                               before: String(text.dropLast()), after: prior.after, hasSelection: false)
+                lateHost.moved(from: prior, to: shorter, start: start, edits: target.editCount)
+                noteShownText()
+            } else if let prior, let live, !prior.samePlace(as: live) {
+                lateHost.deletedUnseen()
+            }
             if let token, let prior, let current = currentDocument {
-                typedToken = token.removingLast(at: prior, result: current)
+                typedToken = token.removingLast(at: prior, result: expectedDocument(at: current))
             }
         }
         correctionRetype?.didDelete(before: target?.textBeforeCursor)
@@ -1748,7 +1795,10 @@ public struct KeyboardRootView: View {
     /// when it is at hand, for rules that look further back than the snapshot.
     private func followText(_ document: KeyboardDocument?, full: String? = nil) {
         guard plane == .letters else { return }
-        let before = document.flatMap { pending.textBefore(at: $0, full: full ?? $0.before) }
+        let before = document.map {
+            let expected = expectedDocument(at: $0)
+            return expected.sameInsertionPoint(as: $0) ? full ?? $0.before : expected.before
+        }
         shift.follow(capitalize: preferences.autoCapitalize && TypingBehavior.shouldCapitalizeNext(
             before: before, mode: target?.autocapitalization ?? .sentences
         ), at: document)
@@ -1858,13 +1908,15 @@ public struct KeyboardRootView: View {
             self.suggestions = nil
             return
         }
+        // Made for older text than the person typed. The bar follows as soon as the host does.
+        guard !lateHost.isBehind(at: current, edits: target.editCount) else { return }
         clearUndo()
         acceptPending()
-        forgetTap()
         let afterSwipe = swipeResult?.expectsSpace == true && swipeResult?.document.sameInsertionPoint(as: current) == true
         let insertion = TypingBehavior.suggestionInsertion(word, after: current.after)
         let text = afterSwipe ? " " + insertion : insertion
         guard let receipt = replaceSuffix(suggestions.originalWord, with: text) else { return }
+        forgetTap()
         pending.clearSpacing()
         pending.suggestedSpace = text.last == " " ? receipt : nil
         if !suggestions.originalWord.isEmpty || word.contains(" ") {
@@ -1943,6 +1995,16 @@ public struct KeyboardRootView: View {
     }
 
     private var currentDocument: KeyboardDocument? { target?.document }
+
+    private func expectedDocument(at live: KeyboardDocument) -> KeyboardDocument {
+        lateHost.expected(at: live, edits: target?.editCount ?? 0)
+    }
+
+    /// An app that already shows our edit has caught up. When it empties the field right after, as with a sent
+    /// message, that is a real change, also when its report of the edit is not handled yet.
+    private func noteShownText() {
+        if let shown = currentDocument { lateHost.saw(shown) }
+    }
 
     private var swipeStartDocument: KeyboardDocument? {
         guard let current = currentDocument, !current.hasSelection else { return nil }
@@ -2028,7 +2090,8 @@ public struct KeyboardRootView: View {
             }
             return
         }
-        decodeSwipe(points, grid: grid, at: current, awaitingHost: false)
+        // The word goes after everything typed, also what the host does not show yet.
+        decodeSwipe(points, grid: grid, at: expectedDocument(at: current), awaitingHost: false)
     }
 
     private func decodeSwipe(_ points: [CGPoint], grid: SwipeGeometry, at current: KeyboardDocument,
@@ -2084,6 +2147,7 @@ public struct KeyboardRootView: View {
                 result.allowContextReview(candidates)
             }
             if contextual, candidates.first?.usedRecovery == false,
+               let live = currentDocument, live.sameInsertionPoint(as: current), !lateHost.isBehind(at: live, edits: target.editCount),
                let change = result.contextualEdit(at: current, beforeCursor: target.textBeforeCursor,
                                                   protected: preferences.privateTyping ? [] : dictation.protectedWords) {
                 guard applySwipe(change.edit, to: &result) else { return }

@@ -229,6 +229,7 @@ public enum KeyboardLayoutPreview {
         init(text: String, globe: Bool) { self.text = text; needsGlobeKey = globe }
         let documentID: UUID? = UUID()
         private(set) var documentRevision = 0
+        var editCount: Int { documentRevision }
         let needsGlobeKey: Bool
         let allowsSwipeTyping = true
         let allowsSpellingCorrections = true

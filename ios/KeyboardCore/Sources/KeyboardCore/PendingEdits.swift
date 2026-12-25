@@ -51,8 +51,6 @@ struct PendingEdits {
     /// Quick Text or a snippet that replaced its trigger.
     var replacement: Replacement?
     var dictation: KeyboardEditReceipt?
-    /// The field before and after the latest key, for reading a host that lags behind it.
-    var key: (prior: KeyboardDocument, receipt: KeyboardEditReceipt)?
 
     mutating func reconcile(at live: KeyboardDocument?, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard let live else { self = Self(); return }
@@ -66,7 +64,6 @@ struct PendingEdits {
         if ended(correction?.receipt) { correction = nil }
         if ended(replacement?.receipt) { replacement = nil }
         if ended(dictation) { dictation = nil }
-        if ended(key?.receipt) { key = nil }
     }
 
     /// Spacing and punctuation that only the very next key may adjust.
@@ -92,13 +89,6 @@ struct PendingEdits {
         suggestedSpace = receipt
         suggestedSpacePressed = true
         return true
-    }
-
-    /// The text before the cursor once a lagging host catches up with the latest key.
-    func textBefore(at live: KeyboardDocument, full: String?,
-                    now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> String? {
-        guard let key, key.receipt.isSettling(now: now), key.prior.sameInsertionPoint(as: live) else { return full }
-        return key.receipt.document.before
     }
 }
 
