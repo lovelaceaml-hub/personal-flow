@@ -4,16 +4,19 @@ set -u; HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../.." && pwd); OU
 ID=com.anthony.personalflow
 U=$(xcrun simctl create PF-Ours com.apple.CoreSimulator.SimDeviceType.iPhone-17); trap 'xcrun simctl shutdown "$U"; xcrun simctl delete "$U"' EXIT
 cd "$ROOT" && xcodebuild -project ios/PersonalFlow.xcodeproj -scheme PersonalFlow -configuration Release -sdk iphonesimulator \
-  -destination 'generic/platform=iOS Simulator' -derivedDataPath "$HERE/ours" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath "$HERE/ours" ARCHS=arm64 \
+  CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
   SWIFT_COMPILATION_MODE=wholemodule build > "$OUT/build-app.log" 2>&1 || { grep error: "$OUT/build-app.log" | head; exit 1; }
 cd "$HERE" && xcodebuild build-for-testing -project TypeHost.xcodeproj -scheme Typer -destination "generic/platform=iOS Simulator" \
   -derivedDataPath build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO > "$OUT/build-host.log" 2>&1 || { grep error: "$OUT/build-host.log" | head; exit 1; }
 xcrun simctl boot "$U"; xcrun simctl bootstatus "$U" >/dev/null
 xcrun simctl install "$U" "$HERE/ours/Build/Products/Release-iphonesimulator/Personal Flow.app" || exit 1
-xcrun simctl spawn "$U" defaults write .GlobalPreferences AppleKeyboards -array $ID.keyboard
+xcrun simctl spawn "$U" defaults write .GlobalPreferences AppleKeyboards -array $ID.keyboard 'en_US@sw=QWERTY;hw=Automatic'
 xcrun simctl spawn "$U" defaults write .GlobalPreferences AppleKeyboardsExpanded -int 1
 xcrun simctl shutdown "$U"; xcrun simctl boot "$U"; xcrun simctl bootstatus "$U" >/dev/null
 xcrun simctl spawn "$U" defaults read .GlobalPreferences AppleKeyboards
+xcrun simctl spawn "$U" pluginkit -m -v -p com.apple.keyboard-service || true
+codesign -dv "$HERE/ours/Build/Products/Release-iphonesimulator/Personal Flow.app/PlugIns/PersonalFlowKeyboard.appex" 2>&1 | head -5
 RUN=$(ls -t build/Build/Products/*.xctestrun | head -1)
 export TEST_RUNNER_PFT_OURS=1 TEST_RUNNER_PFT_DIR=$HERE/state TEST_RUNNER_PFT_SHOTS=$OUT/shots TEST_RUNNER_PFT_LOG=1 TEST_RUNNER_PFT_QUIET_MS=500 TEST_RUNNER_PFT_LETTERS_ONLY=1
 python3 - "$ROOT" "$HERE/slips.json" <<'P'

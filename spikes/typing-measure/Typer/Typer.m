@@ -117,7 +117,13 @@
     app.launchEnvironment = @{@"PFT_DIR": self.dir, @"HOST_NOLEARN": [self env:@"PFT_NOLEARN" or:@"0"]};
     [app launch];
     BOOL ours = [[self env:@"PFT_OURS" or:@"0"] boolValue];
-    BOOL up = [ours ? app.buttons[@"Space"].firstMatch : app.keyboards.firstMatch waitForExistenceWithTimeout:60];
+    XCUIElement *shown = ours ? app.buttons[@"Space"].firstMatch : app.keyboards.firstMatch;
+    BOOL up = [shown waitForExistenceWithTimeout:ours ? 15 : 60];
+    for (int i = 0; ours && !up && i < 3; i++) { // Apple's keyboard is in front: go to the next one
+        XCUIElement *globe = app.buttons[@"Next keyboard"].firstMatch;
+        if (![globe waitForExistenceWithTimeout:10]) break;
+        [globe tap]; up = [shown waitForExistenceWithTimeout:20];
+    }
     XCTAssertTrue(up, @"on-screen keyboard did not appear"); if (!up) {
         [self shot:@"no-keyboard"];
         [app.debugDescription writeToFile:[outPath stringByAppendingString:@".no-keyboard.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil]; return;

@@ -12,59 +12,33 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
   H: spikes/typing-measure
 jobs:
-  compare:
+  decoder:
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
-      - name: Measure two revisions the same way
+      - name: Measure the decoder on the tuning messages
         run: |
           mkdir -p out
           U=$(xcrun simctl create PF-Engine com.apple.CoreSimulator.SimDeviceType.iPhone-17)
           xcrun simctl boot "$U"; xcrun simctl bootstatus "$U"
-          for r in release-2.16 apostrophes; do
-            git fetch -q --depth 1 origin claude/$r:refs/remotes/origin/claude/$r
-            for w in tune heldout; do for l in balanced conservative; do
-              echo "== $r $w $l"
-              python3 scripts/typing-simulation.py run --revision origin/claude/$r --simulator "$U" --set $w --level $l | tee out/$r-$w-$l.txt
-            done; done
-          done
-          # The messages Apple's keyboard typed
-          for r in release-2.16 apostrophes; do for w in tune heldout; do
-            echo "== $r $w, first 80, normal"
-            python3 scripts/typing-simulation.py run --revision origin/claude/$r --simulator "$U" --set $w --speed normal --limit 80 | tee out/$r-$w-first80.txt
-          done; done
+          git fetch -q --depth 1 origin claude/typing-decoder:refs/remotes/origin/claude/typing-decoder
+          run() { python3 scripts/typing-simulation.py run --revision origin/claude/typing-decoder --simulator "$U" --set tune "$@"; }
+          for l in balanced conservative aggressive; do echo "== $l"; run --level $l | tee out/tune-$l.txt; done
+          echo "== first 80, normal"; run --speed normal --limit 80 | tee out/tune-first80.txt
           xcrun simctl shutdown "$U"
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: {name: compare, path: out, retention-days: 5}
-  apple:
-    needs: [compare, ours]
-    if: always()
-    runs-on: xcode-27
-    timeout-minutes: 150
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false}
-      - name: Type on Apple's keyboard
+      - name: The package's tests
+        if: always()
         run: |
-          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
-          xcrun simctl create PF-Typing com.apple.CoreSimulator.SimDeviceType.iPhone-17 > "$H"/device.txt
-          python3 scripts/typing-simulation.py taps "$H"/mine.json --set heldout --speed normal --limit 80
-          bash "$H"/run-locked.sh "$PWD/$H/mine.json"; code=$?
-          for f in "$H"/out/*/mine.jsonl; do python3 scripts/typing-simulation.py score "$f" --set heldout --speed normal --limit 80; done
-          exit $code
+          git worktree add -q ../decoder origin/claude/typing-decoder
+          cd ../decoder/ios/KeyboardCore && swift test > "$GITHUB_WORKSPACE/out/tests.log" 2>&1; code=$?
+          grep -E "recorded an issue|error:|Test run" "$GITHUB_WORKSPACE/out/tests.log" | cut -c1-300 | tail -80; exit $code
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: apple
-          path: |
-            spikes/typing-measure/out
-            !spikes/typing-measure/out/**/*.xcresult
-          retention-days: 5
+        with: {name: decoder, path: out, retention-days: 5}
   ours:
-    needs: compare
+    needs: decoder
     if: always()
     runs-on: xcode-27
     timeout-minutes: 90
