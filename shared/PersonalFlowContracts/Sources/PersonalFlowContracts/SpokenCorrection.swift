@@ -114,7 +114,8 @@ enum SpokenCorrection {
                     return !left.contains(denied) && words(ns.substring(with: reach.range)).contains(denied)
                 }
                 guard NSLocationInRange(match.range.location, reach.range) else { return false }
-                let from = NSMaxRange(match.range), rest = ns.substring(with: NSRange(location: NSMaxRange(reach.cue), length: min(300, ns.length - NSMaxRange(reach.cue)))).drop { !$0.isLetter && !$0.isNumber }
+                let from = NSMaxRange(match.range), rest = ns.substring(with: NSRange(location: NSMaxRange(reach.cue), length: min(300, ns.length - NSMaxRange(reach.cue))))
+                    .replacingOccurrences(of: #"(?i)^\W*(?:(?:um+|uh+|er|well|like|you know)\b\W*)*"#, with: "", options: .regularExpression)
                 let after = words(String(rest.prefix { !".!?\n".contains($0) })), again = words(String(rest.prefix { !",;.!?\n".contains($0) })).prefix(5)
                 let tried = words(ns.substring(with: NSRange(location: reach.range.location, length: reach.cue.location - reach.range.location)))
                 // In "sorry, I'm staying" the sentence starts again. In "sorry, Ruben and his team" one part of it is replaced.

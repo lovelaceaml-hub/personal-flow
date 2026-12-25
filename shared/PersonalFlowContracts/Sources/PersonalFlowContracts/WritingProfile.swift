@@ -132,8 +132,8 @@ extension TextPipeline {
         guard literalsIntact(source: source, candidate: candidate) else { return false }
         func meaning(_ text: String) -> [String: Int] {
             // "do not" and "don't" say the same thing.
-            // "May 5th" and "in May" are the month.
-            let text = text.lowercased().replacingOccurrences(of: #"\bmay\b(?=,?\s+\d)|(?<=\b(?:in|of|by|until|till|since|last|next|this|early|late)\s)may\b"#, with: " ", options: .regularExpression)
+            // "May 5th" and "in May" are the month. "This may" is not.
+            let text = text.lowercased().replacingOccurrences(of: #"\bmay\b(?=,?\s+\d)|(?<=\b(?:in|of|by|until|till|since|last|next|early|late)\s)may\b"#, with: " ", options: .regularExpression)
             return Dictionary(matches(meaningWords, text).map { ($0 == "cannot" || $0.hasSuffix("n't") ? "not" : $0, 1) }, uniquingKeysWith: +)
         }
         func withoutRepeats(_ text: String) -> String {
