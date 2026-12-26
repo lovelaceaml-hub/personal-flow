@@ -122,7 +122,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Owner: Coordinating session. Due: 2026-12-27. Blocked by: None
 - Expected: The phone app never stops opening. Measured: The profile of iPhone 3.17 ends January 1, 2027 at 4:49 PM
 - Check: A scheduled run logs a later profile expiry and the receipt changes at that time. Result: December 25, 2026, 8:02 AM: the scheduled run built and installed iPhone 3.15 by itself, the phone confirmed the version, and the receipt changed to a profile about 10 hours longer. That was a new version, not a renewal that was due
-- Next: Read the job's log and both receipts after 8:00 AM on December 27: the first run with fewer than 126 hours left should renew both phones. By hand: bash scripts/resign-iphone.sh --force with the phones unlocked. Last review: 2026-12-25
+- Next: Read the job's log and both receipts after 11:30 PM on December 27. That is the first run with fewer than 126 hours left, so it should renew both phones if they are near the Mac and unlocked. By hand: bash scripts/resign-iphone.sh --force with the phones unlocked. Last review: 2026-12-25
 
 ## G-13
 
