@@ -1,5 +1,6 @@
 import AppKit
 import PersonalFlowContracts
+import PersonalFlowCore
 import SwiftUI
 
 private struct CloudIdentity: Codable, Sendable {
@@ -66,10 +67,15 @@ private struct CloudIdentity: Codable, Sendable {
         let session = URLSession(configuration:.ephemeral,delegate:NoRedirects(),delegateQueue:nil)
         defer { session.invalidateAndCancel() }
         let (data,response) = try await session.data(for:request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-            throw SetupProblem("Family service is unavailable. Retry in a moment.")
+        switch (response as? HTTPURLResponse)?.statusCode {
+        case 200: return data
+        // The service from before it had members does not know these requests.
+        case 404 where action == "members": throw SetupProblem("The family service needs an update. Choose Update Service.")
+        // Already gone.
+        case 404 where action.hasPrefix("remove"): return data
+        case 409: throw SetupProblem("The family service is full. Remove somebody first.")
+        default: throw SetupProblem("The family service can’t be reached. Try again in a moment.")
         }
-        return data
     }
 }
 
@@ -83,127 +89,216 @@ private struct SetupProblem: Error {
     let text: String
     init(_ message: String) { text = message }
 }
-private struct CloudStats: Decodable {
-    let paired: Bool
-    let month: String
-    let limit, spent, seconds, dictations, polishes: Int
-}
 
+/// Everyone in the family with their own iPhone, limit and code, and one button to add somebody.
 struct FamilyCloudPanel: View {
-    let config: CloudConfig
-    @State private var running = false
-    @State private var connected = false
+    let model: HubModel
+    @State private var members: [FamilyMember] = []
+    @State private var isOpen = false
+    @State private var hasService = false
+    @State private var working: String?
     @State private var notice = ""
-    @State private var usage: CloudStats?
-    @State private var dollars: Int = 5
+    @State private var details = ""
+    @State private var name = ""
     @State private var code: NSImage?
-    @State private var visible = false
-    @State private var confirm = false
-    @State private var expanded = false
+    @State private var removing: FamilyMember?
+
+    private struct Members: Decodable { let members: [FamilyMember.Usage] }
+    private var folder: URL { model.coordinator.database.rootDirectory }
+    private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        Section("Family dictation") {
-            DisclosureGroup("Pair a family phone", isExpanded: $expanded) {
-                if let stats = usage {
-                    Label(stats.paired ? "Family phone paired" : "No phone paired",systemImage:"iphone")
-                    Text("\(stats.month) UTC · \(stats.dictations) speech requests · \(stats.seconds / 60) min \(stats.seconds % 60) sec · \(stats.polishes) writing requests")
-                        .font(.callout)
-                    Text(String(format:"Estimated $%.3f of $%.2f",Double(stats.spent)/1e6,Double(stats.limit)/1e6))
-                    HStack {
-                        Stepper("Monthly estimate limit $\(dollars)", value:$dollars, in:0...100)
-                        Button("Apply") { perform("limit?cents=\(dollars * 100)") }
+        Section("Family") {
+            DisclosureGroup("Family iPhones", isExpanded: $isOpen) {
+                ForEach(members) { member in row(member) }
+                if hasService {
+                    LabeledContent {
+                        Button("Add iPhone") { add() }.disabled(trimmed.isEmpty || model.isResigning)
+                    } label: {
+                        TextField("Name", text: $name, prompt: Text("Name of the person")).labelsHidden()
                     }
-                    Text("Set $0 to pause. Estimates cover only this phone. Provider invoices may differ.")
+                    Text("Connect the iPhone with a cable, unlock it and tap Trust. The app is installed, and then a code appears to scan. After that it updates by itself with yours.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                if connected {
-                    HStack {
-                        Button("Show family code") { perform("invite") }
-                            .flowProminent()
-                        Button("Refresh") { perform("status") }
-                        Button("Revoke",role:.destructive) { confirm = true }
-                    }
-                    .confirmationDialog("Disconnect the family phone and cancel its invitation?",isPresented:$confirm) {
-                        Button("Revoke access",role:.destructive) { perform("revoke") }
+                Button(hasService ? "Update Service" : "Set Up Family Service") { setUp() }
+                    .disabled(!model.config.hasDeepgramKey || !model.config.hasGroqKey)
+                if let working {
+                    HStack { ProgressView().controlSize(.small); Text(working).font(.callout) }
+                }
+                if !notice.isEmpty { Text(notice).font(.callout).textSelection(.enabled) }
+                if !details.isEmpty {
+                    DisclosureGroup("Details") {
+                        Text(details).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                     }
                 }
-                Button(connected ? "Update cloud service" : "Set up Cloudflare") { perform("setup") }
-                    .disabled(!config.hasDeepgramKey || !config.hasGroqKey)
-                if running { ProgressView().controlSize(.small) }
-                if !notice.isEmpty { Text(notice).font(.callout).textSelection(.enabled) }
-                Text("Choose your free Workers account. Setup stores your speech and writing keys in Cloudflare secrets. Audio and text pass through Cloudflare to your providers. Only pairing and usage counters are stored by the relay.")
+                Text("Your keys stay in your own Cloudflare account and never reach a family iPhone. Sound and text pass through it to your services, and only the usage is counted. The amounts are estimates.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .disabled(running)
-        // Reads its Keychain entry and calls Cloudflare, so only when he opens it.
-        .task(id: expanded) {
-            guard expanded, !connected else { return }
-            if (try? CloudIdentity.load())?.host != nil {
-                connected = true
-                perform("status")
-            }
+        .disabled(working != nil)
+        .onAppear {
+            guard model.isPreview else { return }
+            (isOpen, hasService) = (true, true)
+            members = [.init(id: "0000000a", name: "Robin", expires: Date(timeIntervalSince1970: 1_925_640_000),
+                             usage: .init(id: "0000000a", paired: true, limit: 5_000_000, spent: 420_000)),
+                       .init(id: "0000000b", name: "Kim")]
         }
-        .sheet(isPresented:$visible,onDismiss:{ code = nil }) {
-            VStack(spacing:16) {
-                Text("Scan family code").font(.title2.bold())
+        // Reads its Keychain entry and calls Cloudflare, so only when he opens it.
+        .task(id: isOpen) {
+            guard isOpen, !model.isPreview else { return }
+            hasService = (try? CloudIdentity.load())?.host != nil
+            perform("") { try await load() }
+        }
+        .confirmationDialog("Remove \(removing?.name ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { member in
+            Button("Remove", role: .destructive) { remove(member) }
+        } message: { _ in
+            Text("Dictation on that iPhone ends now, and the app gets no more updates or renewals. The history on it is not touched.")
+        }
+        .sheet(isPresented: Binding(get: { code != nil }, set: { if !$0 { code = nil } })) {
+            VStack(spacing: 14) {
+                Text("Scan in Personal Flow on the family iPhone").font(.headline)
+                Text("In the app, open Settings, Family connection, and choose Scan Code. The code works once, for five minutes. If that iPhone is connected already, the new code takes its place.")
+                    .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 if let code {
-                    Image(nsImage:code).interpolation(.none).resizable()
-                        .frame(width:300,height:300).padding(24).background(.white)
+                    Image(nsImage: code).interpolation(.none).resizable()
+                        .frame(width: 240, height: 240).padding(12)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                        .accessibilityLabel("Family code")
                 }
-                Text("Use Scan family code on the iPhone. This code works once for five minutes and replaces the previous pairing.")
-                    .multilineTextAlignment(.center)
-                Button("Done") { visible = false; perform("status") }
-            }.padding(24).frame(width:430)
+                Button("Done") {
+                    code = nil
+                    perform("") { try await load() }
+                }
+                .flowProminent().keyboardShortcut(.cancelAction)
+            }
+            .padding(24).frame(width: 360)
             .task {
-                do { try await Task.sleep(for:.seconds(300)) } catch { return }
-                visible = false
+                do { try await Task.sleep(for: .seconds(300)) } catch { return }
+                code = nil
             }
         }
     }
 
-    private func perform(_ action: String) {
-        guard !running else { return }
-        running = true
-        notice = action == "setup" ? "Sign in to Cloudflare in the browser and approve Wrangler. Setup will continue here." : ""
-        Task { @MainActor in
-            defer { running = false }
-            do {
-                let identity: CloudIdentity
-                if action == "setup" {
-                    let keys = config
-                    identity = try await Task.detached { try CloudIdentity.deploy(keys) }.value
-                    connected = true
-                } else {
-                    guard let saved = try CloudIdentity.load() else { throw SetupProblem("Run cloud setup first.") }
-                    identity = saved
+    private func row(_ member: FamilyMember) -> some View {
+        LabeledContent {
+            Menu("Manage") {
+                Button("Show Code") { perform("Making a code…") { try await showCode(member.id) } }
+                if member.isListed {
+                    Button("Update App Now") { update(member) }.disabled(model.isResigning)
                 }
-                var data = Data()
-                for attempt in 0...3 {
-                    do {
-                        data = try await identity.send(action == "setup" ? "status" : action)
-                        break
-                    } catch {
-                        guard action == "setup",attempt<3 else { throw error }
-                        try await Task.sleep(for:.seconds(3))
+                if let usage = member.usage {
+                    Picker("Monthly Limit", selection: Binding(get: { usage.limit / 10_000 }, set: { setLimit(member.id, cents: $0) })) {
+                        ForEach(Array(Set([0, 500, 1000, 2000, usage.limit / 10_000])).sorted(), id: \.self) { cents in
+                            Text(cents == 0 ? "Paused" : "$\(cents / 100)").tag(cents)
+                        }
                     }
                 }
-                if action == "invite", let host = identity.host, let value = String(data:data,encoding:.utf8),
-                   value.range(of:"^[a-f0-9]{64}$",options:.regularExpression) != nil {
-                    guard let image = NSImage.qrCode("pf-cloud-v1|\(host)|\(value)") else {
-                        throw SetupProblem("Try creating a new code.")
-                    }
-                    code = image
-                    visible = true
-                } else {
-                    let stats = try JSONDecoder().decode(CloudStats.self,from:data)
-                    usage = stats
-                    dollars = stats.limit/1_000_000
-                    if action == "setup" { notice = "Cloud service verified. Choose Show family code." }
-                }
-            } catch {
-                notice = (error as? SetupProblem)?.text ?? "Could not reach family dictation. Check your connection and retry."
+                Divider()
+                Button("Remove…", role: .destructive) { removing = member }
             }
+            .fixedSize()
+        } label: {
+            Text(member.name)
+            Text(member.line())
+        }
+    }
+
+    // MARK: What the buttons do
+
+    private func perform(_ words: String, _ action: @escaping @MainActor () async throws -> Void) {
+        guard working == nil else { return }
+        (working, notice, details) = (words, "", "")
+        Task { @MainActor in
+            defer { working = nil }
+            do { try await action() } catch {
+                notice = (error as? SetupProblem)?.text ?? "That did not work. Check the connection and try again."
+            }
+        }
+    }
+
+    private func service(_ action: String) async throws -> Data {
+        guard let identity = try CloudIdentity.load() else { throw SetupProblem("Set up the family service first.") }
+        return try await identity.send(action)
+    }
+
+    /// The names show even when the service does not answer.
+    private func load() async throws {
+        do { members = try FamilyMember.all(in: folder, usage: []) } catch {
+            throw SetupProblem("The list of family iPhones on this Mac can’t be read.")
+        }
+        guard hasService else { return }
+        show(try await service("members"))
+    }
+
+    private func show(_ data: Data) {
+        guard let usage = try? JSONDecoder().decode(Members.self, from: data).members,
+              let all = try? FamilyMember.all(in: folder, usage: usage) else { return }
+        members = all
+    }
+
+    private func showCode(_ id: String) async throws {
+        let identity = try CloudIdentity.load()
+        let invitation = String(decoding: try await service("invite?member=\(id)"), as: UTF8.self)
+        guard let host = identity?.host, invitation.wholeMatch(of: /[a-f0-9]{64}/) != nil,
+              let image = NSImage.qrCode("pf-cloud-v1|\(host)|\(invitation)") else { throw SetupProblem("The code could not be made. Try again.") }
+        code = image
+    }
+
+    private func add() {
+        let person = trimmed
+        perform("Installing the app. This takes a few minutes…") {
+            let (done, output) = await model.runInstaller("add-family-phone.sh", [person])
+            details = output
+            guard done, let id = FamilyMember.added(in: output) else {
+                try? await load()
+                throw SetupProblem("The app was not installed. Open Details for the reason, then choose Add iPhone again.")
+            }
+            (name, details) = ("", "")
+            try await showCode(id)
+        }
+    }
+
+    private func update(_ member: FamilyMember) {
+        perform("Updating the app…") {
+            let (done, output) = await model.runInstaller("resign-iphone.sh", ["--force"], phone: member.id)
+            details = done ? "" : output
+            notice = done ? "The app was updated." : "The app was not updated. Open Details for the reason."
+            try await load()
+        }
+    }
+
+    private func setLimit(_ id: String, cents: Int) {
+        perform("Saving…") { show(try await service("limit?member=\(id)&cents=\(cents)")) }
+    }
+
+    private func remove(_ member: FamilyMember) {
+        perform("Removing…") {
+            // The access first. The list comes last, so that a failure leaves the person here to try again.
+            if hasService { _ = try await service("remove?member=\(member.id)") }
+            if member.isListed {
+                let (done, output) = await model.runInstaller("add-family-phone.sh", ["--remove", member.id])
+                details = done ? "" : output
+                guard done else { throw SetupProblem("The access ended, but the iPhone is still on the list. Try again.") }
+            }
+            try await load()
+        }
+    }
+
+    private func setUp() {
+        perform("Sign in to Cloudflare in the browser and approve Wrangler. Setup goes on here.") {
+            let keys = model.config
+            let identity = try await Task.detached { try CloudIdentity.deploy(keys) }.value
+            hasService = true
+            for attempt in 0...3 {
+                do {
+                    show(try await identity.send("members"))
+                    break
+                } catch {
+                    guard attempt < 3 else { throw error }
+                    try await Task.sleep(for: .seconds(3))
+                }
+            }
+            notice = "The family service is ready."
         }
     }
 }

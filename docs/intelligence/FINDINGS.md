@@ -9,7 +9,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | [G-3](#g-3) | Publish a clean history | High | Planned | 2026-12-29 |
 | [G-8](#g-8) | Build files of finished work filled the Mac's disk | High | Verified | 2026-12-23 |
 | [G-12](#g-12) | The scheduled iPhone renewal failed four times in a row | High | Implemented | 2026-12-27 |
-| [G-13](#g-13) | The family app has no record here, and its renewal runs unmerged code | High | Identified | 2026-12-31 |
+| [G-13](#g-13) | The family app has no record here, and its renewal runs unmerged code | High | Implemented | 2026-12-31 |
 | [G-18](#g-18) | Heavy builds ran on the Mac while GitHub ran the same check | High | Implemented | 2027-01-04 |
 | [G-27](#g-27) | No governance register, job list or measurements, and no word for made but not checked | High | Implemented | 2027-01-04 |
 | [G-17](#g-17) | The Mac check ran more than it needed to | Medium | Implemented | 2027-01-06 |
@@ -130,13 +130,13 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 - Found: 2026-12-23. Where: Branch codex/family-signing-refresh, pull request 23 and Mac job app.personalflow.family.renew
 - Evidence: 1 branch, 20 commits ahead and 263 behind main, with draft pull request 23. It holds the work of the older family branches. The job writes no log or heartbeat and lacks the December 23 renewal fixes. On December 25, 2026 the job renewed it: the profile ends January 1, 2027 at 8:05 AM
-- Severity High, priority 1. Status: **Identified**
+- Severity High, priority 1. Status: **Implemented**
 - Cause: The work was never merged
-- Action: Bring the renewal fixes over, add a log, then merge the family app or record why it stays apart. Write down what is kept about its user
-- Owner: Codex family thread, with Anthony. Due: 2026-12-31. Blocked by: The family phone must be near the Mac
-- Expected: The family phone keeps working and gets the lost-recording fixes. Measured: 1 of 3 Mac jobs has no log
-- Check: The receipt shows an expiry after December 28, and the branch is merged or has a written reason. Result: Receipt read December 25, 2026. A merge with main has 93 conflicts
-- Next: Anthony wants the new version on this phone too. That needs the family connection and its own library brought into main first, as a piece of work of its own. Last review: 2026-12-25
+- Action: One app for everyone: 3.17 holds the family connection, the service holds several members, and one renewal does every phone. The old branch was not merged
+- Owner: Codex family thread, with Anthony. Due: 2026-12-31. Blocked by: Putting the service online and moving the phone are steps by hand
+- Expected: Every phone runs the same version and is renewed by one job. Measured: The family parts are in the same code as the owner's app. In tests, a made-up library in the shape of 3.1 build 30 kept its history, words, settings, meetings and connection. The installer was tested with stand-ins for Apple's tools. Nothing was installed on a phone and the service was not put online
+- Check: The family phone shows the new version with its old history, dictates, and renews once by the shared job. Result: December 25, 2026, tests only
+- Next: After the merge: install the Mac app, choose Update Service, run add-family-phone.sh --move, look at the phone. Then switch off the old family job and close pull request 23. Last review: 2026-12-25
 
 ## G-18
 
@@ -511,7 +511,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Owner: Coordinating session. Due: 2027-01-10. Blocked by: Putting it online needs a person who signs in
 - Expected: The record names the commit that is online. Measured: Not measured
 - Check: Read the version online and compare it with main. Result: Not checked
-- Next: Look at what runs. Add the commit and date to the installed table in docs/HANDOFF.md. Last review: 2026-12-24
+- Next: The service answers its version under /health from this change on: 2 means the one with several members. Put it online with Update Service, then add the date to docs/HANDOFF.md. Last review: 2026-12-25
 
 ## G-49
 
@@ -575,7 +575,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 **A family relay still runs on the Mac although the cloud relay replaced it**
 
 - Found: 2026-12-23. Where: Mac job app.personalflow.family.local
-- Evidence: Always on, 2.5 MB of memory, no network listener. The setup text calls it the older home mode
+- Evidence: Always on, 2.5 MB of memory, no network listener. The setup text calls it the older home mode. The app from 3.17 has no home mode
 - Severity Low, priority 3. Status: **Awaiting authorization**
 - Cause: Left on when the cloud relay arrived
 - Action: Switch the job off and keep the app
@@ -583,7 +583,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Expected: One less job on the Mac. Measured: 2.5 MB
 - Check: The job is not in the Mac's list and the family phone still dictates. Result: Seen running December 23, 2026
 - Choice: Does the family phone still use home mode, or can the relay be switched off? Cost: No money. It can be switched on again. Recommended: Switch it off
-- Next: Anthony says whether home mode is still used. Last review: 2026-12-23
+- Next: Anthony says whether home mode is still used. Last review: 2026-12-25
 
 ## G-26
 

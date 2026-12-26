@@ -132,7 +132,7 @@ Double click the button or shortcut of **Click to dictate**, or give **Control t
 
 - **Dictation:** keys, live transcription, [distant voices](#where-things-are), sounds, microphone check.
 - **Providers:** the keys for the speech and writing services. A saved key shows **Key saved** with **Change**, and is never shown again.
-- **Devices:** sync, the iPhone setup code, iPhone renewal and family dictation. **Save and Sync Now** syncs right away.
+- **Devices:** sync, the iPhone setup code, iPhone renewal and the [family iPhones](SETUP-GUIDE.md#3-family-iphones): everyone's app, monthly limit and code. **Save and Sync Now** syncs right away.
 - **Privacy and startup:** whether the text around the cursor may be used, calendar, reminders and sharing meetings, and **Open at login**.
 
 **Quick Text:** switch it on for a snippet in **Library → Snippets**, and its trigger expands when you type it as a word of its own. The trigger needs at least two letters or numbers. **Undo Last Quick Text** in the menu takes it back within 15 seconds, as long as you have typed nothing else. These snippets also expand on the iPhone keyboard.
@@ -158,7 +158,7 @@ A cancelled note of 3 seconds or more stays in Today with **Retry**, and its rec
 
 **Record a meeting:** the round button in **Notetaker**, or tap an event under **Coming up**. Ask everyone first. Write your own thoughts while it records, and pull the page down to use the rest of the app. [More on meetings](WRITING-AND-MEETINGS.md#meetings).
 
-**Settings**, behind the three lines, has [continuous dictation](#keyboard-features), live transcription, [distant voices](#where-things-are), smart formatting, touch and sound, the keyboard, the microphone, sync, **Set up from Mac** and the provider keys. It also says until when the app works. The Mac [renews it](SETUP-GUIDE.md#3-automated-7-day-renewal). Today warns when fewer than 48 hours are left.
+**Settings**, behind the three lines, has [continuous dictation](#keyboard-features), live transcription, [distant voices](#where-things-are), smart formatting, touch and sound, the keyboard, the microphone, sync, **Set up from Mac** and the provider keys. It also says until when the app works. The Mac [renews it](SETUP-GUIDE.md#4-automated-7-day-renewal). Today warns when fewer than 48 hours are left. On a [family iPhone](SETUP-GUIDE.md#3-family-iphones), **Family connection** takes the place of sync, **Set up from Mac** and the keys.
 
 ### Typing and swipe practice
 

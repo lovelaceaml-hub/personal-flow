@@ -498,7 +498,7 @@ final class AnthropicPolisher: @unchecked Sendable {
             try Task.checkCancellation()
         } catch {
             try Task.checkCancellation()
-            if error is CancellationError { throw error }
+            if error is CancellationError || error is CloudError { throw error }
             throw CloudError(code: "network_unreachable", message: "Could not reach Anthropic.", retryable: true)
         }
         let elapsed = max(1, Int(Date().timeIntervalSince(started) * 1000))
@@ -576,7 +576,7 @@ final class AnthropicPolisher: @unchecked Sendable {
             try Task.checkCancellation()
         } catch {
             try Task.checkCancellation()
-            if error is CancellationError { throw error }
+            if error is CancellationError || error is CloudError { throw error }
             throw CloudError(code: "network_unreachable", message: "Could not reach \(provider).", retryable: true)
         }
         let elapsed = max(1, Int(Date().timeIntervalSince(started) * 1000))

@@ -21,35 +21,43 @@ DEVICE = """
 import json, os, sys
 from pathlib import Path
 args = sys.argv[1:]
-marker = Path.home() / "installed"
+device = args[args.index("--device")+1] if "--device" in args else "owner"
+marker = Path.home() / ("installed" if device == "owner" else "installed-" + device)
+bundle = "com.example.flow" if device == "owner" else "com.example.family"
 if "list" in args:
-    result = {"devices": [{"identifier": name, "hardwareProperties": {"marketingName": "iPhone", "reality": "physical"}, "connectionProperties": {"pairingState": "paired", "transportType": "localNetwork", "tunnelState": "connected"}} for name in ["owner", "other"]]}
-elif os.environ["AWAY"] == "yes" or args[args.index("--device")+1] != "owner":
+    result = {"devices": [{"identifier": name, "hardwareProperties": {"udid": "udid-" + name, "marketingName": "iPhone", "reality": "physical"}, "connectionProperties": {"pairingState": "paired", "transportType": "localNetwork", "tunnelState": "connected"}} for name in os.environ["REACH"].split()]}
+elif os.environ["AWAY"] == "yes" or args[args.index("--device")+1] not in os.environ["REACH"].split() or args[args.index("--device")+1] == "other":
     sys.exit(99)
 elif "install" in args:
     print("Acquired tunnel connection to device.")
-    if os.environ["INSTALL"]: sys.exit(os.environ["INSTALL"])
+    if os.environ["INSTALL"] and device == "owner": sys.exit(os.environ["INSTALL"])
     marker.touch()
     sys.exit(0)
 else:
     version = os.environ["TARGET"] if marker.exists() and os.environ["READBACK"] == "yes" else os.environ["PHONE"]
-    result = {"apps": [{"bundleIdentifier": "com.example.flow", "version": "3.1", "bundleVersion": version}]}
+    result = {"apps": [{"bundleIdentifier": bundle, "version": "3.1", "bundleVersion": version}]}
+    if device == "brother" and not marker.exists(): result = {"apps": []}
 if "--json-output" in args:
     Path(args[args.index("--json-output")+1]).write_text(json.dumps({"result": result}))
 """
+FAMILY_IDS = {"team": "TESTTEAM02", "bid": "com.example.family", "group": "group.com.example.family"}
+PHONES = {"team": "TESTTEAM02", "bundle": "com.example.family", "group": "group.com.example.family",
+          "phones": [{"id": "0000000a", "name": "First", "device": "sister"},
+                     {"id": "0000000b", "name": "Second", "device": "brother"}]}
 GIT = ("git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false")
 
 
-def make_app(app, build, expiry):
+def make_app(app, build, expiry, bid="com.example.flow", group="group.com.example.flow", team="TESTTEAM01"):
     for label, suffix in (("App", ""), ("Keyboard", ".keyboard"), ("Widgets", ".widgets")):
         bundle = app / f"PlugIns/PersonalFlow{label}.appex" if suffix else app
         bundle.mkdir(parents=True, exist_ok=True)
-        ent = {"application-identifier": f"TEST.com.example.flow{suffix}",
-               "com.apple.developer.team-identifier": "TEST"}
+        ent = {"application-identifier": f"{team}.{bid}{suffix}", "com.apple.developer.team-identifier": team,
+               "keychain-access-groups": [f"{team}.{bid}.shared"], "com.apple.security.application-groups": [group]}
         for name, value in (
-            ("Info.plist", {"CFBundleIdentifier": "com.example.flow" + suffix, "CFBundleVersion": build,
+            ("Info.plist", {"CFBundleIdentifier": bid + suffix, "CFBundleVersion": build, "PFBundlePrefix": bid,
+                            "PFAppGroup": group, "PFKeychainGroup": f"{team}.{bid}.shared",
                             "CFBundleShortVersionString": "3.1"}),
-            ("embedded.mobileprovision", {"ApplicationIdentifierPrefix": ["TEST"], "ExpirationDate": expiry,
+            ("embedded.mobileprovision", {"ApplicationIdentifierPrefix": [team], "ExpirationDate": expiry,
                                           "Entitlements": ent}),
             ("signed.plist", ent)):
             (bundle / name).write_bytes(plistlib.dumps(value))
@@ -57,8 +65,12 @@ def make_app(app, build, expiry):
 
 def run(*args, target="25", receipt="24", phone=None, hours=130, new_hours=168,
         built=None, build="", install="", away=False, readback=True,
-        branch="main", edit=None, locked=False, busy=False):
-    """Run the installer once. `build` is shell run by the fake xcodebuild and `edit` is a file to dirty."""
+        branch="main", edit=None, locked=False, busy=False, phones=None, family=None, wrong=None,
+        reach="owner other", script="resign-iphone.sh", env_more=None, old_app=True):
+    """Run the installer once. `build` is shell run by the fake xcodebuild and `edit` is a file to dirty.
+
+    `phones` is the list of family phones, `family` their receipts by id and `wrong` the ids of a bad family build.
+    """
     with tempfile.TemporaryDirectory(prefix="test-flow-update-") as tmp:
         root = Path(tmp)
         home, scripts, config, bin_dir = root / "home", root / "scripts", root / "ios/Config", root / "bin"
@@ -67,11 +79,14 @@ def run(*args, target="25", receipt="24", phone=None, hours=130, new_hours=168,
             folder.mkdir(parents=True)
         (config / "Shared.xcconfig").write_text(
             f"CURRENT_PROJECT_VERSION = {target}\nMARKETING_VERSION = 3.1\nPF_BUNDLE_ID_PREFIX = com.example.flow\n"
+            "PF_APP_GROUP = group.com.example.flow\n"
             "DEVELOPMENT_TEAM = TESTTEAM01\n")
         for label in ("App", "Keyboard", "Widgets"):
-            (config / (label + ".entitlements")).write_bytes(plistlib.dumps({}))
+            (config / (label + ".entitlements")).write_bytes(plistlib.dumps({
+                "com.apple.security.application-groups": ["$(PF_APP_GROUP)"],
+                "keychain-access-groups": ["$(AppIdentifierPrefix)$(PF_BUNDLE_ID_PREFIX).shared"]}))
         for source in SCRIPTS.glob("*"):
-            if source.name in ("resign-iphone.sh", "refresh_profiles.py", "iphone_signing.py"):
+            if source.name in ("resign-iphone.sh", "add-family-phone.sh", "refresh_profiles.py", "iphone_signing.py"):
                 shutil.copyfile(source, scripts / source.name)
         env = dict(os.environ, HOME=str(home), PATH=f"{bin_dir}:/usr/bin:/bin", GIT_CONFIG_GLOBAL="/dev/null")
         for command in (("init", "-q", "-b", branch), ("add", "ios", "scripts"), ("commit", "-qm", "Source")):
@@ -89,11 +104,26 @@ def run(*args, target="25", receipt="24", phone=None, hours=130, new_hours=168,
         derived = root / "derived"
         product = derived / "Build/Products/Release-iphoneos/Personal Flow.app"
         make_app(product, built or target, now + timedelta(hours=new_hours))
+        make_app(root / "derived-family/Build/Products/Release-iphoneos/Personal Flow.app", built or target,
+                 now + timedelta(hours=new_hours), **{**FAMILY_IDS, **(wrong or {})})
+        if phones is not None:
+            (state_dir / "phones.json").write_text(json.dumps(phones))
+        (state_dir / "phones").mkdir()
+        for name, (build_there, left) in (family or {}).items():
+            (state_dir / f"phones/{name}.json").write_text(json.dumps(dict(
+                device_id=name, version="3.1", build=build_there, expires_at=(now + timedelta(hours=left)).isoformat() + "Z")))
+        old = home / "Library/Application Support/Personal Flow Family Renewal"
+        (old / "Source-30/ios/Config").mkdir(parents=True)
+        if old_app:
+            (old / "iphone-signing-status.json").write_text(json.dumps(dict(
+                device_id="sister", version="3.1", build="30", expires_at=(now + timedelta(hours=150)).isoformat() + "Z")))
+        (old / "Source-30/ios/Config/Shared.xcconfig").write_text(
+            "DEVELOPMENT_TEAM = TESTTEAM02\nPF_BUNDLE_ID_PREFIX = com.example.family\nPF_APP_GROUP = group.com.example.family\n")
 
         for name, body in {
             "codesign": 'if [ "$1" = "-d" ]; then cat "${@: -1}/signed.plist"; fi',
             "security": 'cat "${@: -1}"',
-            "xcodebuild": f'touch "$HOME/build-called"; cd "{root}"; {build}',
+            "xcodebuild": f'touch "$HOME/build-called"; echo "$*" >> "$HOME/builds"; cd "{root}"; {build}',
             "osascript": 'printf "%s\\n" "$*" >> "$HOME/notices"',
             "xcrun": 'exec python3 "$HOME/device.py" "$@"',
         }.items():
@@ -102,24 +132,31 @@ def run(*args, target="25", receipt="24", phone=None, hours=130, new_hours=168,
         # The system python3 is a slow launcher, and each run starts Python several times.
         (bin_dir / "python3").symlink_to(sys.executable)
         (home / "device.py").write_text(DEVICE)
-        env.update(TARGET=target, PHONE=phone or receipt, INSTALL=install, AWAY="yes" if away else "no",
+        env.update(TARGET=target, PHONE=phone or receipt, INSTALL=install, REACH=reach, AWAY="yes" if away else "no",
                    READBACK="yes" if readback else "no", PF_IOS_DERIVED_DATA=str(derived))
-        for name in ("PF_IOS_DEVICE", "PF_SIGNER_LOCKED", "MAC_BUILD_LOCKED"):
+        for name in ("PF_IOS_DEVICE", "PF_SIGNER_LOCKED", "MAC_BUILD_LOCKED", "PF_PHONE"):
             env.pop(name, None)
+        env.update(env_more or {})
         with open(state_dir / ".iphone-signing.lock", "w") as lock, open(home / ".mac-build.lock", "w") as turn:
             if locked:
                 fcntl.flock(lock, fcntl.LOCK_EX)
             if busy:
                 fcntl.flock(turn, fcntl.LOCK_EX)
                 env["PF_BUILD_WAIT"] = "1"
-            result = subprocess.run(["/bin/bash", str(scripts / "resign-iphone.sh"), *(args or ("--auto",))],
+            result = subprocess.run(["/bin/bash", str(scripts / script), *(args or ("--auto",))],
                                     env=env, capture_output=True, text=True)
         notices = home / "notices"
+        listing = state_dir / "phones.json"
+        builds = home / "builds"
         return SimpleNamespace(
             ok=result.returncode == 0, installed=(home / "installed").exists(),
             built=(home / "build-called").exists(), receipt=json.loads(status.read_text()),
             notices=notices.read_text().splitlines() if notices.exists() else [], commit=commit,
-            output=result.stdout + result.stderr)
+            output=result.stdout + result.stderr,
+            builds=builds.read_text().splitlines() if builds.exists() else [],
+            phones=json.loads(listing.read_text()) if listing.exists() else None,
+            family={path.stem: json.loads(path.read_text()) for path in (state_dir / "phones").glob("*.json")},
+            on_family=sorted(path.name.removeprefix("installed-") for path in home.glob("installed-*")))
 
 
 class InstallerTests(unittest.TestCase):
@@ -255,6 +292,99 @@ class RenewalTests(InstallerTests):
         result = self.check(dict(ok=False, installed=False, built=False, build="24"), busy=True, hours=20,
                             notice="kept this Mac busy")
         self.assertIn("Waiting for it", result.output)
+
+
+class FamilyPhoneTests(InstallerTests):
+    """The same job serves the owner's iPhone and then each family phone."""
+    defaults = dict(hours=20, reach="owner sister brother", phones=PHONES)
+
+    def test_every_phone_gets_the_build_under_its_own_ids(self):
+        # The second one was never installed, so Xcode may have to add it to the team.
+        result = self.check(dict(ok=True, installed=True, on_family=["brother", "sister"]), family={"0000000a": ("24", 20)})
+        self.assertEqual({name: receipt["build"] for name, receipt in result.family.items()},
+                         {"0000000a": "25", "0000000b": "25"})
+        ids = [[word for word in line.split() if word.startswith(("DEVELOPMENT_TEAM", "PF_"))] for line in result.builds]
+        family = ["DEVELOPMENT_TEAM=TESTTEAM02", "PF_BUNDLE_ID_PREFIX=com.example.family",
+                  "PF_APP_GROUP=group.com.example.family"]
+        self.assertEqual(ids, [["DEVELOPMENT_TEAM=TESTTEAM01", "PF_BUNDLE_ID_PREFIX=com.example.flow",
+                                "PF_APP_GROUP=group.com.example.flow"], family, family])
+        self.assertEqual(["platform=iOS,id=udid-brother -allowProvisioningDeviceRegistration" in line
+                          for line in result.builds], [False, False, True])
+        self.assertNotIn("First", result.output)
+
+    def test_one_failure_does_not_stop_the_others(self):
+        result = self.check(dict(ok=False, installed=False, on_family=["brother", "sister"]),
+                            install="ERROR: Not enough storage.", family={"0000000a": ("24", 20)})
+        self.assertIn("did not accept", "".join(result.notices))
+        self.check(dict(ok=True, installed=True, on_family=["brother"]), reach="owner brother",
+                   family={"0000000a": ("24", 100), "0000000b": ("24", 100)})
+
+    def test_only_one_phone_when_asked(self):
+        only = {"PF_PHONE": "0000000a"}
+        self.check(dict(ok=True, installed=False, on_family=["sister"]), "--force", env_more=only)
+        self.check(dict(ok=True, installed=True, on_family=[]), "--force", env_more={"PF_PHONE": "owner"})
+        self.check(dict(ok=False, installed=False, on_family=[]), "--force", env_more={"PF_PHONE": "ffffffff"})
+
+    def test_a_build_with_other_ids_never_replaces_the_app(self):
+        # It would open an empty library.
+        for wrong in ({"group": "group.com.example.flow"}, {"team": "TESTTEAM01"}):
+            result = self.check(dict(ok=False, installed=True, on_family=[]), wrong=wrong, family={
+                "0000000a": ("24", 20), "0000000b": ("24", 20)})
+            self.assertIn("this phone's ids", result.output)
+
+    def test_a_listed_phone_that_never_got_the_app_is_quiet(self):
+        self.check(dict(ok=True, installed=True, on_family=[]), reach="owner", notice="")
+
+    def test_the_owners_app_never_goes_on_a_family_phone(self):
+        broken = dict(PHONES, phones=PHONES["phones"][:1])
+        spoil = {"PF_PHONE": "owner", "PF_IOS_DEVICE": ""}
+        result = run("--force", hours=20, reach="sister", phones=broken, env_more=spoil)
+        self.assertEqual((result.ok, result.on_family), (False, []))
+
+    def test_a_damaged_list_is_reported_and_kept(self):
+        result = self.check(dict(ok=False, installed=True), phones={"phones": PHONES["phones"]})
+        self.assertIn("could not be read", result.output)
+        self.assertEqual(result.phones, {"phones": PHONES["phones"]})
+
+    def test_a_new_phone_is_added_and_installed(self):
+        add = dict(script="add-family-phone.sh", phones=dict(PHONES, phones=PHONES["phones"][:1]))
+        result = self.check(dict(ok=True, installed=False, on_family=["brother"]), "Brother", **add)
+        added = result.phones["phones"][-1]
+        self.assertEqual((added["name"], added["device"], result.family[added["id"]]["build"]), ("Brother", "brother", "25"))
+        self.assertIn(f"Family phone {added['id']}", result.output)
+        self.assertNotIn("Brother", result.output)
+        for reach in ("owner", "owner sister brother cousin"):
+            result = self.check(dict(ok=False, built=False), "Brother", **{**add, "reach": reach},
+                                family={"0000000a": ("24", 20)})
+            self.assertEqual(result.phones, add["phones"])
+
+    def test_a_removed_phone_gets_nothing_more(self):
+        result = run("--remove", "0000000a", script="add-family-phone.sh", phones=PHONES, family={"0000000a": ("24", 20)})
+        self.assertEqual((result.ok, result.built, result.family), (True, False, {}))
+        self.assertEqual(result.phones, {**PHONES, "phones": PHONES["phones"][1:]})
+        self.assertFalse(run("--remove", "ffffffff", script="add-family-phone.sh", phones=PHONES).ok)
+
+    def test_the_first_family_phone_gets_ids_that_say_nothing_about_a_person(self):
+        result = run("Brother", script="add-family-phone.sh", reach="owner brother", old_app=False)
+        self.assertRegex(result.phones["bundle"], r"^app\.personalflow\.family[0-9a-f]{10}$")
+        self.assertEqual((result.phones["group"], result.phones["team"]), ("group." + result.phones["bundle"], "TESTTEAM01"))
+
+    def test_the_phone_with_the_earlier_family_app_goes_first(self):
+        # New ids on the list would shut it out for good.
+        result = self.check(dict(ok=False, built=False, phones=None), "Brother", script="add-family-phone.sh",
+                            phones=None, reach="owner brother")
+        self.assertIn("--move", result.output)
+
+    def test_the_phone_with_the_earlier_family_app_keeps_its_ids(self):
+        move = dict(script="add-family-phone.sh", phones=None, reach="owner sister")
+        result = self.check(dict(ok=True, installed=False, on_family=["sister"]), "--move", "Sister", target="31", **move)
+        self.assertEqual(result.phones, {**PHONES, "phones": [{"id": "00000001", "name": "Sister", "device": "sister"}]})
+        self.assertEqual(result.family["00000001"]["build"], "31")
+        # That phone has build 30, and its receipt came along.
+        self.check(dict(ok=False, built=False, on_family=[]), "--move", "Sister", target="25", **move)
+        # Ids that are already in use are never replaced.
+        result = self.check(dict(ok=False, built=False), "--move", "Sister", target="31", **{**move, "phones": PHONES})
+        self.assertEqual(result.phones, PHONES)
 
 
 class ProfileRefreshTests(unittest.TestCase):

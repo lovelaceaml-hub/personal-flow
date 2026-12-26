@@ -20,9 +20,14 @@ public struct CloudConfig: Codable, Sendable, Equatable {
     /// Leave out words of distant voices from live dictation. Each device has its own switch.
     public var nearVoiceOnly: Bool
     public var groqTurboEnabled: Bool
+    /// The connection of a family phone. It stands in for every provider key, and no such key is on that phone.
+    public private(set) var family: FamilyConnection?
+    /// Apple's English speech model is on this iPhone, for when no service can be reached.
+    public var offlineReady = false
 
     private enum CodingKeys: String, CodingKey {
         case openAIKey, anthropicKey, groqKey, deepgramKey, githubToken, gistID, gistAESKeyBase64, realtimeStreamingEnabled, nearVoiceOnly, groqTurboEnabled
+        case family, offlineReady
     }
 
     public init(
@@ -77,6 +82,25 @@ public struct CloudConfig: Codable, Sendable, Equatable {
         self.realtimeStreamingEnabled = try c.decodeIfPresent(Bool.self, forKey: .realtimeStreamingEnabled) ?? true
         self.nearVoiceOnly = try c.decodeIfPresent(Bool.self, forKey: .nearVoiceOnly) ?? false
         self.groqTurboEnabled = try c.decodeIfPresent(Bool.self, forKey: .groqTurboEnabled) ?? true
+        self.offlineReady = try c.decodeIfPresent(Bool.self, forKey: .offlineReady) ?? false
+        if c.contains(.family), try !c.decodeNil(forKey: .family) {
+            // Version 3.1 saved a word in place of each key. Its connection through a Mac at home is gone, and needs a new code.
+            use(family: try? c.decode(FamilyConnection.self, forKey: .family))
+        }
+    }
+
+    /// Makes this the configuration of a family phone, or of a phone that is not set up yet. The switches stay.
+    public mutating func use(family connection: FamilyConnection?) {
+        family = connection
+        (githubToken, gistID, gistAESKeyBase64) = ("", "", "")
+        let key = connection?.credential ?? ""
+        (openAIKey, anthropicKey, groqKey, deepgramKey) = (key, key, key, key)
+    }
+
+    public var profile: PhoneProfile {
+        if family != nil { return .family }
+        let secrets = [openAIKey, anthropicKey, groqKey, deepgramKey, githubToken, gistID, gistAESKeyBase64]
+        return secrets.contains { !$0.isEmpty } ? .owner : .new
     }
 
     public var hasASRKey: Bool {
@@ -96,7 +120,7 @@ public struct CloudConfig: Codable, Sendable, Equatable {
     }
 
     public var hasAnyTranscriptionKey: Bool {
-        (hasDeepgramKey && realtimeStreamingEnabled) || hasASRKey || (hasGroqKey && groqTurboEnabled)
+        offlineReady || (hasDeepgramKey && realtimeStreamingEnabled) || hasASRKey || (hasGroqKey && groqTurboEnabled)
     }
 
     public var hasPolishKey: Bool {
@@ -281,9 +305,8 @@ public struct SystemKeychainBackend: KeychainBackend {
 
 /// Thread-safe Keychain vault for Personal Flow cloud keys and sync secrets.
 public final class KeychainVault: @unchecked Sendable {
-    public static let defaultService = "com.anthony.personalflow.cloud"
+    public static let defaultService = AppIdentity.current.bundle + ".cloud"
     public static let defaultAccount = "cloud-config-v1"
-    public static let iOSSharedGroupSuffix = "com.anthony.personalflow.shared"
 
     private let backend: KeychainBackend
     private let service: String
@@ -312,13 +335,7 @@ public final class KeychainVault: @unchecked Sendable {
 
     public static func resolveDefaultAccessGroup() -> String? {
         #if os(iOS)
-        if let prefix = Bundle.main.infoDictionary?["AppIdentifierPrefix"] as? String, !prefix.isEmpty {
-            return "\(prefix)\(iOSSharedGroupSuffix)"
-        }
-        if let seed = Bundle.main.infoDictionary?["TeamIdentifierPrefix"] as? String, !seed.isEmpty {
-            return "\(seed)\(iOSSharedGroupSuffix)"
-        }
-        return "U68DJQ225F.\(iOSSharedGroupSuffix)"
+        return AppIdentity.current.keychainGroup
         #else
         return nil
         #endif

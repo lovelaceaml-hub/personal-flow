@@ -18,9 +18,11 @@ Apple's spelling checker decides what is a word, and the list only says how comm
 | Balanced | the best reading wins | needs a clear lead | needs a large lead |
 | Aggressive | also when it is close | needs a lead | needs a clear lead |
 
-A missing apostrophe has its own, smaller margin. "Were" is a word, so "we're" must be clearly better.
+The best reading must also be clearly ahead of the next one. When two are close, as "simmer" and "summer" for "ssimmer", nothing changes and the bar offers both. If every letter is right and only a space is missing, only another way to space the same letters competes. If the letters as typed make two common words, as "toher" makes "to her", any other word is only offered.
 
-These are never replaced: saved names and learned words, short forms of chat, codes, addresses, words with capitals inside, and fields that switch correction off. A saved name is not put in without asking either. After a word left as typed, the bar offers its likely repairs.
+A missing apostrophe has its own margin. "Dont" is no word and changes easily. "Were", "ill", "its" and "wont" are words, so they change only when the word before makes it certain, as in "I won't", or when the next word does (`SentenceCorrection`). Otherwise the bar offers "we're".
+
+These are never replaced: saved names and learned words, short forms of chat, codes, addresses, words with capitals inside (two long words, as "KeyboardsWork", are offered with their space), and fields that switch correction off. A saved name is not put in without asking either. After a word left as typed, the bar offers its likely repairs.
 
 A word in the middle of a text gets the same answer as one at its end. Space, punctuation, Return and a closing quote or bracket start the search. A word may begin after a space, an opening quote or bracket, a dash, three dots behind a word or an emoji. After a comma, hyphen, slash, colon, single period, digit, `#`, `@` or `*` it stays as typed, because codes and addresses look like that. Apple corrects after some of these.
 

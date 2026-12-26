@@ -60,7 +60,7 @@ Instructions for every assistant that works on Personal Flow, in every checkout.
 | `shared/MicrophoneDiagnostics` | The microphone check, used by both apps |
 | `mac-app` | The menu bar app for macOS 15 and later (`PersonalFlowMenuBar`), its testable rules (`PersonalFlowCore`) and the meeting helper (`PersonalFlowMCP`) |
 | `ios` | `PersonalFlow.xcodeproj` with the app (`AppCore`), the keyboard (`KeyboardCore`) and the widgets |
-| `family/worker` | Cloudflare relay for the separate family phone. `test-worker.mjs` needs `miniflare` on `NODE_PATH` |
+| `family/worker` | Cloudflare relay for the family phones, one member each. `test-worker.mjs` needs `miniflare` on `NODE_PATH` |
 | `scripts` | Building, signing, checks and generated resources. Each script says at the top what it does |
 | `docs/intelligence` | Status page, record, register, findings, project map, governance and research |
 | `docs/project-app` | Source of Personal Flow Desk. Code and docs only: its data lives in its own private database. Read its [README](docs/project-app/README.md) before changing it |

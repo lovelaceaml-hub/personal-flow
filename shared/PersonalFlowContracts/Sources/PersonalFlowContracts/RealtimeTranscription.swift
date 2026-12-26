@@ -99,6 +99,10 @@ struct URLSessionRealtimeWebSocketFactory: RealtimeWebSocketFactory {
     }
 
     func connect(request: URLRequest) -> any RealtimeWebSocketConnection {
-        URLSessionRealtimeWebSocketConnection(task: session.webSocketTask(with: request))
+        // A live connection is one of the requests the relay knows, so this never fails for a family phone.
+        let relayed = (try? FamilyRelay.turned(request)) ?? nil
+        let task = session.webSocketTask(with: relayed ?? request)
+        if relayed != nil { task.delegate = NoRedirects() }
+        return URLSessionRealtimeWebSocketConnection(task: task)
     }
 }

@@ -12,6 +12,8 @@ The 7-day profile has ended. The text is still on the phone.
 2. In the Mac app choose **Settings → Devices → Renew Now**, or run `bash scripts/resign-iphone.sh --force` from an updated `main` checkout.
 3. Do not delete the app first. That removes its library and recordings.
 
+A family iPhone that is on the list: choose **Update App Now** under **Settings → Devices → Family iPhones → Manage**. If it says **Access ended**, scan a new code from **Show Code** there. Its history is only on that phone, so never delete the app.
+
 ## A new or erased iPhone
 
 1. Pair it with the Mac in Xcode. Find its identifier with `xcrun devicectl list devices`.

@@ -306,13 +306,7 @@ private struct DeviceSettings: View {
                 }
             }
 
-            if model.isPreview {
-                Section("Family dictation") {
-                    Text("Pair a separate device").foregroundStyle(.secondary)
-                }
-            } else {
-                FamilyCloudPanel(config: model.config)
-            }
+            FamilyCloudPanel(model: model)
         }
         .onChange(of: model.config, initial: true) { draft.follow($1) }
         .sheet(isPresented: $showQRSheet) {

@@ -43,28 +43,35 @@ struct SettingsTab: View {
                     row("Keyboard", host.appGroup.isUsable ? "Turn it on and try it" : "Not connected", page: .keyboard, open: open,
                         needsAttention: !host.appGroup.isUsable)
                     row("Microphone", microphone, page: .microphone, open: open, needsAttention: host.microphone == .denied)
-                    row("Sync", sync, page: .sync, open: open, needsAttention: host.syncError != nil)
-                    Button { scanning = true } label: { SettingsRow(title: "Set up from Mac", line: "Scan the code on your Mac") }
-                        .buttonStyle(.plain)
+                    if host.isFamilyPhone {
+                        let connected = host.config.family != nil
+                        row("Family connection", connected ? "Connected" : "Scan the code on the Mac", page: .family, open: open, needsAttention: !connected)
+                    } else {
+                        row("Sync", sync, page: .sync, open: open, needsAttention: host.syncError != nil)
+                        Button { scanning = true } label: { SettingsRow(title: "Set up from Mac", line: "Scan the code on your Mac") }
+                            .buttonStyle(.plain)
+                    }
                     row("Typing and swipe practice", "See how many words come out right", page: .practice, open: open)
                 } header: {
                     Text("This iPhone")
                 } footer: {
                     if let expires = host.profileExpiresAt {
-                        Text("Works until \(expires.formatted(date: .abbreviated, time: .shortened)). It renews by itself near your Mac on the same Wi-Fi.")
+                        Text("Works until \(expires.formatted(date: .abbreviated, time: .shortened)). It renews by itself near \(host.isFamilyPhone ? "the family’s" : "your") Mac on the same Wi-Fi.")
                     }
                 }
-                Section {
-                    ForEach(ProviderKey.allCases) { provider in
-                        let saved = provider.isSaved(in: host.config)
-                        row(provider.rawValue, host.keysUnavailable ? nil : saved ? "Key saved" : "Add a key",
-                            page: .provider(provider), open: open)
-                    }
-                } header: {
-                    Text("Providers")
-                } footer: {
-                    if host.keysUnavailable {
-                        Text("Your saved keys can’t be read right now. Close Personal Flow and open it again.").foregroundStyle(FlowTheme.attention)
+                if !host.isFamilyPhone {
+                    Section {
+                        ForEach(ProviderKey.allCases) { provider in
+                            let saved = provider.isSaved(in: host.config)
+                            row(provider.rawValue, host.keysUnavailable ? nil : saved ? "Key saved" : "Add a key",
+                                page: .provider(provider), open: open)
+                        }
+                    } header: {
+                        Text("Providers")
+                    } footer: {
+                        if host.keysUnavailable {
+                            Text("Your saved keys can’t be read right now. Close Personal Flow and open it again.").foregroundStyle(FlowTheme.attention)
+                        }
                     }
                 }
             }
@@ -91,8 +98,8 @@ struct SettingsTab: View {
             QRScannerView(
                 onScanned: { code in
                     scanning = false
-                    do { try host.applyQRCode(code) } catch {
-                        problem = "Setup couldn’t be completed. Scan a fresh setup code from your Mac."
+                    Task {
+                        do { try await host.applyQRCode(code) } catch { problem = error.localizedDescription }
                     }
                 },
                 onCancel: { scanning = false }
@@ -118,7 +125,8 @@ struct SettingsTab: View {
     private var liveStatus: String {
         guard host.config.realtimeStreamingEnabled else { return "Off. Words appear after you tap Done." }
         // Live words come from Deepgram only. Without its key the recording is transcribed after Done.
-        return host.config.hasDeepgramKey ? "On · Deepgram" : "Needs a Deepgram key"
+        guard !host.config.hasDeepgramKey else { return "On · Deepgram" }
+        return host.isFamilyPhone ? "Needs the family connection" : "Needs a Deepgram key"
     }
 
     private var microphone: String {
@@ -155,6 +163,8 @@ struct SettingsTab: View {
                 .navigationTitle("Microphone")
         case .sync:
             SyncPage(host: host).navigationTitle("Sync")
+        case .family:
+            FamilyPage(host: host, problem: $problem) { scanning = true }.navigationTitle("Family connection")
         case .practice:
             SwipePracticeView(session: $practiceRun)
         case .provider(let provider):

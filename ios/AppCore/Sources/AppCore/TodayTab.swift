@@ -17,6 +17,7 @@ struct TodayTab: View {
         HomeAttention.items(.init(
             keysUnavailable: host.keysUnavailable,
             canTranscribe: host.config.hasAnyTranscriptionKey,
+            isFamilyPhone: host.isFamilyPhone,
             microphoneDenied: host.microphone == .denied,
             keyboardConnected: host.appGroup.isUsable,
             syncError: host.syncError,

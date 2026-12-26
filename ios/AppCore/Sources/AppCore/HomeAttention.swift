@@ -27,6 +27,7 @@ struct HomeAttention: Identifiable, Equatable {
     struct State {
         var keysUnavailable = false
         var canTranscribe = true
+        var isFamilyPhone = false
         var microphoneDenied = false
         var keyboardConnected = true
         var syncError: String?
@@ -39,7 +40,9 @@ struct HomeAttention: Identifiable, Equatable {
         if state.keysUnavailable {
             items.append(.init(id: "keys", text: "Your saved keys can’t be read right now. Close Personal Flow and open it again."))
         } else if !state.canTranscribe {
-            items.append(.init(id: "keys", text: "Dictation needs a provider key.", fix: .settings(.provider(.openAI))))
+            items.append(state.isFamilyPhone
+                ? .init(id: "keys", text: "Scan the family code on the Mac to start dictating.", fix: .settings(.family))
+                : .init(id: "keys", text: "Dictation needs a provider key.", fix: .settings(.provider(.openAI))))
         }
         if state.microphoneDenied {
             items.append(.init(id: "microphone", text: "Personal Flow can’t use the microphone.", fix: .microphone))
@@ -55,10 +58,11 @@ struct HomeAttention: Identifiable, Equatable {
             items.append(.init(id: "waiting", text: "\(state.waiting.count) recordings need attention.", fix: .showRecordings))
         }
         if let error = state.syncError { items.append(.init(id: "sync", text: error, fix: .sync)) }
+        let mac = state.isFamilyPhone ? "the family’s Mac" : "your Mac"
         if let expires = state.appExpires, expires.timeIntervalSince(now) < 48 * 3600 {
             items.append(.init(id: "renewal", text: expires > now
-                ? "Personal Flow stops working \(expires.formatted(.relative(presentation: .named))) unless it renews. Keep it near your Mac on the same Wi-Fi."
-                : "Personal Flow needs renewing. Keep it near your Mac on the same Wi-Fi."))
+                ? "Personal Flow stops working \(expires.formatted(.relative(presentation: .named))) unless it renews. Keep it near \(mac) on the same Wi-Fi."
+                : "Personal Flow needs renewing. Keep it near \(mac) on the same Wi-Fi."))
         }
         return items
     }
@@ -66,7 +70,7 @@ struct HomeAttention: Identifiable, Equatable {
 
 /// The pages inside Settings.
 enum SettingsPage: Hashable, Sendable {
-    case keyboard, microphone, practice, sync
+    case keyboard, microphone, practice, sync, family
     case provider(ProviderKey)
 }
 
