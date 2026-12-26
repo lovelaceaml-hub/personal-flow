@@ -120,9 +120,9 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Cause: Xcode did not return a longer profile, and the old script had no way to make it
 - Action: Renewal fixes merged in pull request 29
 - Owner: Coordinating session. Due: 2026-12-27. Blocked by: None
-- Expected: The phone app never stops opening. Measured: The profile of iPhone 3.16 ends January 1, 2027 at 1:32 PM
+- Expected: The phone app never stops opening. Measured: The profile of iPhone 3.17 ends January 1, 2027 at 4:49 PM
 - Check: A scheduled run logs a later profile expiry and the receipt changes at that time. Result: December 25, 2026, 8:02 AM: the scheduled run built and installed iPhone 3.15 by itself, the phone confirmed the version, and the receipt changed to a profile about 10 hours longer. That was a new version, not a renewal that was due
-- Next: Read the job's log and receipt after 8:00 AM on December 27: the first run with fewer than 126 hours left should renew. By hand: bash scripts/resign-iphone.sh --force with the phone unlocked. Last review: 2026-12-25
+- Next: Read the job's log and both receipts after 8:00 AM on December 27: the first run with fewer than 126 hours left should renew both phones. By hand: bash scripts/resign-iphone.sh --force with the phones unlocked. Last review: 2026-12-25
 
 ## G-13
 
@@ -133,10 +133,10 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Severity High, priority 1. Status: **Implemented**
 - Cause: The work was never merged
 - Action: One app for everyone: 3.17 holds the family connection, the service holds several members, and one renewal does every phone. The old branch was not merged
-- Owner: Codex family thread, with Anthony. Due: 2026-12-31. Blocked by: Putting the service online and moving the phone are steps by hand
-- Expected: Every phone runs the same version and is renewed by one job. Measured: The family parts are in the same code as the owner's app. In tests, a made-up library in the shape of 3.1 build 30 kept its history, words, settings, meetings and connection. The installer was tested with stand-ins for Apple's tools. Nothing was installed on a phone and the service was not put online
-- Check: The family phone shows the new version with its old history, dictates, and renews once by the shared job. Result: December 25, 2026, tests only
-- Next: After the merge: install the Mac app, choose Update Service, run add-family-phone.sh --move, look at the phone. Then switch off the old family job and close pull request 23. Last review: 2026-12-25
+- Owner: Codex family thread, with Anthony. Due: 2026-12-31. Blocked by: None
+- Expected: Every phone runs the same version and is renewed by one job. Measured: The family phone went from 3.1 build 30 to 3.17 build 46 in place. The old renewal job is off, and the iPhone renewal has this phone on its list
+- Check: The family phone shows the new version with its old history, dictates, and renews once by the shared job. Result: December 25, 2026: 3.17 was installed over 3.1, the phone confirmed the version, and Anthony reports that it works
+- Next: Read the receipts of both phones after December 27, when the shared job should renew them for the first time. Last review: 2026-12-25
 
 ## G-18
 
@@ -425,7 +425,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Action: Correct the table, and let the install script ask for it each time
 - Owner: Governance thread. Due: 2027-01-10. Blocked by: None
 - Expected: The first page someone opens is right. Measured: 8 corrections on December 23. On December 24 the Mac line was four versions behind again
-- Check: The table matches the app's version and the signing receipt. Result: December 25, 2026: the table was compared with the installed Mac app, 2.21 build 36, and with the signing receipt of the phone, 3.16 build 45, right after both installs
+- Check: The table matches the app's version and the signing receipt. Result: December 25, 2026: the table was compared with the installed Mac app, 2.22 build 37, and with the receipts of both phones, 3.17 build 46, right after the installs
 - Next: Do the same after the next release. Last review: 2026-12-25
 
 ## G-29
@@ -583,7 +583,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Expected: One less job on the Mac. Measured: 2.5 MB
 - Check: The job is not in the Mac's list and the family phone still dictates. Result: Seen running December 23, 2026
 - Choice: Does the family phone still use home mode, or can the relay be switched off? Cost: No money. It can be switched on again. Recommended: Switch it off
-- Next: Anthony says whether home mode is still used. Last review: 2026-12-25
+- Next: The app no longer has the home mode, so nothing can use this relay any more. Anthony says whether it may be switched off and removed. Last review: 2026-12-25
 
 ## G-26
 
