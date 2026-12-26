@@ -136,7 +136,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Owner: Codex family thread, with Anthony. Due: 2026-12-31. Blocked by: None
 - Expected: Every phone runs the same version and is renewed by one job. Measured: The family phone went from 3.1 build 30 to 3.17 build 46 in place. The old renewal job is off, and the iPhone renewal has this phone on its list
 - Check: The family phone shows the new version with its old history, dictates, and renews once by the shared job. Result: December 25, 2026: 3.17 was installed over 3.1, the phone confirmed the version, and Anthony reports that it works
-- Next: Read the receipts of both phones after December 27, when the shared job should renew them for the first time. Last review: 2026-12-25
+- Next: Read the receipts of both phones after December 27, when the shared job should renew them for the first time. Then the move step in add-family-phone.sh and the file of the old job can go. Last review: 2026-12-25
 
 ## G-18
 
