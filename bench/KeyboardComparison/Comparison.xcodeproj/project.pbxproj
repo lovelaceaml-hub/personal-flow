@@ -1,0 +1,74 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ classes = {};
+ objectVersion = 56;
+ objects = {
+  B10000000000000000000001 = {isa = PBXProject;
+   attributes = {LastUpgradeCheck = 2620; TargetAttributes = {B10000000000000000000003 = { TestTargetID = B10000000000000000000002; }; }; };
+   buildConfigurationList = B10000000000000000000011;
+   compatibilityVersion = "Xcode 14.0"; developmentRegion = en; knownRegions = (en, Base);
+   mainGroup = B10000000000000000000004;
+   packageReferences = (B10000000000000000000021, B10000000000000000000022);
+   productRefGroup = B10000000000000000000005;
+   projectDirPath = ""; projectRoot = "";
+   targets = (B10000000000000000000002, B10000000000000000000003);
+  };
+  B10000000000000000000002 = {isa = PBXNativeTarget;
+   buildConfigurationList = B10000000000000000000012;
+   buildPhases = (B10000000000000000000031, B10000000000000000000032);
+   buildRules = (); dependencies = (); name = Comparison;
+   packageProductDependencies = (B10000000000000000000023,B10000000000000000000024);
+   productName = Comparison; productReference = B10000000000000000000006;
+   productType = "com.apple.product-type.application";
+  };
+  B10000000000000000000003 = {isa = PBXNativeTarget;
+   buildConfigurationList = B10000000000000000000013;
+   buildPhases = (B10000000000000000000033, B10000000000000000000034);
+   buildRules = (); dependencies = (B10000000000000000000041); name = ComparisonTests;
+   productName = ComparisonTests; productReference = B10000000000000000000007;
+   productType = "com.apple.product-type.bundle.ui-testing";
+  };
+  B10000000000000000000004 = {isa = PBXGroup; children = (B10000000000000000000008,B10000000000000000000009,B10000000000000000000005); sourceTree = "<group>"; };
+  B10000000000000000000005 = {isa = PBXGroup; children = (B10000000000000000000006,B10000000000000000000007); name = Products; sourceTree = "<group>"; };
+  B10000000000000000000006 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Comparison.app; sourceTree = BUILT_PRODUCTS_DIR; };
+  B10000000000000000000007 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = ComparisonTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+  B10000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Comparison.swift; sourceTree = "<group>"; };
+  B10000000000000000000009 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ComparisonTests.m; sourceTree = "<group>"; };
+  B10000000000000000000011 = {isa = XCConfigurationList; buildConfigurations = (B10000000000000000000014); defaultConfigurationName = Debug; };
+  B10000000000000000000012 = {isa = XCConfigurationList; buildConfigurations = (B10000000000000000000015); defaultConfigurationName = Debug; };
+  B10000000000000000000013 = {isa = XCConfigurationList; buildConfigurations = (B10000000000000000000016); defaultConfigurationName = Debug; };
+  B10000000000000000000014 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {
+    CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES; SDKROOT = iphoneos;
+    IPHONEOS_DEPLOYMENT_TARGET = 26.0; SUPPORTED_PLATFORMS = iphonesimulator; TARGETED_DEVICE_FAMILY = 1;
+    ENABLE_TESTABILITY = YES; SWIFT_VERSION = 6.0; SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+    SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)"; GENERATE_INFOPLIST_FILE = YES;
+    PRODUCT_NAME = "$(TARGET_NAME)"; ONLY_ACTIVE_ARCH = YES;
+  }; };
+  B10000000000000000000015 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {
+    PRODUCT_BUNDLE_IDENTIFIER = org.personalflow.keyboardcomparison; INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+    INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+    INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+    LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+  }; };
+  B10000000000000000000016 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {
+    PRODUCT_BUNDLE_IDENTIFIER = org.personalflow.keyboardcomparison.tests; TEST_TARGET_NAME = Comparison;
+    LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+  }; };
+  B10000000000000000000021 = {isa = XCLocalSwiftPackageReference; relativePath = ../../ios/KeyboardCore; };
+  B10000000000000000000022 = {isa = XCLocalSwiftPackageReference; relativePath = ../../shared/PersonalFlowContracts; };
+  B10000000000000000000023 = {isa = XCSwiftPackageProductDependency; package = B10000000000000000000021; productName = KeyboardCore; };
+  B10000000000000000000024 = {isa = XCSwiftPackageProductDependency; package = B10000000000000000000022; productName = PersonalFlowContracts; };
+  B10000000000000000000031 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000035); runOnlyForDeploymentPostprocessing = 0; };
+  B10000000000000000000032 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000036,B10000000000000000000037); runOnlyForDeploymentPostprocessing = 0; };
+  B10000000000000000000033 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000038); runOnlyForDeploymentPostprocessing = 0; };
+  B10000000000000000000034 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  B10000000000000000000035 = {isa = PBXBuildFile; fileRef = B10000000000000000000008; };
+  B10000000000000000000036 = {isa = PBXBuildFile; productRef = B10000000000000000000023; };
+  B10000000000000000000037 = {isa = PBXBuildFile; productRef = B10000000000000000000024; };
+  B10000000000000000000038 = {isa = PBXBuildFile; fileRef = B10000000000000000000009; };
+  B10000000000000000000041 = {isa = PBXTargetDependency; target = B10000000000000000000002; targetProxy = B10000000000000000000042; };
+  B10000000000000000000042 = {isa = PBXContainerItemProxy; containerPortal = B10000000000000000000001; proxyType = 1; remoteGlobalIDString = B10000000000000000000002; remoteInfo = Comparison; };
+ };
+ rootObject = B10000000000000000000001;
+}

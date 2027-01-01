@@ -1351,7 +1351,7 @@ public enum KeyboardSelfTest {
     }
 
     /// Answers from memory and keeps what it was asked. Nothing leaves the simulator.
-    private final class OfflineTranscript: CloudHTTPTransport, @unchecked Sendable {
+    final class OfflineTranscript: CloudHTTPTransport, @unchecked Sendable {
         private let lock = NSLock()
         private var bodies = [String](), answer = ""
         var sent: [String] {
@@ -1381,7 +1381,7 @@ public enum KeyboardSelfTest {
     }
 
     @MainActor
-    private final class Field: KeyboardTextTarget {
+    final class Field: KeyboardTextTarget {
         let field = UITextView()
         var documentID: UUID? = UUID()
         var documentRevision = 0

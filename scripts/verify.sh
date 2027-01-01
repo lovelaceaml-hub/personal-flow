@@ -90,6 +90,13 @@ if [ -n "$PORTABLE" ]; then
   exit $FAIL
 fi
 
+# This test PR compares both keyboards on the fresh simulator before the regular checks.
+if [[ -n "$SIMULATOR" && "${GITHUB_HEAD_REF:-}" == "codex/standard-typing" && -f bench/KeyboardComparison/run.sh ]]; then
+  bash bench/KeyboardComparison/run.sh "$SIMULATOR" || { bad "iPhone keyboard comparison"; exit 1; }
+  ok "iPhone keyboard comparison"
+  SIMULATOR_TO_SHUT_DOWN="$SIMULATOR"
+fi
+
 # Synthetic fixtures run on every PR as well as both release configurations.
 if python3 -B -m unittest discover -s scripts/tests && python3 scripts/benchmark-typing.py --check; then
   ok "Typing regression checks"
