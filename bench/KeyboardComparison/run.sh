@@ -25,7 +25,7 @@ xcrun simctl spawn "$device" defaults write -g KeyboardContinuousPathEnabled -bo
 echo "Comparing keyboards"
 status=0
 xcodebuild "${project[@]}" -resultBundlePath "$work/run.xcresult" \
-    test-without-building 2>&1 | tee "$work/ui.log" | grep -E 'PF_RESULT|PF_PROBE|PF_STRAIGHT|PF_PACE|BENCH_KEYS|Test Case|Error|error:|TEST |failed|started' || status=$?
+    test-without-building 2>&1 | tee "$work/ui.log" | grep -E 'PF_RESULT|PF_WORD|PF_PROBE|PF_STRAIGHT|PF_PACE|BENCH_KEYS|Test Case|Error|error:|TEST |failed|started' || status=$?
 if [[ -d "$work/run.xcresult" ]]; then
     xcrun xcresulttool export attachments --path "$work/run.xcresult" --output-path "$work/attachments" || true
     if [[ -n "${PF_KEYBOARD_PREVIEW_DIR:-}" ]]; then

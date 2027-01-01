@@ -94,14 +94,14 @@ static CGPoint center(CGRect frame) {
     XCTAssertGreaterThan(self.keys[@"space"].CGPointValue.y, self.keys[@"b"].CGPointValue.y);
 }
 
-- (void)addPath:(NSArray<NSValue *> *)points to:(id<InputRecord>)record at:(double *)time {
+- (void)addPath:(NSArray<NSValue *> *)points to:(id<InputRecord>)record at:(double *)time curved:(BOOL)curved {
     id<Finger> path = [(id<Finger>)[NSClassFromString(@"XCPointerEventPath") alloc]
                         initForTouchAtPoint:points.firstObject.CGPointValue offset:*time];
     *time += points.count == 1 ? 0.050 : 0.025;
     for (NSUInteger i = 1; i < points.count; i++) {
         CGPoint a = points[i-1].CGPointValue, b = points[i].CGPointValue;
         double length = hypot(b.x-a.x, b.y-a.y);
-        if (length < 1) continue;
+        if (length < 1 && !curved) continue;
         // Give the simulator time to render direction changes. A sparse
         // sample variant also checks for dropped events under heavy load.
         double duration;
@@ -112,11 +112,22 @@ static CGPoint center(CGRect frame) {
             case 4: duration = 0.025 + length / 2050; break;
             default: duration = 0.045 + length / 1550; break;
         }
-        int steps = self.pace == 2 ? 2 : MAX(3, (int)ceil(duration * 45));
+        int steps = self.pace == 2 && !curved ? 2 : MAX(3, (int)ceil(duration * 45));
         for (int j = 1; j <= steps; j++) {
             double k = (double)j / steps;
             double pos = self.pace == 2 ? k : k*k*(3-2*k);
-            [path moveToPoint:CGPointMake(a.x+(b.x-a.x)*pos, a.y+(b.y-a.y)*pos) atOffset:*time + duration*k];
+            CGPoint p = CGPointMake(a.x+(b.x-a.x)*pos, a.y+(b.y-a.y)*pos);
+            if (curved) {
+                // A uniform cubic B-spline rounds the turns. Extrapolate
+                // one point at each end to keep both endpoints fixed.
+                CGPoint prev = i > 1 ? points[i-2].CGPointValue : CGPointMake(2*a.x-b.x, 2*a.y-b.y);
+                CGPoint next = i+1 < points.count ? points[i+1].CGPointValue : CGPointMake(2*b.x-a.x, 2*b.y-a.y);
+                double u = 1-k, w0 = u*u*u/6, w3 = k*k*k/6;
+                double w1 = (4-6*k*k+3*k*k*k)/6, w2 = (4-6*u*u+3*u*u*u)/6;
+                p = CGPointMake(prev.x*w0 + a.x*w1 + b.x*w2 + next.x*w3,
+                                prev.y*w0 + a.y*w1 + b.y*w2 + next.y*w3);
+            }
+            [path moveToPoint:p atOffset:*time + duration*k];
         }
         *time += duration;
         if (self.pace == 2 || self.pace == 3) *time += 0.080;
@@ -142,23 +153,21 @@ static CGPoint center(CGRect frame) {
     if (swiping) {
         CGFloat pitch = (self.keys[@"p"].CGPointValue.x - self.keys[@"q"].CGPointValue.x) / 9;
         CGFloat height = (self.keys[@"v"].CGPointValue.y - self.keys[@"r"].CGPointValue.y) / 2;
-        for (NSString *word in [text componentsSeparatedByString:@" "]) {
-            NSMutableArray *path = [NSMutableArray array];
-            for (NSUInteger i = 0; i < word.length; i++) {
-                CGPoint point = self.keys[[word substringWithRange:NSMakeRange(i, 1)]].CGPointValue;
-                if ([mode isEqual:@"swipe-offset"]) {
-                    point.x += pitch * (i % 2 == 0 ? 0.29 : -0.22);
-                    point.y += height * (i % 3 == 0 ? 0.21 : -0.16);
-                }
-                [path addObject:[NSValue valueWithCGPoint:point]];
+        NSMutableArray *path = [NSMutableArray array];
+        for (NSUInteger i = 0; i < text.length; i++) {
+            CGPoint point = self.keys[[text substringWithRange:NSMakeRange(i, 1)]].CGPointValue;
+            if ([mode isEqual:@"swipe-offset"]) {
+                point.x += pitch * (i % 2 == 0 ? 0.29 : -0.22);
+                point.y += height * (i % 3 == 0 ? 0.21 : -0.16);
             }
-            [self addPath:path to:record at:&time];
+            [path addObject:[NSValue valueWithCGPoint:point]];
         }
+        [self addPath:path to:record at:&time curved:[mode isEqual:@"swipe-curve"]];
     } else {
         NSString *taps = [text stringByAppendingString:@" "];
         for (NSUInteger i = 0; i < taps.length; i++) {
             NSString *letter = [taps substringWithRange:NSMakeRange(i, 1)];
-            [self addPath:@[self.keys[[letter isEqual:@" "] ? @"space" : letter]] to:record at:&time];
+            [self addPath:@[self.keys[[letter isEqual:@" "] ? @"space" : letter]] to:record at:&time curved:NO];
         }
     }
     XCTestExpectation *finished = [self expectationWithDescription:@"All finger paths delivered"];
@@ -179,7 +188,16 @@ static CGPoint center(CGRect frame) {
     [self.host.buttons[@"resetField"] tap];
     [NSThread sleepForTimeInterval:0.16];
     XCTAssertEqualObjects(field.value ?: @"", @"", @"Reset did not clear the last trial");
-    [self send:text mode:mode];
+    if ([mode hasPrefix:@"swipe"] && [text containsString:@" "]) {
+        // One XCTest event record per finger lift. Read the field between
+        // words so a replaced first word can be distinguished from a miss.
+        for (NSString *word in [text componentsSeparatedByString:@" "]) {
+            [self send:word mode:mode];
+            NSLog(@"PF_WORD %@ %@ %@ after %@ -> [%@]", self.engine, mode, text, word, field.value);
+        }
+    } else {
+        [self send:text mode:mode];
+    }
     return field.value ?: @"";
 }
 
@@ -236,10 +254,19 @@ static CGPoint center(CGRect frame) {
                        @"working", @"because", @"meeting", @"left", @"wood", @"water", @"really", @"great",
                        @"phone", @"family", @"quick", @"night", @"thanks", @"going", @"help", @"love",
                        @"good morning", @"take care", @"sounds good", @"call me", @"right now", @"on my way"];
+    // New cases absent from the keyboard unit tests. Keep them separate
+    // from the original comparison to make the results reproducible.
+    NSArray *extra = @[@"adn|and", @"remeber|remember", @"latre|later", @"shcool|school", @"evry|every",
+                       @"somthing|something", @"parkinf|parking", @"enogh|enough", @"seperate|separate",
+                       @"dinmer|dinner", @"anyting|anything", @"almsot|almost"];
+    NSArray *curves = @[@"street", @"school", @"dinner", @"bread", @"train", @"amazing",
+                        @"computer", @"course", @"tired", @"listen", @"parking", @"travel"];
     NSMutableArray *rows = [NSMutableArray array];
-    for (NSString *mode in @[@"tap", @"keep", @"swipe", @"swipe-offset"]) {
+    for (NSString *mode in @[@"tap", @"keep", @"swipe", @"swipe-offset", @"tap-extra", @"swipe-curve"]) {
         if ([mode isEqual:@"swipe"]) [self practice:field];
         NSArray *group = [mode isEqual:@"tap"] ? typos : ([mode isEqual:@"keep"] ? controls : words);
+        if ([mode isEqual:@"tap-extra"]) group = extra;
+        if ([mode isEqual:@"swipe-curve"]) group = curves;
         int i = 0;
         for (NSString *fixture in group) {
             NSArray *pair = [fixture componentsSeparatedByString:@"|"];
@@ -249,7 +276,8 @@ static CGPoint center(CGRect frame) {
             [rows addObject:row];
             NSData *data = [NSJSONSerialization dataWithJSONObject:row options:0 error:nil];
             NSLog(@"PF_RESULT %@", [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]);
-            if (i == 0 || i == 25 || ([mode isEqual:@"tap"] && (i == 8 || i == 17))
+            if (i == 0 || i == 25 || ([mode isEqual:@"swipe-offset"] && i == 11)
+                || ([mode isEqual:@"tap"] && (i == 8 || i == 17))
                 || ([mode isEqual:@"keep"] && i == 2)) [self picture:[NSString stringWithFormat:@"%@-%d", mode, i]];
             i++;
         }

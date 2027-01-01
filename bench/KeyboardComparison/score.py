@@ -17,13 +17,23 @@ def compare(rows):
     if scores["Apple"].keys() != scores["Flow"].keys():
         raise ValueError("Keyboards received different cases")
     valid = True
-    for mode, required in [("tap", 30), ("keep", 12), ("swipe", 30), ("swipe-offset", 30)]:
+    required_counts = {"tap": 30, "keep": 12, "swipe": 30, "swipe-offset": 30, "tap-extra": 12, "swipe-curve": 12}
+    if {k[0] for k in scores["Apple"]} != required_counts.keys():
+        raise ValueError("Unexpected or missing keyboard test block")
+    for mode, required in required_counts.items():
         group = [k for k in scores["Apple"] if k[0] == mode]
         if len(group) != required:
             raise ValueError(f"Incomplete {mode} block")
         for keyboard, results in scores.items():
             correct = sum(results[k] == k[2] for k in group)
             print(f"PF_SCORE {mode} {keyboard} {correct}/{len(group)}")
+            if mode in ("swipe", "swipe-offset"):
+                for size, count in [("word", 24), ("phrase", 6)]:
+                    subset = [k for k in group if (" " in k[1]) == (size == "phrase")]
+                    if len(subset) != count:
+                        raise ValueError(f"Unexpected {size} count for {mode}")
+                    matched = sum(results[k] == k[2] for k in subset)
+                    print(f"PF_DETAIL {mode} {size} {keyboard} {matched}/{count}")
             if mode == "tap" and not any(results[k] == k[2] and " " not in k[1] and " " not in k[2] for k in group):
                 print(f"No evidence of automatic spelling corrections for {keyboard}")
                 valid = False

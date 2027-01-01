@@ -676,11 +676,13 @@ public enum KeyboardSelfTest {
         checks["continuousSwipes"] = allInserted && target.field.text == expected
 
         // A correction replaces only the last word. The next swipe inserts once on lift.
+        // Drive callbacks explicitly from here. Otherwise an echo from changing
+        // "hello" to "help" can acknowledge "world" in the middle of the lag test.
+        target.echoes = 0
         _ = replaySwipe("hello", in: host.view, offset: CGPoint(x: 0.30, y: 0.23))
+        hostChanged()
         input.testAction = .correctLastSwipe
         checks["swipeCorrection"] = await waitFor { target.field.text == expected + " help" }
-        // From here the host has not reported our edits yet, so it can still show older text.
-        target.echoes = 0
         let swipedAfterChoice = replaySwipe("world", in: host.view)
         checks["swipeAfterChoice"] = await waitFor { target.field.text == expected + " help world" } && swipedAfterChoice
         try? await Task.sleep(for: .milliseconds(120))
