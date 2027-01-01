@@ -36,10 +36,10 @@ enum TapCorrection {
     static func decision(
         for typed: String, before: String?, after: String?,
         personalWords: Set<String> = [],
-        level: CorrectionLevel = .balanced, isKnownWord: (String) -> Bool
+        isKnownWord: (String) -> Bool
     ) -> Decision? {
         guard let result = ranked(for: typed, before: before, after: after,
-                                  personalWords: personalWords, level: level,
+                                  personalWords: personalWords,
                                   isKnownWord: isKnownWord), result.confident else { return nil }
         return Decision(typed: typed, replacement: result.words[0])
     }
@@ -49,14 +49,17 @@ enum TapCorrection {
     static func ranked(
         for typed: String, before: String?, after: String?,
         personalWords: Set<String> = [],
-        level: CorrectionLevel = .balanced, automaticInitial: Bool = false,
+        automaticInitial: Bool = false,
         evidence: [TouchEvidence] = [], isKnownWord: (String) -> Bool
     ) -> Ranking? {
         guard let found = weighed(typed, before: before, after: after, personalWords: personalWords,
                                   automaticInitial: automaticInitial, evidence: evidence, isKnownWord: isKnownWord) else { return nil }
-        let margin = found.onlyApostrophe ? TypingDecoder.apostropheMargin(found.kind, level) : TypingDecoder.margin(found.kind, level)
-        let confident = margin.map { found.lead > $0 } == true && found.mayReplace
-            && found.gap > TypingDecoder.clear
+        let margin = TypingDecoder.margin(found.kind, onlyApostrophe: found.onlyApostrophe)
+        // When the typed spelling is very unlikely, fix a slip like "quuet" more readily.
+        // Require the full lead to supply extra letters or to change a known word.
+        let clearTypo = found.kind == .unknown && found.lead > TypingDecoder.clear
+            && found.readings[0].utf8.count <= typed.utf8.count
+        let confident = found.mayReplace && found.lead > margin && found.gap > (clearTypo ? 2.5 : TypingDecoder.clear)
         // A word that was left as typed still gets its likely repairs in the bar.
         guard confident || (found.chosenCapital ? found.starts && found.lead > 0
             : found.kind == .unknown || found.onlyApostrophe || found.lead > 0) else { return nil }
@@ -68,7 +71,7 @@ enum TapCorrection {
         return Ranking(words: words, confident: confident)
     }
 
-    /// What the decoder finds for a typed word, before the level decides whether that is enough.
+    /// What the decoder finds for a typed word, before deciding whether to replace the word.
     struct Weighed {
         let readings: [String]
         /// How far the best reading is ahead of "exactly what was typed".

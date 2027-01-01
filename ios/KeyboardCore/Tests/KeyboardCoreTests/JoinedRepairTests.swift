@@ -38,22 +38,14 @@ struct JoinedRepairTests {
         }
     }
 
-    @Test func levelsChangeEvidenceRequiredForAutomaticEdits() {
-        func repair(_ word: String, _ level: CorrectionLevel) -> String? {
-            TapCorrection.decision(for: word, before: word, after: nil, level: level,
+    @Test func obviousTyposAndMissingSpacesAreFixedButRealWordsStay() {
+        func repair(_ word: String) -> String? {
+            TapCorrection.decision(for: word, before: word, after: nil,
                                    isKnownWord: { TypingLexicon.frequency($0) != nil })?.replacement
         }
-        #expect(repair("wrold", .conservative) == nil)
-        #expect(repair("wrold", .balanced) == "world")
-        for kind in [TypingDecoder.Kind.listed, .accepted, .name, .unknown] {
-            let margins = CorrectionLevel.allCases.map { (level: $0, margin: TypingDecoder.margin(kind, $0) ?? .infinity) }
-            func margin(_ level: CorrectionLevel) -> Float { margins.first { $0.level == level }!.margin }
-            #expect(margin(.conservative) > margin(.balanced) && margin(.balanced) > margin(.aggressive))
-        }
-        for level in CorrectionLevel.allCases {
-            #expect(repair("Whatelse", level) == "What else")
-            #expect(repair("notebook", level) == nil)
-        }
+        #expect(repair("wrold") == "world")
+        #expect(repair("Whatelse") == "What else")
+        #expect(repair("notebook") == nil)
     }
 
     @Test func everydayLongPhrasesAndMixedErrors() {

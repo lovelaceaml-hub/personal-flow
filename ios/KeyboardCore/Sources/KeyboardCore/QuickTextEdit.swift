@@ -5,9 +5,9 @@ import PersonalFlowContracts
 enum QuickTextEdit: String, CaseIterable, Sendable {
     case cleanUp, paragraphs, bullets, numbered, checklist
 
-    func apply(to input: String, protected: Set<String> = [], level: CorrectionLevel = .balanced, endsText: Bool = false) -> String {
+    func apply(to input: String, protected: Set<String> = [], endsText: Bool = false) -> String {
         if self == .cleanUp {
-            return LocalCleanup.clean(input, endsText: endsText) { Self.spell($0, $1, $2, protected: protected, level: level) }
+            return LocalCleanup.clean(input, endsText: endsText) { Self.spell($0, $1, $2, protected: protected) }
         }
         return LocalCleanup.keepingLiterals(in: input, format)
     }
@@ -31,9 +31,9 @@ enum QuickTextEdit: String, CaseIterable, Sendable {
         }
     }
 
-    private static func spell(_ word: String, _ before: String, _ after: String, protected: Set<String>, level: CorrectionLevel) -> String? {
+    private static func spell(_ word: String, _ before: String, _ after: String, protected: Set<String>) -> String? {
         guard !protected.contains(TypingLexicon.normalized(word)), TypingLexicon.frequency(word) == nil else { return nil }
-        return TapCorrection.decision(for: word, before: before, after: after, personalWords: protected, level: level,
+        return TapCorrection.decision(for: word, before: before, after: after, personalWords: protected,
                                       isKnownWord: { TypingLexicon.frequency($0) != nil })?.replacement
     }
 

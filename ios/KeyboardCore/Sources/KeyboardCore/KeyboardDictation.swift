@@ -269,7 +269,7 @@ public final class KeyboardDictation {
         case undo, insert, openEmoji, searchEmoji, selectEmoji, deleteEmoji, closeEmoji
         case typeLove, chooseHeart, typeNext, clearTest, letters, numbers, symbols
         case typeDigits, typeSpace, typePeriod, showSettings, closeSettings, typeThank, chooseYou
-        case manualSwipe, acceptFirstSwipe, autoSwipe, correctLastSwipe, typeWorld
+        case acceptFirstSwipe, correctLastSwipe, typeWorld
         case previousSwipe, learnOn, learnOff, chooseGod, typeTypo, undoCorrection
         case typeSnippet, typeQuickText, undoReplacement
     }

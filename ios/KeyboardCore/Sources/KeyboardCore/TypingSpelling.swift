@@ -8,7 +8,7 @@ final class TypingSpelling {
     private let checker = UITextChecker()
     private var currentWord: String?
     private var completions: [String]?
-    private var assessment: (document: KeyboardDocument, context: String, automaticInitial: Bool, evidence: [TouchEvidence], level: CorrectionLevel, protected: Set<String>, result: TapCorrection.Ranking?)?
+    private var assessment: (document: KeyboardDocument, context: String, automaticInitial: Bool, evidence: [TouchEvidence], protected: Set<String>, result: TapCorrection.Ranking?)?
 
     func reset() {
         currentWord = nil
@@ -41,22 +41,22 @@ final class TypingSpelling {
 
     func ranking(for word: String, before: String, document: KeyboardDocument,
                  automaticInitial: Bool, evidence: [TouchEvidence],
-                 privateTyping: Bool, protected: Set<String>, level: CorrectionLevel) -> TapCorrection.Ranking? {
+                 privateTyping: Bool, protected: Set<String>) -> TapCorrection.Ranking? {
         begin(word)
         guard !word.isEmpty, !document.hasSelection else { return nil }
         let context = String(before.suffix(112))
         let personal: Set<String> = privateTyping ? [] : protected
         if let assessment, assessment.document.sameInsertionPoint(as: document),
            assessment.context == context, assessment.automaticInitial == automaticInitial,
-           assessment.evidence == evidence, assessment.level == level, assessment.protected == personal {
+           assessment.evidence == evidence, assessment.protected == personal {
             return assessment.result
         }
         let result = SentenceCorrection.ranked(for: word, before: context, after: document.after,
                                                 personalWords: personal)
             ?? TapCorrection.ranked(for: word, before: context, after: document.after,
-                                    personalWords: personal, level: level, automaticInitial: automaticInitial,
+                                    personalWords: personal, automaticInitial: automaticInitial,
                                     evidence: evidence, isKnownWord: known)
-        assessment = (document, context, automaticInitial, evidence, level, personal, result)
+        assessment = (document, context, automaticInitial, evidence, personal, result)
         return result
     }
 }

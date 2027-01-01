@@ -121,14 +121,14 @@ With both ways:
 
 - **Slips:** in Messages, Mail and a web page, type quickly with a slip in every third word. Then put the cursor between two words, type a word with a slip and press Space. Most slips are repaired. Names stay. One Backspace gives a changed word back.
 - **Fast thumbs:** type quickly with two thumbs, and press Space, Shift and Delete while a letter is held. No letter is missing or out of order. A thumb that slides a little inside a letter types it once. In a long swipe the first letters still count.
-- **Swipes in a row:** swipe “Hello world good morning” twice without Space. On the last word lift about one and a half keys left of G. All eight words are there. Repeat in the app where typing failed, and with **Auto-insert swipes** off, where each word waits for a tap.
+- **Swipes in a row:** swipe “Hello world good morning” twice without Space. On the last word lift about one and a half keys left of G. All eight words are there. Repeat in the app where typing failed and with **Predictive text** off. Each word should still appear on lift.
 - **Rounded and off-center swipes:** try `left` and `hello`. Choosing another word changes only the last one.
 - **The word before:** with **‹**, change the older of two swiped words, also when both are the same. The newer word, spaces and capitals stay. Undo ends after six seconds and leaves a restored typo alone.
 - **Nothing old may change new text:** move the cursor, change the field, select text or open a panel, then try an older suggestion or Undo. Also between two identical paragraphs.
 - **Panels:** swipe `hello`, open emoji or the three lines, return, type `world`. Expect `Hello world`.
 - **Spacebar:** tap near each end. Hold a quarter second and slide to move the cursor.
 - **Fields without autocorrection:** a swipe still gives a word. Selecting `word` in `iword` and pressing Space gives `i `.
-- **Suggestions:** `Thank ` offers **you**, `as soon ` offers a phrase that goes away on Return, `helllo ` is corrected and can be undone. Each switch works alone: predictions, emoji, auto-insert, **Delete swipe by word**. With the last one on, one Backspace removes a fresh swipe, and after a cursor move it deletes a letter again.
+- **Suggestions:** `Thank ` offers **you**, `as soon ` offers a phrase that goes away on Return, `helllo ` is corrected and can be undone. Check **Predictive text**, **Emoji suggestions**, **Auto-Correction** and **Delete Slide-to-Type by Word** independently. With the last one on, one Backspace removes a fresh swipe, and after a cursor move it deletes a letter again.
 - **Learned corrections** are off after a clean install. Switch them on, correct a close match, swipe it again, switch off and compare. Forget the pair and look again after a restart.
 - **Calibration:** use a fresh profile and words kept apart. Check the three observations it needs, that portrait and landscape stay separate, the limit on movement, the four-to-one weight, the privacy switch, a word removed from the dictionary and the reset. **Learn swipe corrections** works without it. Its numbers stay apart from saved words.
 - **Practice page:** score a missing, a wrong and a doubled word. Later correct words still count, and only totals stay after you leave.

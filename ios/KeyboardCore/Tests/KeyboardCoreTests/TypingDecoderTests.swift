@@ -59,9 +59,8 @@ struct TypingDecoderTests {
     }
 
     /// What Space would do, and what the bar would offer.
-    private func rank(_ word: String, before: String = "", after: String = "",
-                      level: CorrectionLevel = .balanced) -> TapCorrection.Ranking? {
-        TapCorrection.ranked(for: word, before: before + word, after: after, level: level,
+    private func rank(_ word: String, before: String = "", after: String = "") -> TapCorrection.Ranking? {
+        TapCorrection.ranked(for: word, before: before + word, after: after,
                              isKnownWord: { TypingLexicon.frequency($0) != nil })
     }
 
@@ -74,7 +73,16 @@ struct TypingDecoderTests {
         }
         #expect(rank("wont", before: "I ")?.confident == true)
         #expect(rank("cant", before: "so ")?.confident == true)
-        #expect(rank("wont", before: "I ", level: .conservative)?.confident != true)
+    }
+
+    @Test func obviousMissesAreFixedWithoutGuessingBetweenCloseWords() {
+        for (typed, expected) in [("quuet", "quiet"), ("thw", "the"), ("becuase", "because"), ("goign", "going")] {
+            let result = rank(typed)
+            #expect(result?.confident == true && result?.words.first == expected, "\(typed)")
+        }
+        #expect(rank("ssimmer")?.confident != true)
+        #expect(rank("wht")?.confident != true)
+        #expect(rank("npther")?.confident != true)
     }
 
     @Test func missingSpacesArePutBack() {
@@ -108,7 +116,7 @@ struct TypingDecoderTests {
     @Test func wordsMadeOfTwoWordsStay() {
         for word in ["today", "someone", "already", "into", "everyday", "therapist", "cannot", "whatever", "notebook", "waterfall",
                      "housework", "birthplace", "motherboard", "newsstand", "watchtower", "clubhouse", "timetable"] {
-            for level in CorrectionLevel.allCases { #expect(rank(word, before: "the ", level: level)?.confident != true, "\(word)") }
+            #expect(rank(word, before: "the ")?.confident != true, "\(word)")
         }
     }
 
@@ -118,20 +126,18 @@ struct TypingDecoderTests {
     }
 
     @Test func savedAndLearnedWordsStayAndAreNeverPutIn() {
-        func rank(_ word: String, _ personal: Set<String>, _ level: CorrectionLevel) -> TapCorrection.Ranking? {
-            TapCorrection.ranked(for: word, before: "ask " + word, after: "", personalWords: personal, level: level,
+        func rank(_ word: String, _ personal: Set<String>) -> TapCorrection.Ranking? {
+            TapCorrection.ranked(for: word, before: "ask " + word, after: "", personalWords: personal,
                                  isKnownWord: { TypingLexicon.frequency($0) != nil })
         }
-        for level in CorrectionLevel.allCases {
-            // Saved or learned: it stays as typed, and nothing is offered instead of it.
-            #expect(rank("teh", ["teh"], level) == nil)
-            #expect(rank("wrold", ["wrold"], level) == nil)
-            // A slip that is closest to a saved word is not replaced, by that word or by the next best one.
-            let near = rank("gracr", ["grace"], level)
-            #expect(near?.confident != true && near?.words.contains("grace") != true)
-        }
-        #expect(rank("wrold", [], .balanced)?.words.first == "world")
-        #expect(rank("wrold", ["grace"], .balanced)?.confident == true)
+        // Saved or learned: it stays as typed, and nothing is offered instead of it.
+        #expect(rank("teh", ["teh"]) == nil)
+        #expect(rank("wrold", ["wrold"]) == nil)
+        // A slip that is closest to a saved word is not replaced, by that word or by the next best one.
+        let near = rank("gracr", ["grace"])
+        #expect(near?.confident != true && near?.words.contains("grace") != true)
+        #expect(rank("wrold", [])?.words.first == "world")
+        #expect(rank("wrold", ["grace"])?.confident == true)
     }
 
     @Test("A word is likelier after the words it often follows, and rarer after the others")
@@ -179,11 +185,9 @@ struct TypingDecoderTests {
     func knownButUnlisted() {
         let word = "unsubscribes", before = "my inbox is full of " + word
         #expect(TypingLexicon.frequency(word) == nil)
-        for level in CorrectionLevel.allCases {
-            let result = TapCorrection.ranked(for: word, before: before, after: "", level: level,
-                                              isKnownWord: { $0 == word || TypingLexicon.frequency($0) != nil })
-            #expect(result?.confident != true, "\(level)")
-        }
+        let result = TapCorrection.ranked(for: word, before: before, after: "",
+                                          isKnownWord: { $0 == word || TypingLexicon.frequency($0) != nil })
+        #expect(result?.confident != true)
     }
 
     @Test("I and E in the wrong order are a habit, so the repair also wins where the word is rare")

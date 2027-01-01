@@ -20,6 +20,7 @@ struct SwipeDecoder: Sendable {
     }
 
     static let minimumLength = 0.7
+    private static let finalistCount = 8
     private static let steps = 20
     private static let maxKeys = 24
     static let personalWordLimit = 256
@@ -92,7 +93,7 @@ struct SwipeDecoder: Sendable {
                 // Never replace a plausible first pass with unrelated guesses.
                 guard likely.contains(first.word.lowercased()) else { return initial }
                 let other = initial.filter { $0.word.lowercased() != first.word.lowercased() }
-                return [first] + Array(other.prefix(2))
+                return [first] + Array(other.prefix(Self.finalistCount - 1))
             }
             guard first.score > 0.95, !likely.contains(first.word.lowercased()),
                   likely.contains(where: { word in
@@ -205,8 +206,8 @@ struct SwipeDecoder: Sendable {
         var curve: [CGPoint] = []
         var rounded: [CGPoint] = []
         var finalists: [Candidate] = []
-        finalists.reserveCapacity(min(8, ranked.count))
-        for match in ranked.prefix(8) {
+        finalists.reserveCapacity(min(Self.finalistCount, ranked.count))
+        for match in ranked.prefix(Self.finalistCount) {
             // An average alone can hide one missed turn on a long path.
             // The worst deviation changes rank only, never gesture acceptance.
             var pathCost = match.pathCost + 0.4 * match.peak
@@ -237,7 +238,6 @@ struct SwipeDecoder: Sendable {
         var unique: [Candidate] = []
         for candidate in finalists where seen.insert(candidate.word.lowercased()).inserted {
             unique.append(candidate)
-            if unique.count == 3 { break }
         }
         return unique
     }

@@ -61,14 +61,16 @@ enum SwipeContext {
         return max(short, min(0.35, log1p(trigram) * 0.095))
     }
 
+    /// Score the complete shortlist before choosing the word and its two alternatives.
     static func ranked(_ candidates: [Candidate], before: String, after: String,
                        protected: Set<String> = []) -> [Candidate] {
+        let choices = Array(candidates.prefix(3))
         guard candidates.count > 1, let top = candidates.first,
-              !protected.contains(top.word.lowercased()) else { return candidates }
+              !protected.contains(top.word.lowercased()) else { return choices }
         let prefix = tokens(String(before.suffix(48).split(separator: "\n", omittingEmptySubsequences: false).last ?? ""))
         let following = tokens(String(after.prefix(32).prefix(while: { !$0.isNewline }))).first?
             .trimmingCharacters(in: .punctuationCharacters)
-        guard !prefix.isEmpty || following != nil else { return candidates }
+        guard !prefix.isEmpty || following != nil else { return choices }
         func value(_ item: Candidate) -> Double {
             let word = item.word.lowercased()
             let left = score(prefix, word)
@@ -81,11 +83,9 @@ enum SwipeContext {
             let proposed = value(item)
             if proposed + 0.035 < best { best = proposed; winner = index }
         }
-        guard winner > 0 else { return candidates }
-        var ranked = candidates
-        let preferred = ranked.remove(at: winner)
-        ranked.insert(preferred, at: 0)
-        return ranked
+        guard winner > 0 else { return choices }
+        let preferred = candidates[winner]
+        return [preferred] + choices.filter { $0.word != preferred.word }.prefix(2)
     }
 
     /// Re-open only an automatic, still adjacent swipe. Require a substantial

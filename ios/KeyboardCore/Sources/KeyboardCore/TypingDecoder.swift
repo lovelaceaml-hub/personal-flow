@@ -183,30 +183,18 @@ struct TypingDecoder: Sendable {
     /// How often a person writes a word that no list has.
     private static let unseen = Float(log(0.01))
 
-    /// The same for a reading that only adds an apostrophe. "Were", "ill" and "wont" are words themselves, so the word
-    /// before must make "I'll" certain, as in "I won't". Otherwise `SentenceCorrection` waits for the next word.
-    static func apostropheMargin(_ kind: Kind, _ level: CorrectionLevel) -> Float? {
-        if kind == .listed { return level == .conservative ? nil : 5 }
-        return level == .conservative ? 0 : -2
-    }
-
-    /// How far it must be ahead of the next reading. Between two that are close, the bar asks.
-    static let clear: Float = 3.5
-
-    /// How far the best reading must be ahead of what was typed. A word that the checker knows needs far more.
-    static func margin(_ kind: Kind, _ level: CorrectionLevel) -> Float? {
-        switch (level, kind) {
-        case (.conservative, .unknown): 2.5
-        case (.conservative, .name): 6
-        case (.conservative, _): nil
-        case (.balanced, .unknown): 0
-        case (.balanced, .name): 3
-        case (.balanced, _): 5
-        case (.aggressive, .unknown): -0.3
-        case (.aggressive, .name): 2
-        case (.aggressive, _): 3.5
+    /// Context must support changing a real word, including adding an apostrophe to "ill" or "wont".
+    static func margin(_ kind: Kind, onlyApostrophe: Bool) -> Float {
+        if onlyApostrophe { return kind == .listed ? 5 : -2 }
+        switch kind {
+        case .unknown: return 0
+        case .name: return 3
+        case .listed, .accepted: return 5
         }
     }
+
+    /// Keep close calls in the suggestion bar.
+    static let clear: Float = 3.5
 }
 
 /// How ordinary a run of letters looks, from the letters of the listed words. It lets a name or a new word stand.

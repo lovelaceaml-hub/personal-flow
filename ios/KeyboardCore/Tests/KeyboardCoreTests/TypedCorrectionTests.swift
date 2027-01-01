@@ -29,14 +29,13 @@ struct TypedCorrectionTests {
         let next = TypedContext(token: going, at: going.document, before: "your going", revision: 12)
         let ending = try taps("to", after: "your going ", context: next)
         let line = "your going to"
-        func evaluate(_ prefs: CorrectionPreferences? = nil, enabled: Bool = true) -> TypedCorrection? {
-            TypedCorrection(token: ending, before: line, after: "", boundary: " ", sentence: enabled,
+        func evaluate(_ prefs: CorrectionPreferences? = nil) -> TypedCorrection? {
+            TypedCorrection(token: ending, before: line, after: "", boundary: " ",
                             protected: [], preferences: prefs, ranking: nil)
         }
         let correction = try #require(evaluate())
         #expect(correction.edit == .init(typed: line, replacement: "you're going to"))
         #expect(correction.pair == .init(typed: "your", replacement: "you're"))
-        #expect(evaluate(enabled: false) == nil)
         var prefs = CorrectionPreferences()
         prefs.recordUndo(typed: "your", replacement: "you're")
         #expect(evaluate(prefs) != nil)
@@ -45,7 +44,7 @@ struct TypedCorrectionTests {
         #expect(evaluate(nil) != nil)
         let pasted = try taps("to", after: "your going ")
         #expect(TypedCorrection(token: pasted, before: line, after: "", boundary: " ",
-                                sentence: true, protected: [], preferences: nil, ranking: nil) == nil)
+                                protected: [], preferences: nil, ranking: nil) == nil)
     }
 
     @Test func doesNotCarryContextToAnotherCursor() throws {
@@ -64,7 +63,7 @@ struct TypedCorrectionTests {
         var prefs = CorrectionPreferences()
         let rank = TapCorrection.Ranking(words: ["thank you"], confident: true)
         func evaluate(_ p: CorrectionPreferences) -> TypedCorrection? {
-            TypedCorrection(token: token, before: token.literal, after: "", boundary: ".", sentence: true,
+            TypedCorrection(token: token, before: token.literal, after: "", boundary: ".",
                             protected: [], preferences: p, ranking: rank)
         }
         #expect(evaluate(prefs)?.pair.replacement == "thank you")
@@ -81,16 +80,13 @@ extension TypedCorrectionTests {
         let carry = try #require(TypedContext(token: first, at: first.document, before: "comein",
                                                revision: 7, proposedSplit: "come in"))
         let next = try taps("the", after: "comein ", context: carry)
-        func repair(_ token: TypedToken, protected: Set<String> = [], after: String = "",
-                    level: CorrectionLevel = .balanced, enabled: Bool = true) -> TypedCorrection? {
+        func repair(_ token: TypedToken, protected: Set<String> = [], after: String = "") -> TypedCorrection? {
             TypedCorrection(token: token, before: "comein the", after: after, boundary: " ",
-                            sentence: enabled, protected: protected, preferences: nil, level: level, ranking: nil)
+                            protected: protected, preferences: nil, ranking: nil)
         }
         let decision = try #require(repair(next))
         #expect(decision.edit == .init(typed: "comein the", replacement: "come in the"))
         #expect(decision.pair == .init(typed: "comein", replacement: "come in"))
-        #expect(repair(next, enabled: false) == nil)
-        #expect(repair(next, level: .conservative) == nil)
         #expect(repair(next, protected: ["comein"]) == nil)
         #expect(repair(next, after: ".") == nil)
         let paste = try taps("the", after: "comein ")
@@ -105,7 +101,7 @@ extension TypedCorrectionTests {
         let token = try taps("teh")
         let rank = TapCorrection.Ranking(words: ["the"], confident: true)
         for after in ["", " cat", "\n"] {
-            #expect(TypedCorrection(token: token, before: "teh", after: after, boundary: " ", sentence: true,
+            #expect(TypedCorrection(token: token, before: "teh", after: after, boundary: " ",
                                     protected: [], preferences: nil, ranking: rank)?.edit
                 == .init(typed: "teh", replacement: "the"))
         }
@@ -160,7 +156,7 @@ extension TypedCorrectionTests {
         let token = try taps("teh")
         let rank = TapCorrection.Ranking(words: ["the"], confident: true)
         func edit(after: String) -> TapCorrection.Decision? {
-            TypedCorrection(token: token, before: "teh", after: after, boundary: "\n", sentence: true,
+            TypedCorrection(token: token, before: "teh", after: after, boundary: "\n",
                             protected: [], preferences: nil, ranking: rank)?.edit
         }
         #expect(edit(after: "") == .init(typed: "teh", replacement: "the"))

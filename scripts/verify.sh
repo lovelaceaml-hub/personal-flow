@@ -276,7 +276,7 @@ flags = ("routeSettings", "routeSetup", "routeHome", "keyboardAppScheme", "appLa
          "privateSnippetBlocked", "secureSnippetBlocked", "snippetUndoFieldSafe",
          "quickTextSpace", "quickTextUndo", "quickTextPunctuation", "quickTextPasteBlocked", "quickTextFieldBlocked",
          "hundredSwipes", "warmSwipeUnder100ms", "detachedProxy", "detachedField",
-         "continuousSwipes", "swipeCorrection", "manualSwipe", "staleSwipeRejected",
+         "continuousSwipes", "swipeCorrection", "swipeAfterChoice", "staleSwipeRejected",
          "delayedSwipeContext", "refreshedSwipe", "emojiSwipeSpace", "settingsSwipeSpace",
          "swipe", "autoInsert", "undo", "reviewAfterMove", "manualInsert", "accessRevoked", "twoResults", "quickNoteAudio",
          "continuousOffByDefault", "continuousStarts", "continuousSurvivesAppChange", "continuousTypedOnce",

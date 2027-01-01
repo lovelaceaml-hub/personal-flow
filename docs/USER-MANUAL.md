@@ -212,13 +212,12 @@ The keyboard's recording ends by itself after just under 4 minutes, and one star
 
 Slide from the first letter through the rest of the word and lift. Keep going without tapping Space. Swiping is for English and works offline.
 
-The switches are under **Three lines → Swipe**. **Swipe to Type** turns swiping on or off and starts on. The others show only while it is on.
+**Slide to Type** is on by default under **Three lines → Swipe**. Lift your finger to insert the best match. The keyboard uses nearby words even if you hide suggestions.
 
 - **Wrong word?** Tap another one above the keys. After two swipes in a row, **‹** shows choices for the earlier word and **›** goes back. Choosing one keeps the newer word. Moving the cursor or editing clears old choices.
 - **No word?** The stroke was too short or ended outside the letters. Repeat it over the letter rows.
-- **Auto-insert swipes:** off means you tap every word yourself.
-- **Correct previous swipe:** the next word settles a close call. If “good” and “god” were close, swiping “morning” makes “good morning”. A word you chose yourself is left alone. It needs **Auto-insert swipes** and **Predictive text**.
-- **Delete swipe by word:** one Backspace removes the word you just swiped.
+- With **Auto-Correction** on, swiping “morning” can turn a close call between “god” and “good” into “good morning”. A word you chose yourself stays put.
+- **Delete Slide-to-Type by Word** lets you remove the last swipe with one Backspace.
 
 #### Suggestions and corrections
 
@@ -226,10 +225,8 @@ All of these are under **Three lines → Typing**.
 
 - **Predictive text** and **Phrase suggestions:** type `Thank ` to be offered **you**, or `as soon ` for **as possible**. A new line ends a phrase suggestion.
 - **Emoji suggestions:** type `I love` and tap ❤️ to get `I ❤️`. The next word gets its space by itself.
-- **Automatic typo correction** checks a word at Space, punctuation, Return or the start of a swipe. It fixes wrong, missed, extra and swapped letters and missing spaces, also in short words and in the middle of a text: “ssyill” → “still”, “onmyway” → “on my way”. Your own spelling appears first in the bar: tap it to keep it. Names and unknown words are left alone, and uncertain corrections wait in the bar. Your dictionary and snippets come first. Where an app switches spelling correction off for a field, nothing is corrected there, and swiping still works.
-- **Correction level** starts at **Balanced**. **Conservative** leaves more to you, **Aggressive** corrects more.
-- **Correct words in context** needs automatic correction. “Your going to” becomes “You’re going to”, and “Your welcome gift” stays.
-- **Correction Undo:** Backspace right after a correction brings your word back without the space. The curved arrow, shown for six seconds, brings back the space too. If a swipe was corrected, it keeps the newer word. With this switch off, neither is offered.
+- **Auto-Correction** checks words at Space, punctuation, Return or the start of a swipe. It fixes mistakes such as “ssyill” → “still” and “onmyway” → “on my way”. The next words can clarify the meaning, as in “Your going to” → “You’re going to”. Tap your original spelling in the bar to keep it. Uncertain corrections wait in the bar. Swiping still works in fields that disable correction.
+- Press **Backspace** immediately after a correction to restore your word without the space. The curved arrow keeps the space or punctuation too. It appears for six seconds. Undoing a change to an earlier swipe keeps the newer word.
 - **Undo a correction once** and that word is left alone until the keyboard closes.
 - **Smart punctuation** fixes misplaced spaces and sentence starts. **Continue lists on Return** carries the bullet, number or checkbox on. Return on an empty item ends the list.
 - **Double-space period** and **Auto-capitalization** follow the field: where an app turns capitals off, a small `i` stays.
