@@ -15,6 +15,13 @@ enum QuickTextEdit: String, CaseIterable, Sendable {
     private func format(_ input: String) -> String {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         if self == .checklist && trimmed.split(separator: "\n").allSatisfy({ $0.hasPrefix("- [ ] ") || $0.hasPrefix("- [x] ") || $0.hasPrefix("- [X] ") }) { return input }
+        let style: SmartFormatting.ListStyle? = switch self {
+        case .numbered: .numbered
+        case .bullets: .bullets
+        case .checklist: .checklist
+        case .paragraphs, .cleanUp: nil
+        }
+        if let style, let list = SmartFormatting.reformatList(trimmed, as: style) { return list }
         let lines = Self.items(input)
         guard lines.count >= 2 else { return input }
         switch self {

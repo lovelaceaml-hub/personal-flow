@@ -90,16 +90,6 @@ if [ -n "$PORTABLE" ]; then
   exit $FAIL
 fi
 
-# This test PR compares both keyboards on the fresh simulator before the regular checks.
-if [[ -n "$SIMULATOR" && "${GITHUB_HEAD_REF:-}" == "codex/standard-typing" && -f bench/KeyboardComparison/run.sh ]]; then
-  if bash bench/KeyboardComparison/run.sh "$SIMULATOR"; then
-    ok "iPhone keyboard comparison"
-  else
-    bad "iPhone keyboard comparison"
-  fi
-  SIMULATOR_TO_SHUT_DOWN="$SIMULATOR"
-fi
-
 # Synthetic fixtures run on every PR as well as both release configurations.
 if python3 -B -m unittest discover -s scripts/tests && python3 scripts/benchmark-typing.py --check; then
   ok "Typing regression checks"
@@ -251,7 +241,7 @@ verify_simulator() {
   [ "$report" -nt "$LOG_DIR/sim-start" ] || return 1
   if [ -n "${PF_KEYBOARD_PREVIEW_DIR:-}" ]; then
     mkdir -p "$PF_KEYBOARD_PREVIEW_DIR" || return
-    for view in letters launch-help single-letter specific-prefix numbers symbols dark emoji search suggestions settings predictions previous correction typing learning phrases quick-edit wand wand-preview format edit-preview practice practice-compact boundary; do
+    for view in letters launch-help single-letter specific-prefix numbers symbols dark emoji search suggestions settings predictions previous correction typing learning phrases quick-edit wand wand-preview format list-preview edit-preview practice practice-compact boundary; do
       [ "$data/Documents/$view.png" -nt "$LOG_DIR/sim-start" ] || continue
       cp "$data/Documents/$view.png" "$PF_KEYBOARD_PREVIEW_DIR/$view.png" || return
     done
@@ -271,7 +261,8 @@ flags = ("routeSettings", "routeSetup", "routeHome", "keyboardAppScheme", "appLa
          "previousSwipe", "twoCorrections", "noImplicitLearning", "learnCorrection",
          "previousUndo", "latestUndo", "typedCorrection", "typedUndo",
          "cleanSelection", "undoMessage", "styleAfterClean", "styleFromOwnWords", "styleReplaces", "styleUndo", "wandDictationStyle",
-         "styleOnCleanText", "styleChangeSafe", "stylePrivateBlocked", "formatSelection", "longEditPreview", "editChangeSafe",
+         "styleOnCleanText", "styleChangeSafe", "stylePrivateBlocked", "formatSelection", "listPreview", "listUndo", "listCardinals", "listOrdinals",
+         "longEditPreview", "editChangeSafe",
          "mixedRepairs", "backspaceReversal", "noReapply", "smartPunctuation",
          "numberedReturn", "returnAfterCorrection", "emptyMarkerExit", "checklistReturn", "phraseCompletion", "phraseUndo", "vocabularyLearning",
          "contextualCorrection", "contextualUndo", "contextualAmbiguity", "contextualPasteSafe",
@@ -305,6 +296,16 @@ print("Simulator recorder:", json.dumps(report, sort_keys=True))
 raise SystemExit(0 if passed else 1)
 PYTHON
 }
+
+# Use the fresh simulator after the timed Swift suites so the emulator does not compete with them.
+if [[ -n "$SIMULATOR" && "${GITHUB_HEAD_REF:-}" == "codex/standard-typing" && -f bench/KeyboardComparison/run.sh ]]; then
+  if bash bench/KeyboardComparison/run.sh "$SIMULATOR"; then
+    ok "iPhone keyboard comparison"
+  else
+    bad "iPhone keyboard comparison"
+  fi
+  SIMULATOR_TO_SHUT_DOWN="$SIMULATOR"
+fi
 
 if [ -n "$SIMULATOR" ]; then
   if [ -n "$SWIFT_FAILED" ]; then

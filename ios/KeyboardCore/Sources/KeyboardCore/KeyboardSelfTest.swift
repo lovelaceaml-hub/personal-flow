@@ -456,6 +456,26 @@ public enum KeyboardSelfTest {
         checks["formatSelection"] = await waitFor { target.field.text == "1. Call Sam\n2. Buy milk\n3. Pack bags" }
         input.testAction = .undoMessage
         _ = await waitFor { target.field.text == "Call Sam; Buy milk; Pack bags" }
+        // A long selection needs a preview. Keep the heading out of the
+        // numbering even when recognition left only the last ordinal.
+        let update = "Here’s a list of workshop updates. The lights are ready for the opening session in the main hall. The tables are clean and the chairs are in place Third, signs are posted at both doors."
+        let numbered = """
+        Here’s a list of workshop updates:
+        1. The lights are ready for the opening session in the main hall
+        2. The tables are clean and the chairs are in place
+        3. Signs are posted at both doors
+        """
+        await selectMessage(update)
+        input.testAction = .chooseFormat(.numbered)
+        try? await Task.sleep(for: .milliseconds(500))
+        let heldUpdate = target.field.text == update
+        preview("list-preview")
+        input.testAction = .applyPreview
+        checks["listPreview"] = await waitFor { target.field.text == numbered } && heldUpdate
+        // Long edits can be restored only over the exact selected replacement.
+        if target.field.text == numbered { target.select(last: numbered.utf16.count) }
+        input.testAction = .undoMessage
+        checks["listUndo"] = await waitFor { target.field.text == update }
         await checkWand()
         let lengthy = String(repeating: "Bring the blue notebook. ", count: 8) + "Meet  outside."
         await selectMessage(lengthy)
@@ -849,6 +869,28 @@ public enum KeyboardSelfTest {
         checks["cancelKeepsRecording"] = kept.count == 1 && kept.first?.id == offered && target.field.text == beforeHide
         input.clearFailure()
         checks["twoResults"] = db.listHistory().filter { $0.state == .delivered && $0.selectionOriginal == nil }.count == 2
+        // Feed the recognizer's synthetic answer through dictation, local
+        // formatting and insertion, including all the line breaks in the field.
+        let priorText = target.field.text, priorSelection = target.field.selectedRange
+        let priorTranscript = offline.transcript
+        for (name, spoken) in [
+            ("listCardinals", "Make a list one pack supplies two confirm seats three print tickets"),
+            ("listOrdinals", "Make a list first pack supplies second confirm seats third print tickets")
+        ] {
+            target.field.text = ""
+            hostChanged()
+            offline.transcript = spoken
+            try? await Task.sleep(for: .milliseconds(180))
+            let started = await record()
+            checks[name] = await waitFor {
+                target.field.text == "1. Pack supplies\n2. Confirm seats\n3. Print tickets" && input.phase == .warmIdle
+            } && started
+        }
+        offline.transcript = priorTranscript
+        target.field.text = priorText
+        target.field.selectedRange = priorSelection
+        hostChanged()
+        try? await Task.sleep(for: .milliseconds(180))
         for (name, passed) in await continuousChecks(input, target: target, database: db, coordinator: coordinator,
                                                      waitFor: waitFor) { checks[name] = passed }
         checks["leavesNothing"] = await leavesNothing(in: parent, target: target, coordinator: coordinator, waitFor: waitFor)
@@ -1355,7 +1397,11 @@ public enum KeyboardSelfTest {
     /// Answers from memory and keeps what it was asked. Nothing leaves the simulator.
     final class OfflineTranscript: CloudHTTPTransport, @unchecked Sendable {
         private let lock = NSLock()
-        private var bodies = [String](), answer = ""
+        private var bodies = [String](), answer = "", spoken = "blue notebook."
+        var transcript: String {
+            get { lock.withLock { spoken } }
+            set { lock.withLock { spoken = newValue } }
+        }
         var sent: [String] {
             get { lock.withLock { bodies } }
             set { lock.withLock { bodies = newValue } }
@@ -1373,7 +1419,7 @@ public enum KeyboardSelfTest {
             guard request.url?.path.hasSuffix("/audio/transcriptions") == true,
                   let data = request.httpBody, data.count > 8_000,
                   data.range(of: Data("RIFF".utf8)) != nil else { throw URLError(.badURL) }
-            return HTTPResponse(statusCode: 200, data: Data(#"{"text":"blue notebook."}"#.utf8))
+            return HTTPResponse(statusCode: 200, data: try JSONEncoder().encode(["text": transcript]))
         }
     }
 

@@ -10,6 +10,32 @@ struct DictatedLayoutTests {
     }
 
     @Test("Spoken structure becomes layout", arguments: [
+        ("Here’s a list of workshop updates. The lights are ready. The tables are clean Third, signs are posted.",
+         "Here’s a list of workshop updates:\n1. The lights are ready\n2. The tables are clean\n3. Signs are posted"),
+        ("Here’s a list of things to finish. The tables are clean Third, paint the walls.",
+         "Here’s a list of things to finish:\n2. The tables are clean\n3. Paint the walls"),
+        ("Here is a list first move the chairs second keep the tables third sweep up",
+         "Here is a list:\n1. Move the chairs\n2. Keep the tables\n3. Sweep up"),
+        ("Here's a list of what we need to do one check the seats two clear the doors three lock up",
+         "Here's a list of what we need to do:\n1. Check the seats\n2. Clear the doors\n3. Lock up"),
+        ("Here is a list of work. One fixing the chairs two removing the clutter three making signs",
+         "Here is a list of work:\n1. Fixing the chairs\n2. Removing the clutter\n3. Making signs"),
+        ("Make a list one pack supplies two confirm seats three print tickets",
+         "1. Pack supplies\n2. Confirm seats\n3. Print tickets"),
+        ("Packing list: one, pack supplies, two, confirm seats, three, print tickets.",
+         "Packing list:\n1. Pack supplies\n2. Confirm seats\n3. Print tickets"),
+        ("List: first, check room 2, second, change 3 lights, third, move 4 chairs.",
+         "List:\n1. Check room 2\n2. Change 3 lights\n3. Move 4 chairs"),
+        ("List of jobs: 1. Pack supplies 2. Confirm seats 3. Print tickets.",
+         "List of jobs:\n1. Pack supplies\n2. Confirm seats\n3. Print tickets"),
+        ("Here is a list of work. 1. Update chairs 2. Order signs Third, set up the room.",
+         "Here is a list of work:\n1. Update chairs\n2. Order signs\n3. Set up the room"),
+        ("Here is a list of work. First, update the sign. Tidy the table Third, check the mail.",
+         "Here is a list of work:\n1. Update the sign\n2. Tidy the table\n3. Check the mail"),
+        ("Here’s a list of progress. first signs are posted second tables are clean third chairs are ready.",
+         "Here’s a list of progress:\n1. Signs are posted\n2. Tables are clean\n3. Chairs are ready"),
+        ("Project list:\n1. Make notes 2. Record them\n3. Pay rent",
+         "Project list:\n1. Make notes\n2. Record them\n3. Pay rent"),
         ("Bullet point buy milk. Bullet point call Sam.",
          "- Buy milk\n- Call Sam"),
         ("bullet point buy milk bullet point call Sam",
@@ -421,6 +447,15 @@ struct DictatedLayoutTests {
     }
 
     @Test("Prose stays prose", arguments: [
+        "Here is a list of supplies one bottle two pens three notebooks",
+        "A list of classes. We finished third, so we celebrated.",
+        "Here is a list of supplies: one cutting board, two drinking glasses, three baking sheets.",
+        "One check per box, two check marks per page, three check marks total.",
+        "Here is a list of supplies: one check mark, two check marks, three check marks.",
+        "List of departments: first aid, second line, third party.",
+        "A list of classes. First grade is outside second grade studies third grade learns.",
+        "Here is a list of workshop updates. We confirmed the venue. We ordered chairs. We printed tickets.",
+        "Here is a list of the first, second, and third graders.",
         "First, I want to thank everyone.\nSecond, I want to say sorry.",
         "First, buy milk.\nWe can talk later.\nSecond, call Sam.",
         "Action items: buy milk (whole, call Sam, and go.",
@@ -819,7 +854,7 @@ struct DictatedLayoutTests {
     // MARK: Through the coordinator
 
     private func dictate(_ said: String, cleaned: String, context: FieldContext? = nil,
-                         style: String? = nil) async throws -> (HistoryItem, cleanupRequests: Int) {
+                         style: String? = nil, source: AudioSourceKind = .macDictation) async throws -> (HistoryItem, cleanupRequests: Int) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("pf-layout-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let db = try FlowDatabase(rootDirectory: root)
@@ -833,8 +868,22 @@ struct DictatedLayoutTests {
         }
         let vault = KeychainVault(backend: FlakyKeychain(CloudConfig(openAIKey: "o", anthropicKey: "a", groqTurboEnabled: false)), accessGroup: nil)
         let result = try await DictationCoordinator(database: db, vault: vault, transport: transport)
-            .processRecording(audioURL: audio, source: .macDictation, durationMS: 2000, context: context, toneOverrideID: style)
+            .processRecording(audioURL: audio, source: source, durationMS: 2000, context: context, toneOverrideID: style)
         return (result.item, transport.bodies(host: "api.anthropic.com").count)
+    }
+
+    @Test("A spoken list reaches the iPhone keyboard even when cleanup returns a paragraph")
+    func keyboardListDelivery() async throws {
+        let said = "Here's a list of workshop updates. Um the lights are ready. The tables are clean Third, signs are posted."
+        let expected = "Here's a list of workshop updates:\n1. Um the lights are ready\n2. The tables are clean\n3. Signs are posted"
+        let (item, attempted) = try await dictate(said, cleaned: "The lights are ready, the tables are clean and signs are posted.",
+                                                 source: .iPhoneKeyboard)
+        #expect(attempted == 1)
+        #expect(item.deliveredText == expected)
+        #expect(item.polishSkippedReason == "layout_changed")
+        let (exact, requests) = try await dictate(said, cleaned: "unused", style: "exact", source: .iPhoneKeyboard)
+        #expect(requests == 0)
+        #expect(exact.deliveredText == said)
     }
 
     @Test("A list with filler words is cleaned and keeps its layout")

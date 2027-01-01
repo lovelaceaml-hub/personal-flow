@@ -177,7 +177,7 @@ Select the message and tap the wand beside the waveform. A menu opens. **Clean u
 
 **The style of your dictations** is in the same menu, with a check mark beside it. The check mark is the difference: a line that can have one is a setting, any other line changes the text now. With text in the field it is under **Dictation style**, otherwise the list opens at once. A choice made there stays. One made while you record is for that dictation, and **Always use** keeps it.
 
-**Paragraphs**, **Bullets**, **Numbered** and **Checklist** are behind the three lines at the upper left. They work on the phone.
+**Paragraphs**, **Bullets**, **Numbered** and **Checklist** are behind the three lines at the upper left. They work on the phone. For a [spoken list](WRITING-AND-MEETINGS.md#smart-formatting-and-lists), select the whole passage, including the introduction, and choose **Numbered**. The keyboard uses the spoken markers to find the items and keeps the introduction above them. For a long selection, check the preview before tapping **Replace text**.
 
 For a long message, select all of it first, because some apps show the keyboard only a part. To undo a long change, select the changed text and tap **Undo**. Changing the field or the selection cancels a waiting edit. The keyboard never presses Send for you.
 
