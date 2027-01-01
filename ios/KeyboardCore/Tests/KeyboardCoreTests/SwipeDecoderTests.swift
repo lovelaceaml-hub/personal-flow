@@ -183,4 +183,24 @@ struct SwipeDecoderTests {
             #expect(matches.contains { $0.word == word })
         }
     }
+
+    /// Synthetic round turns. Subdivide the path twice, clipping each corner.
+    @Test func widerTurnsKeepWordsThatWereLostOnLift() {
+        for word in ["train", "amazing", "listen", "parking", "travel"] {
+            var points = path(word)
+            for _ in 0..<2 {
+                var rounded = [points[0]]
+                for (a, b) in zip(points, points.dropFirst()) {
+                    for fraction in [0.25, 0.75] {
+                        rounded.append(CGPoint(x: a.x + (b.x - a.x) * fraction,
+                                               y: a.y + (b.y - a.y) * fraction))
+                    }
+                }
+                rounded.append(points[points.count - 1])
+                points = rounded
+            }
+            let matches = SwipeDecoder.english.candidates(for: points, centers: SwipeKeys(centers))
+            #expect(matches.first?.word == word, "\(word): \(matches.map(\.word))")
+        }
+    }
 }

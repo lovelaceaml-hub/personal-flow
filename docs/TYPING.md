@@ -24,7 +24,7 @@ A word in the middle of a text gets the same answer as one at its end. Space, pu
 
 ## Slide to Type
 
-Lifting a finger inserts the best match. The decoder compares up to eight paths in detail. It uses surrounding words to break close ties before narrowing the list to three choices, even when Predictive text is off. With Auto-Correction on, the next swipe can resolve a close call on the previous word. A manual choice stays put. If the app is slow to confirm the cursor, the keyboard offers the word for a tap to avoid inserting in the wrong place.
+Lifting a finger inserts the best match. The decoder normally compares up to eight paths in detail. On a weak match with clear first and last keys, it also tries wider turns on up to 96 words with those endpoints. It changes the first choice only for a much closer fit, and leaves a personal or predicted winner alone. It uses surrounding words to break close ties before narrowing the list to three choices, even when Predictive text is off. With Auto-Correction on, the next swipe can resolve a close call on the previous word. A manual choice stays put. If the app is slow to confirm the cursor, the keyboard offers the word for a tap to avoid inserting in the wrong place.
 
 ## What Apple keeps for itself
 A keyboard from the App Store gets the spelling checker, and contact names and text shortcuts through `UILexicon`. It does not get Apple's correction, language model or learned words. It cannot underline a word or draw next to the cursor, so the pending correction and the original word are in the bar.

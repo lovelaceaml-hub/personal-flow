@@ -95,17 +95,92 @@ struct SwipeDecoder: Sendable {
                 let other = initial.filter { $0.word.lowercased() != first.word.lowercased() }
                 return [first] + Array(other.prefix(Self.finalistCount - 1))
             }
-            guard first.score > 0.95, !likely.contains(first.word.lowercased()),
-                  likely.contains(where: { word in
-                      guard word.count >= 5, let entry = Entry(word: word, frequency: 0),
-                            let firstKey = entry.keys.first, let lastKey = entry.keys.last else { return false }
-                      let endDistance = Self.distance(end, centers.last[Int(lastKey)])
-                      return Self.distance(start, centers.first[Int(firstKey)]) <= 0.8
-                          && endDistance > 1.2 && endDistance <= 2.25
-                  }) else { return result }
-            initial = result
+            if first.score > 0.95, !likely.contains(first.word.lowercased()),
+               likely.contains(where: { word in
+                   guard word.count >= 5, let entry = Entry(word: word, frequency: 0),
+                         let firstKey = entry.keys.first, let lastKey = entry.keys.last else { return false }
+                   let endDistance = Self.distance(end, centers.last[Int(lastKey)])
+                   return Self.distance(start, centers.first[Int(firstKey)]) <= 0.8
+                       && endDistance > 1.2 && endDistance <= 2.25
+               }) {
+                initial = result
+                continue
+            }
+            if !first.usedWordBoost, first.score > 0.35,
+               personal?.containsWord(first.word.lowercased()) != true,
+               let better = broadTurn(than: first, samples: samples, length: gestureLength,
+                                      centers: centers, likely: likely, offsets: &offsets) {
+                let word = better.word.lowercased()
+                let other = result.filter { $0.word.lowercased() != word }
+                return [better] + other.prefix(Self.finalistCount - 1)
+            }
+            return result
         }
         return initial
+    }
+
+    /// A broad turn need not pass through the center of a key. For an
+    /// uncertain match, try wider arcs only between two unambiguous endpoints.
+    private func broadTurn(than first: Candidate, samples: [CGPoint], length: Double, centers: SwipeKeys,
+                           likely: [String], offsets: inout [Double]) -> Candidate? {
+        func closest(_ point: CGPoint, _ row: [CGPoint]) -> Int? {
+            row.indices.min { Self.distance(point, row[$0]) < Self.distance(point, row[$1]) }
+        }
+        guard let a = closest(samples[0], centers.first), let b = closest(samples[Self.steps], centers.last),
+              let group = entries[a * 26 + b] else { return nil }
+        let start = Self.distance(centers.first[a], samples[0])
+        let end = Self.distance(centers.last[b], samples[Self.steps])
+        let drift = start + end
+        let margin = 0.35 + 0.5 * drift
+        guard max(start, end) < 0.55, first.score > margin else { return nil }
+        let choices = group.prefix(96)
+        // If the cap excluded the current winner, keep it rather than
+        // judging only the competing words on the wider curves.
+        guard choices.count == group.count || choices.contains(where: { $0.word == first.word }) else { return nil }
+
+        var route: [CGPoint] = [], aligned: [CGPoint] = []
+        var best: Candidate?
+        var current = first.score
+        // At most two shapes for 96 entries from one bucket. Reuse both buffers.
+        for entry in choices where entry.keys.count >= 3 && entry.word.utf8.count <= Self.maxKeys {
+            // Repeated letters keep the turn closer to their key. Preserve
+            // both copies in this template without enlarging the index.
+            let keys = entry.word.utf8.count == entry.keys.count ? entry.keys
+                : entry.word.lowercased().utf8.filter { $0 != 39 }.map { $0 - 97 }
+            let isCurrent = first.word == entry.word
+            let predicted = !likely.isEmpty && likely.contains(entry.word.lowercased())
+            for weight in [0.10, 0.16] {
+                // Anchor the midpoint of each segment and draw each turn
+                // toward its two neighbors in proportion to their distance.
+                route.removeAll(keepingCapacity: true)
+                var previous = centers.first[a]
+                route.append(previous)
+                for i in 1..<keys.count {
+                    let p = centers.center(keys, i)
+                    route.append(CGPoint(x: (previous.x + p.x) * 0.5, y: (previous.y + p.y) * 0.5))
+                    if i < keys.count - 1 {
+                        let next = centers.center(keys, i + 1)
+                        route.append(CGPoint(x: p.x + weight * (previous.x + next.x - 2 * p.x),
+                                             y: p.y + weight * (previous.y + next.y - 2 * p.y)))
+                    }
+                    previous = p
+                }
+                route.append(previous)
+                guard let cost = Self.curveCost(route, samples: samples, length: length,
+                                                 aligned: &aligned, offsets: &offsets) else { continue }
+                let score = cost + 0.50 * drift - 0.08 * (entry.frequency - 4) - (predicted ? 0.12 : 0.0)
+                if isCurrent {
+                    current = min(current, score)
+                    continue
+                }
+                guard cost < 0.60, score < (best?.score ?? .infinity) else { continue }
+                best = Candidate(word: entry.word, score: score, usedWordBoost: predicted)
+            }
+        }
+        // Compare both words on the same set of curves. A less certain
+        // endpoint needs a larger improvement to overturn the first choice.
+        guard let best, best.score + margin < current else { return nil }
+        return best
     }
 
     /// Compare the path with each possible set of keys and keep the closest. There is usually only one.
@@ -213,17 +288,9 @@ struct SwipeDecoder: Sendable {
             var pathCost = match.pathCost + 0.4 * match.peak
             if match.entry.keys.count > 2 {
                 Self.roundCorners(match.entry.keys, centers: centers, into: &curve)
-                if let curveLength = Self.sample(curve, into: &rounded, offsets: &offsets) {
-                    var shape = 0.0
-                    var peak = 0.0
-                    for i in samples.indices {
-                        let deviation = Self.distance(samples[i], rounded[i])
-                        shape += deviation
-                        peak = max(peak, deviation)
-                    }
-                    let cost = shape / Double(samples.count)
-                        + 0.26 * abs(log(gestureLength / curveLength))
-                    pathCost = min(pathCost, cost + 0.4 * peak)
+                if let cost = Self.curveCost(curve, samples: samples, length: gestureLength,
+                                             aligned: &rounded, offsets: &offsets) {
+                    pathCost = min(pathCost, cost)
                 }
             }
             let score = match.score + (pathCost - match.pathCost)
@@ -240,6 +307,18 @@ struct SwipeDecoder: Sendable {
             unique.append(candidate)
         }
         return unique
+    }
+
+    private static func curveCost(_ curve: [CGPoint], samples: [CGPoint], length: Double,
+                                  aligned: inout [CGPoint], offsets: inout [Double]) -> Double? {
+        guard let curveLength = sample(curve, into: &aligned, offsets: &offsets) else { return nil }
+        var sum = 0.0, peak = 0.0
+        for i in samples.indices {
+            let delta = distance(samples[i], aligned[i])
+            sum += delta
+            peak = max(delta, peak)
+        }
+        return sum / Double(samples.count) + 0.26 * abs(log(length / curveLength)) + 0.40 * peak
     }
 
     /// Cut each turn by at most 0.55 key spacings and follow a quadratic arc around it.
