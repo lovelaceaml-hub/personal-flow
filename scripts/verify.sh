@@ -92,8 +92,11 @@ fi
 
 # This test PR compares both keyboards on the fresh simulator before the regular checks.
 if [[ -n "$SIMULATOR" && "${GITHUB_HEAD_REF:-}" == "codex/standard-typing" && -f bench/KeyboardComparison/run.sh ]]; then
-  bash bench/KeyboardComparison/run.sh "$SIMULATOR" || { bad "iPhone keyboard comparison"; exit 1; }
-  ok "iPhone keyboard comparison"
+  if bash bench/KeyboardComparison/run.sh "$SIMULATOR"; then
+    ok "iPhone keyboard comparison"
+  else
+    bad "iPhone keyboard comparison"
+  fi
   SIMULATOR_TO_SHUT_DOWN="$SIMULATOR"
 fi
 

@@ -19,13 +19,13 @@ if ! xcodebuild "${project[@]}" build-for-testing >"$work/build.log" 2>&1; then
 fi
 xcrun simctl boot "$device" || true
 perl -e 'alarm 480; exec @ARGV' xcrun simctl bootstatus "$device" -b > "$work/boot.log" || { tail -12 "$work/boot.log"; exit 1; }
-xcrun simctl list devices | grep -F "$device"
+xcrun simctl list devices | awk -v udid="$device" '/^-- / {os=$0} index($0,udid) {print os, $0}'
 xcrun simctl spawn "$device" defaults write -g KeyboardAutocorrection -bool YES
 xcrun simctl spawn "$device" defaults write -g KeyboardContinuousPathEnabled -bool YES
 echo "Comparing keyboards"
 status=0
 xcodebuild "${project[@]}" -resultBundlePath "$work/run.xcresult" \
-    test-without-building 2>&1 | tee "$work/ui.log" | grep -E 'PF_RESULT|BENCH_KEYS|Test Case|Error|error:|TEST |failed|started' || status=$?
+    test-without-building 2>&1 | tee "$work/ui.log" | grep -E 'PF_RESULT|PF_PROBE|PF_STRAIGHT|PF_PACE|BENCH_KEYS|Test Case|Error|error:|TEST |failed|started' || status=$?
 if [[ -d "$work/run.xcresult" ]]; then
     xcrun xcresulttool export attachments --path "$work/run.xcresult" --output-path "$work/attachments" || true
     if [[ -n "${PF_KEYBOARD_PREVIEW_DIR:-}" ]]; then

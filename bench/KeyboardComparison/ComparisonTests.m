@@ -32,6 +32,7 @@ static CGPoint center(CGRect frame) {
 @property(nonatomic, strong) XCUIApplication *host;
 @property(nonatomic, strong) NSMutableDictionary<NSString *, NSValue *> *keys;
 @property(nonatomic, copy) NSString *engine;
+@property(nonatomic) NSInteger pace;
 @end
 
 @implementation ComparisonTests
@@ -87,7 +88,7 @@ static CGPoint center(CGRect frame) {
             if (k.exists) self.keys[key] = [NSValue valueWithCGPoint:center(k.frame)];
         }
     }
-    NSLog(@"BENCH_KEYS %@ %@", self.engine, self.keys);
+    NSLog(@"BENCH_KEYS %@ %@", self.engine, [self.keys.description stringByReplacingOccurrencesOfString:@"\n" withString:@" "]);
     [self picture:@"keyboard"];
     XCTAssertEqual(self.keys.count, 27, @"Letters and Space must all be visible");
     XCTAssertGreaterThan(self.keys[@"space"].CGPointValue.y, self.keys[@"b"].CGPointValue.y);
@@ -96,23 +97,34 @@ static CGPoint center(CGRect frame) {
 - (void)addPath:(NSArray<NSValue *> *)points to:(id<InputRecord>)record at:(double *)time {
     id<Finger> path = [(id<Finger>)[NSClassFromString(@"XCPointerEventPath") alloc]
                         initForTouchAtPoint:points.firstObject.CGPointValue offset:*time];
-    *time += 0.050;
+    *time += points.count == 1 ? 0.050 : 0.025;
     for (NSUInteger i = 1; i < points.count; i++) {
         CGPoint a = points[i-1].CGPointValue, b = points[i].CGPointValue;
         double length = hypot(b.x-a.x, b.y-a.y);
         if (length < 1) continue;
-        double duration = 0.045 + length / 1550;
-        int steps = MAX(2, (int)ceil(duration * 60));
+        // Give the simulator time to render direction changes. A sparse
+        // sample variant also checks for dropped events under heavy load.
+        double duration;
+        switch (self.pace) {
+            case 1: duration = 0.105 + length / 820; break;
+            case 2: duration = 0.135 + length / 650; break;
+            case 3: duration = 0.210 + length / 390; break;
+            case 4: duration = 0.025 + length / 2050; break;
+            default: duration = 0.045 + length / 1550; break;
+        }
+        int steps = self.pace == 2 ? 2 : MAX(3, (int)ceil(duration * 45));
         for (int j = 1; j <= steps; j++) {
             double k = (double)j / steps;
-            [path moveToPoint:CGPointMake(a.x+(b.x-a.x)*k, a.y+(b.y-a.y)*k) atOffset:*time + duration*k];
+            double pos = self.pace == 2 ? k : k*k*(3-2*k);
+            [path moveToPoint:CGPointMake(a.x+(b.x-a.x)*pos, a.y+(b.y-a.y)*pos) atOffset:*time + duration*k];
         }
         *time += duration;
+        if (self.pace == 2 || self.pace == 3) *time += 0.080;
     }
     if (points.count > 1) *time += 0.032;
     [path liftUpAtOffset:*time];
     [record addPointerEventPath:path];
-    *time += points.count == 1 ? 0.10 : 0.36;
+    *time += points.count == 1 ? 0.10 : 0.85;
 }
 
 - (void)send:(NSString *)text mode:(NSString *)mode {
@@ -160,7 +172,42 @@ static CGPoint center(CGRect frame) {
     [self waitForExpectationsWithTimeout:time+15 handler:nil];
     XCTAssertNil(problem);
     XCTAssertTrue(delivered);
-    [NSThread sleepForTimeInterval:0.55];
+    [NSThread sleepForTimeInterval:swiping ? 0.85 : 0.55];
+}
+
+- (NSString *)trial:(NSString *)text mode:(NSString *)mode field:(XCUIElement *)field {
+    [self.host.buttons[@"resetField"] tap];
+    [NSThread sleepForTimeInterval:0.16];
+    XCTAssertEqualObjects(field.value ?: @"", @"", @"Reset did not clear the last trial");
+    [self send:text mode:mode];
+    return field.value ?: @"";
+}
+
+// Use unscored practice words with different interiors, including two with
+// the same endpoints. Select timing on Apple before seeing any scored swipes.
+// Repeat the identical practice block on Flow without changing that timing.
+- (void)practice:(XCUIElement *)field {
+    NSInteger chosen = self.pace, best = -1;
+    for (NSInteger pace = 1; pace <= 4; pace++) {
+        self.pace = pace;
+        NSInteger hits = 0;
+        for (NSString *word in @[@"home", @"hope", @"rain", @"test"]) {
+            NSString *actual = [self trial:word mode:@"swipe" field:field];
+            NSLog(@"PF_PROBE %@ pace=%ld %@ -> [%@]", self.engine, (long)pace, word, actual);
+            if ([[actual.lowercaseString stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
+                 isEqualToString:word]) hits++;
+        }
+        if ([self.engine isEqual:@"Apple"] && hits > best) {
+            best = hits;
+            chosen = pace;
+        }
+    }
+    self.pace = chosen;
+    NSLog(@"PF_PACE %@ %ld", self.engine, (long)chosen);
+    for (NSString *word in @[@"we", @"to", @"up", @"or", @"it", @"me"]) {
+        NSString *actual = [self trial:word mode:@"swipe" field:field];
+        NSLog(@"PF_STRAIGHT %@ %@ -> [%@]", self.engine, word, actual);
+    }
 }
 
 - (void)compare:(BOOL)flow {
@@ -191,22 +238,19 @@ static CGPoint center(CGRect frame) {
                        @"good morning", @"take care", @"sounds good", @"call me", @"right now", @"on my way"];
     NSMutableArray *rows = [NSMutableArray array];
     for (NSString *mode in @[@"tap", @"keep", @"swipe", @"swipe-offset"]) {
+        if ([mode isEqual:@"swipe"]) [self practice:field];
         NSArray *group = [mode isEqual:@"tap"] ? typos : ([mode isEqual:@"keep"] ? controls : words);
         int i = 0;
         for (NSString *fixture in group) {
             NSArray *pair = [fixture componentsSeparatedByString:@"|"];
-            XCUIElement *reset = self.host.buttons[@"resetField"];
-            [reset tap];
-            [NSThread sleepForTimeInterval:0.16];
-            XCTAssertEqualObjects(field.value ?: @"", @"", @"Reset did not clear the last trial");
-            [self send:pair.firstObject mode:mode];
-            NSString *actual = field.value ?: @"";
+            NSString *actual = [self trial:pair.firstObject mode:mode field:field];
             NSDictionary *row = @{@"engine":self.engine, @"mode":mode, @"input":pair.firstObject,
                                   @"expected":pair.lastObject, @"actual":actual};
             [rows addObject:row];
             NSData *data = [NSJSONSerialization dataWithJSONObject:row options:0 error:nil];
             NSLog(@"PF_RESULT %@", [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]);
-            if (i == 0 || i == 25) [self picture:[NSString stringWithFormat:@"%@-%d", mode, i]];
+            if (i == 0 || i == 25 || ([mode isEqual:@"tap"] && (i == 8 || i == 17))
+                || ([mode isEqual:@"keep"] && i == 2)) [self picture:[NSString stringWithFormat:@"%@-%d", mode, i]];
             i++;
         }
     }
@@ -218,6 +262,8 @@ static CGPoint center(CGRect frame) {
     [self.host terminate];
 }
 
-- (void)testApple { [self compare:NO]; }
-- (void)testPersonalFlow { [self compare:YES]; }
+- (void)testPairedKeyboards {
+    [self compare:NO];
+    [self compare:YES];
+}
 @end
