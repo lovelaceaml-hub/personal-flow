@@ -37,6 +37,10 @@ struct QuickTextEditTests {
     }
 
     @Test func listKeepsLiteralsAndQuantities() {
+        let references = "List of jobs: 1. Check section 2. 2. Print 3 copies."
+        #expect(QuickTextEdit.numbered.apply(to: references) == "List of jobs:\n1. Check section 2\n2. Print 3 copies")
+        #expect(QuickTextEdit.bullets.apply(to: references) == "List of jobs:\n- Check section 2\n- Print 3 copies")
+        #expect(QuickTextEdit.checklist.apply(to: references) == "List of jobs:\n- [ ] Check section 2\n- [ ] Print 3 copies")
         #expect(QuickTextEdit.numbered.apply(to: "Here is a list of supplies: one cutting board, two drinking glasses, three baking sheets.") ==
                 "Here is a list of supplies:\n1. One cutting board\n2. Two drinking glasses\n3. Three baking sheets")
         #expect(QuickTextEdit.numbered.apply(to: "List of departments: first aid, second line, third party.") ==

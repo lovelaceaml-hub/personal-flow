@@ -580,6 +580,9 @@ struct DictationParser {
     private static let cardinalMarker = regex(#"(?:^|(?<=\s))("# + SmartFormatting.numberWords.joined(separator: "|")
         + #"|\d{1,2}|(?:"# + ordinals.dropFirst().joined(separator: "|") + #")(?=[,:]))([.,:)]?)(?:[ \t]+|$)"#)
     private static let firstMarker = regex(#"^(?:first|one|1)\b"#)
+    private static let numberedReferences: Set<String> = [
+        "chapter", "section", "page", "paragraph", "line", "row", "column", "room", "version", "figure", "table", "slide",
+    ]
     private static let introduces = regex(#"\b(?:list|things|steps|items|reasons|points|tasks|questions|options|goals|ideas|updates|following|things to \w+)[ \t]*[:.,]?$"#)
     // A descriptive title need not end in the word "list".
     private static let listTitle = #"(?:(?:here is|here['’]s|this is) )?(?:(?:a|the|my|our|your) )?(?:numbered )?list(?: (?:of|for) [^.,:;!?\n]{1,120})?"#
@@ -621,18 +624,31 @@ struct DictationParser {
         guard ns.length <= 100_000 else { return [] }
         var lists: [FoundList] = []
         var count = Count()
-        for match in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+        func markerValue(_ word: String) -> Int? {
+            Self.number(word) ?? Self.ordinals.firstIndex(of: word).map { $0 + 1 }
+        }
+        let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
+        for (index, match) in matches.enumerated() {
             let word = ns.substring(with: match.range(at: 1)).lowercased()
-            let value = Self.number(word) ?? Self.ordinals.firstIndex(of: word).map { $0 + 1 }
             if let last = count.markers.last, match.range.location - NSMaxRange(last) > Self.longestItem {
                 countedList(count, to: match.range.location, in: ns, isOrdinal: isOrdinal).map { lists.append($0) }
                 count = Count()
             }
-            guard let value else { continue }
+            guard let value = markerValue(word) else { continue }
             let mark = ns.substring(with: match.range(at: 2))
             let before = Self.words(before: match.range.location, in: ns), after = Self.words(after: match.range, in: ns)
-            if let previous = Self.lowercasedWords(before).last, before.last?.isLetter == true, Self.determinerSet.contains(previous) { continue }
+            if let previous = Self.lowercasedWords(before).last, before.last?.isLetter == true {
+                if Self.determinerSet.contains(previous) { continue }
+                if !isOrdinal, mark == ".", Self.numberedReferences.contains(previous) { continue }
+            }
             let startsSentence = before.last.map { ".!?:;\n".contains($0) } ?? true
+            // In "read page 2. 2. Print copies", the first 2 finishes the
+            // instruction. Prefer the same marker at the start of the next sentence.
+            if !isOrdinal, !startsSentence, mark == ".", matches.indices.contains(index + 1) {
+                let next = matches[index + 1]
+                if NSMaxRange(match.range) == next.range.location, next.range(at: 2).length > 0,
+                   markerValue(ns.substring(with: next.range(at: 1)).lowercased()) == value { continue }
+            }
             // In running prose "we finished third, so..." is not a cue.
             if isOrdinal, count.markers.isEmpty || (count.markers.count == 1 && count.isIntroduced && value == 3),
                mark == "," || mark == ":",

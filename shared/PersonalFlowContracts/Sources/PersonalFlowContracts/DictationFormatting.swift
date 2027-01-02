@@ -54,6 +54,11 @@ extension SmartFormatting {
     public static func reformatList(_ text: String, as style: ListStyle) -> String? {
         guard !isCode(text) else { return nil }
         guard var document = DictationParser(options: Options()).selectedList(from: text) else { return nil }
+        // Check the inferred boundaries before changing the list markers. On
+        // failure keep the selection intact instead of falling back to splitting on periods.
+        let parsed = document.text()
+        if parsed != text, TextPipeline.evaluateSemanticInvariant(rawDeterministic: text, polishedCandidate: parsed,
+                                                                  allowExpansion: true).changedNumbers { return text }
         for index in document.blocks.indices {
             guard case .list(var items) = document.blocks[index].content else { continue }
             // Preserve a selected slice such as 2, 3. Mixed or duplicated
