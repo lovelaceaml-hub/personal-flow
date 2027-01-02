@@ -30,12 +30,7 @@ extension SmartFormatting {
         if given.hasList, options.destination == .singleLine {
             layout = given.text(for: .singleLine)
         } else if given.hasList, spoken.contains("\n") {
-            // A list the recognizer already laid out is kept as it is, apart from items run together on a line.
-            layout = spoken.components(separatedBy: "\n").map { line in
-                guard line.first?.isNumber == true, case let found = parser.document(from: line), found.blocks.count == 1,
-                      case .list(let items)? = found.blocks.first?.content, items.count > 1 else { return line }
-                return found.text()
-            }.joined(separator: "\n")
+            layout = parser.separatingNumberedItems(in: spoken)
         } else {
             layout = parser.document(from: spoken).text(for: options.destination)
         }
@@ -50,6 +45,38 @@ extension SmartFormatting {
         guard check.changedNumbers else { return result }
         let plain = options.destination == .singleLine ? FormattedDocument(layout: spoken).text(for: .singleLine) : spoken
         return masked.restore(plain)
+    }
+
+    public enum ListStyle { case numbered, bullets, checklist }
+
+    /// Use the same item boundaries in the selection preview as in dictation. The keyboard
+    /// already masked literals. Never apply spoken edits like "scratch that" to selected text.
+    public static func reformatList(_ text: String, as style: ListStyle) -> String? {
+        guard !isCode(text) else { return nil }
+        guard var document = DictationParser(options: Options()).selectedList(from: text) else { return nil }
+        // Check the inferred boundaries before changing the list markers. On
+        // failure keep the selection intact instead of falling back to splitting on periods.
+        let parsed = document.text()
+        if parsed != text, TextPipeline.evaluateSemanticInvariant(rawDeterministic: text, polishedCandidate: parsed,
+                                                                  allowExpansion: true).changedNumbers { return text }
+        for index in document.blocks.indices {
+            guard case .list(var items) = document.blocks[index].content else { continue }
+            // Preserve a selected slice such as 2, 3. Mixed or duplicated
+            // markers need a fresh sequence when Numbered is requested.
+            if style == .numbered, case .number(let start)? = items.first?.marker,
+               items.indices.allSatisfy({ items[$0].marker == .number(start + $0) }) { continue }
+            for i in items.indices {
+                switch style {
+                case .numbered: items[i].marker = .number(i + 1)
+                case .bullets: items[i].marker = .bullet
+                case .checklist:
+                    if case .checkbox = items[i].marker { continue }
+                    items[i].marker = .checkbox(done: false)
+                }
+            }
+            document.blocks[index].content = .list(items)
+        }
+        return document.text()
     }
 
     // MARK: - Text that is never read for cues

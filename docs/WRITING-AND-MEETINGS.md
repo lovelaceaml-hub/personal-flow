@@ -64,6 +64,7 @@ Dictation on Mac and iPhone can turn spoken structure into plain text. Turn on *
 | Line or paragraph break | “new line” or “new paragraph” |
 | Bullets | “Bullet point milk. Bullet point eggs.” You can also say “next bullet”. |
 | Numbered list | “Number one, pack the bags. Number two, check the tickets.” “Step one” and “First, … Second, …” work too. |
+| Numbered list without pauses | “Make a list one pack supplies two confirm seats three print tickets.” You can also say “first”, “second” and “third”. |
 | Checklist | “Checkbox call Sam. Checkbox buy milk.” or “Create a checklist: call Sam, send notes and get milk.” |
 | Titled list | “Shopping list: apples, pears and milk.” or “Here are the verses: John 3:16, Romans 8:28 and 1 Corinthians 5:7.” |
 | Work list | “Action items: Rosa will call the venue, Omar will order shirts, and I'll book the band.” “Next steps”, “Decisions”, “Reminders” and “Goals” take full sentences too. |
@@ -74,6 +75,8 @@ Dictation on Mac and iPhone can turn spoken structure into plain text. Turn on *
 | Heading | “Heading: Budget. We spent $4,000.” or “New heading Budget.” |
 | Quotation | “She said quote we are ready end quote.” |
 | Parentheses and marks | “open paren … close paren”, “question mark”, “exclamation point”, “colon”. A word that may be meant as a word, as in “a huge question mark”, stays, and cleanup decides. |
+
+**Keeping the introduction.** Say “Here’s a list of workshop updates. First, the lights are ready. Second, the tables are clean. Third, signs are posted.” The introduction stays above the three items. If the transcript loses the first two markers but keeps the sentence breaks and “Third,” the formatter can still separate the items.
 
 **What stays as sentences.** A list needs a clear cue, because a wrong list is harder to fix than a missing one. “We need milk, eggs and bread” and a story told with “first” and “then” stay as written. So do amounts such as “two boxes”. “Make a list of milk, eggs and bread” stays too, because it may be a request to somebody else. Say “Make a bulleted list of …” to format it.
 

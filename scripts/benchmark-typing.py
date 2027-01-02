@@ -33,12 +33,12 @@ def source(path):
 
 files = [
     "TypingBehavior", "SmartPunctuation", "TypingLexicon", "TapCorrection",
-    "CorrectionLevel", "SwipeContext", "SwipeDecoder", "SwipeLearning", "KeyboardPredictions",
+    "SwipeContext", "SwipeDecoder", "SwipeLearning", "KeyboardPredictions",
     "PhrasePredictions", "LearnedVocabulary",
 ]
 with tempfile.TemporaryDirectory(prefix="typing-benchmark-") as folder:
     work = Path(folder)
-    optional = ["KeyboardLayout", "KeyboardArrangement", "KeyboardGrid", "SwipeCalibration", "TapCalibration", "TouchEvidence",
+    optional = ["CorrectionLevel", "KeyboardLayout", "KeyboardArrangement", "KeyboardGrid", "SwipeCalibration", "TapCalibration", "TouchEvidence",
                 "KeyboardDocument", "SentenceCorrection", "LiteralContext", "JoinedWords", "TypingDecoder", "TouchModel", "WordTree"]
     for name in files + [name for name in optional if exists(keyboard / (name + ".swift"))]:
         data = source(keyboard / (name + ".swift"))

@@ -10,13 +10,7 @@ One search decides what a tapped word was meant to be. The suggestion bar, Space
 - **What was typed is a reading too.** A correction must beat it by a margin.
 
 ## When it replaces a word
-Apple's spelling checker decides what is a word, and the list only says how common it is. The more certain it is that the typed letters are a word, the larger the margin. A word nobody knows is replaced easily, a listed word hardly ever.
-
-| Level | Unknown word | Known only with a capital | Listed word |
-|---|---|---|---|
-| Conservative | needs a clear lead | needs a large lead | never |
-| Balanced | the best reading wins | needs a clear lead | needs a large lead |
-| Aggressive | also when it is close | needs a lead | needs a clear lead |
+Apple's spelling checker decides whether the typed spelling is a word. One rule compares it with the best correction. Known words and possible names need stronger evidence to change. When an unrecognized spelling is very unlikely, a repair that needs no extra letters can win by a smaller margin. With Auto-Correction off, the keyboard can still offer suggestions.
 
 The best reading must also be clearly ahead of the next one. When two are close, as "simmer" and "summer" for "ssimmer", nothing changes and the bar offers both. If every letter is right and only a space is missing, only another way to space the same letters competes. If the letters as typed make two common words, as "toher" makes "to her", any other word is only offered.
 
@@ -27,6 +21,10 @@ These are never replaced: saved names and learned words, short forms of chat, co
 A word in the middle of a text gets the same answer as one at its end. Space, punctuation, Return and a closing quote or bracket start the search. A word may begin after a space, an opening quote or bracket, a dash, three dots behind a word or an emoji. After a comma, hyphen, slash, colon, single period, digit, `#`, `@` or `*` it stays as typed, because codes and addresses look like that. Apple corrects after some of these.
 
 `TapCorrection` holds these rules. `SentenceCorrection` holds the few that need the words around, such as "their" and "there".
+
+## Slide to Type
+
+Lifting a finger inserts the best match. The decoder normally compares up to eight paths in detail. On a weak match with clear first and last keys, it also tries wider turns on up to 96 words with those endpoints. It changes the first choice only for a much closer fit, and leaves a personal or predicted winner alone. It uses surrounding words to break close ties before narrowing the list to three choices, even when Predictive text is off. With Auto-Correction on, the next swipe can resolve a close call on the previous word. A manual choice stays put. If the app is slow to confirm the cursor, the keyboard offers the word for a tap to avoid inserting in the wrong place.
 
 ## What Apple keeps for itself
 A keyboard from the App Store gets the spelling checker, and contact names and text shortcuts through `UILexicon`. It does not get Apple's correction, language model or learned words. It cannot underline a word or draw next to the cursor, so the pending correction and the original word are in the bar.

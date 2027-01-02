@@ -22,7 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 KEYBOARD = "ios/KeyboardCore/Sources/KeyboardCore"
 DRIVER = "scripts/typing-simulation.swift"
-SOURCES = """TypingBehavior SmartPunctuation TypingLexicon TapCorrection CorrectionLevel SwipeContext SwipeDecoder
+SOURCES = """TypingBehavior SmartPunctuation TypingLexicon TapCorrection SwipeContext SwipeDecoder
 SwipeLearning KeyboardPredictions PhrasePredictions LearnedVocabulary KeyboardLayout KeyboardArrangement KeyboardGrid
 SwipeCalibration SentenceCorrection LiteralContext KeyboardDocument KeyboardEdits PendingEdits SwipeResult
 CorrectionPreferences""".split()
@@ -337,6 +337,11 @@ def build(folder, revision, simulator):
             return sp.check_output(["git", "show", f"{revision}:{path}"], cwd=ROOT)
         return (ROOT / path).read_bytes()
     names = SOURCES
+    # Revisions with separate correction settings expect a sentence switch and their original enum.
+    legacy = revision and not sp.run(["git", "cat-file", "-e", f"{revision}:{KEYBOARD}/CorrectionLevel.swift"],
+                                     cwd=ROOT, stderr=sp.DEVNULL).returncode
+    if legacy:
+        names = [*names, "CorrectionLevel"]
     for name in names:
         (folder / f"{name}.swift").write_bytes(source(f"{KEYBOARD}/{name}.swift").replace(b"import PersonalFlowContracts\n", b""))
     for name in ("english-context.tsv", "english-swipe-lexicon.tsv"):
@@ -354,6 +359,8 @@ def build(folder, revision, simulator):
         target = ["-target", "arm64-apple-ios26.0-simulator", "-sdk", sdk]
     if "TypingDecoder" in present:
         target += ["-D", "DECODER"]
+    if legacy:
+        target += ["-D", "LEGACY_SETTINGS"]
     sp.run(["swiftc", "-O", "-whole-module-optimization", "-swift-version", "6", *target,
             *sorted(folder.glob("*.swift")), "-o", folder / "simulation"], cwd=folder, check=True)
 
@@ -364,7 +371,7 @@ def run(args, items):
         build(folder, args.revision, args.simulator)
         (folder / "taps.tsv").write_text("".join(
             f"{t['id']}\t{t['person']}\t{t['before']}\t{' '.join(f'{k}:{x}:{y}' for k, x, y in t['taps'])}\n" for t in items))
-        command = [folder / "simulation", folder / "taps.tsv", args.level, "none" if args.no_checker else "checker"]
+        command = [folder / "simulation", folder / "taps.tsv", "none" if args.no_checker else "checker"]
         if args.simulator:
             command = ["xcrun", "simctl", "spawn", args.simulator, *command]
         output = sp.run(command, cwd=folder, check=True, text=True, stdout=sp.PIPE).stdout
@@ -384,7 +391,6 @@ def main():
     parser.add_argument("file", nargs="?", help="where taps are written, or the results to score")
     parser.add_argument("--set", default="tune", choices=["tune", "heldout"], dest="which")
     parser.add_argument("--speed", action="append", choices=list(SPEEDS))
-    parser.add_argument("--level", default="balanced", choices=["conservative", "balanced", "aggressive"])
     parser.add_argument("--revision", help="use the engine of this Git revision")
     parser.add_argument("--simulator", help="run inside this iPhone simulator, with its own spelling checker")
     parser.add_argument("--no-checker", action="store_true", help="only the keyboard's own words")

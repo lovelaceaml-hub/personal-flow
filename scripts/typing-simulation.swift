@@ -68,7 +68,7 @@ extension Bundle { static var module: Bundle { .main } }
 
 /// The decisions KeyboardRootView makes for a letter and for Space, in its order.
 @MainActor final class Session {
-  let checker: Checker, level: CorrectionLevel, id = UUID()
+  let checker: Checker, id = UUID()
   let grid = KeyboardGrid(layout: .layout(for: .letters, hasGlobeKey: false),
                           size: CGSize(width: 393, height: KeyboardGrid.preferredHeight(width: 393)))
   #if !DECODER
@@ -77,7 +77,7 @@ extension Bundle { static var module: Bundle { .main } }
   var text = "", token: TypedToken?, context: TypedContext?, revision = 0
   var spaceIsLast = false, bar: [String] = []
 
-  init(checker: Checker, level: CorrectionLevel) { self.checker = checker; self.level = level }
+  init(checker: Checker) { self.checker = checker }
 
   func start(_ before: String) { last = nil; text = before; token = nil; context = nil; spaceIsLast = false; bar = [] }
 
@@ -104,13 +104,13 @@ extension Bundle { static var module: Bundle { .main } }
     let context = String(text.suffix(112)), evidence = token?.evidence ?? []
     let sentence = SentenceCorrection.ranked(for: word, before: context, after: "", personalWords: [])
     #if DECODER
-    return sentence ?? TapCorrection.ranked(for: word, before: context, after: "", level: level,
+    return sentence ?? TapCorrection.ranked(for: word, before: context, after: "",
                                             automaticInitial: token?.automaticInitial == true, evidence: evidence,
                                             isKnownWord: checker.knows)
     #else
     guard word.count >= TapCorrection.minimumLength(for: word) else { return nil }
     return sentence
-      ?? TapCorrection.ranked(for: word, before: context, after: "", candidates: checker.guesses(word), level: level,
+      ?? TapCorrection.ranked(for: word, before: context, after: "", candidates: checker.guesses(word),
                               automaticInitial: token?.automaticInitial == true, evidence: evidence,
                               isKnownWord: checker.knows)
     #endif
@@ -188,7 +188,7 @@ extension Bundle { static var module: Bundle { .main } }
         revision += 1
         return
       }
-      if let ranking = result.ranking, !ranking.confident, ranking.words.count == 1, level != .conservative,
+      if let ranking = result.ranking, !ranking.confident, ranking.words.count == 1,
          ranking.words[0].contains(" "), ranking.words[0].replacingOccurrences(of: " ", with: "") == word {
         split = ranking.words[0]
       }
@@ -211,8 +211,13 @@ extension Bundle { static var module: Bundle { .main } }
     token = literal
     defer { token = nil }
     let ranking = ranking(word)
+    #if LEGACY_SETTINGS
     let choice = TypedCorrection(token: literal, before: text, after: "", boundary: " ", sentence: true, protected: [],
-                                 preferences: nil, level: level, ranking: ranking)
+                                 preferences: nil, ranking: ranking)
+    #else
+    let choice = TypedCorrection(token: literal, before: text, after: "", boundary: " ", protected: [],
+                                 preferences: nil, ranking: ranking)
+    #endif
     return (choice?.edit, ranking)
   }
 }
@@ -233,10 +238,10 @@ JoinedWords.prepare()
 #endif
 let loadTime = Double(DispatchTime.now().uptimeNanoseconds - loadStart) / 1_000_000, loadedMemory = memory().now
 let arguments = CommandLine.arguments
-guard arguments.count == 4, let level = CorrectionLevel(rawValue: arguments[2]) else {
-  fatalError("usage: simulation TAPS LEVEL checker|none")
+guard arguments.count == 3 else {
+  fatalError("usage: simulation TAPS checker|none")
 }
-let session = Session(checker: Checker(enabled: arguments[3] == "checker"), level: level)
+let session = Session(checker: Checker(enabled: arguments[2] == "checker"))
 var keyTimes: [Double] = [], spaceTimes: [Double] = [], person = ""
 for line in try String(contentsOfFile: arguments[1], encoding: .utf8).split(separator: "\n") {
   // id, person, text already in the field, then key:x:y for each tap

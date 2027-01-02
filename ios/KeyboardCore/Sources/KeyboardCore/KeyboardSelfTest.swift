@@ -253,7 +253,7 @@ public enum KeyboardSelfTest {
             let doc = KeyboardDocument(id: id, revision: 1, before: word, after: "", hasSelection: false)
             let result = spelling.ranking(for: word, before: word, document: doc,
                                           automaticInitial: false, evidence: [],
-                                          privateTyping: false, protected: [], level: .balanced)
+                                          privateTyping: false, protected: [])
             if result?.words.prefix(3).contains(intended) == true { ranked += 1 }
             if result?.confident == true && result?.words.first == intended { committed += 1 }
         }
@@ -277,9 +277,9 @@ public enum KeyboardSelfTest {
                                                transport: offline)
         let defaults = UserDefaults.standard
         let keys = [LearnedVocabulary.storageKey, "smartPunctuation", "continueLists",
-                    "correctionLevel", "phraseSuggestions", "learnFrequentWords", CorrectionPreferences.storageKey, "learnFromUndo",
-                    "sentenceCorrections", SwipeCalibration.defaultsKey, "adaptiveSwipe", "learnAccepted", "privateTyping",
-                    "automaticCorrection", "correctionUndoEnabled", "keyboardAlignment", "predictWords", KeyboardArrangement.splitKey]
+                    "swipeTypingEnabled", "phraseSuggestions", "learnFrequentWords", CorrectionPreferences.storageKey, "learnFromUndo",
+                    SwipeCalibration.defaultsKey, "adaptiveSwipe", "learnAccepted", "privateTyping",
+                    "automaticCorrection", "keyboardAlignment", "predictWords", KeyboardArrangement.splitKey]
         let saved = keys.map { defaults.object(forKey: $0) }
         keys.forEach { defaults.removeObject(forKey: $0) }
         defer { for (key, value) in zip(keys, saved) { defaults.set(value, forKey: key) } }
@@ -456,6 +456,26 @@ public enum KeyboardSelfTest {
         checks["formatSelection"] = await waitFor { target.field.text == "1. Call Sam\n2. Buy milk\n3. Pack bags" }
         input.testAction = .undoMessage
         _ = await waitFor { target.field.text == "Call Sam; Buy milk; Pack bags" }
+        // A long selection needs a preview. Keep the heading out of the
+        // numbering even when recognition left only the last ordinal.
+        let update = "Here’s a list of workshop updates. The lights are ready for the opening session in the main hall. The tables are clean and the chairs are in place Third, signs are posted at both doors."
+        let numbered = """
+        Here’s a list of workshop updates:
+        1. The lights are ready for the opening session in the main hall
+        2. The tables are clean and the chairs are in place
+        3. Signs are posted at both doors
+        """
+        await selectMessage(update)
+        input.testAction = .chooseFormat(.numbered)
+        try? await Task.sleep(for: .milliseconds(500))
+        let heldUpdate = target.field.text == update
+        preview("list-preview")
+        input.testAction = .applyPreview
+        checks["listPreview"] = await waitFor { target.field.text == numbered } && heldUpdate
+        // Long edits can be restored only over the exact selected replacement.
+        if target.field.text == numbered { target.select(last: numbered.utf16.count) }
+        input.testAction = .undoMessage
+        checks["listUndo"] = await waitFor { target.field.text == update }
         await checkWand()
         let lengthy = String(repeating: "Bring the blue notebook. ", count: 8) + "Meet  outside."
         await selectMessage(lengthy)
@@ -675,60 +695,53 @@ public enum KeyboardSelfTest {
         }
         checks["continuousSwipes"] = allInserted && target.field.text == expected
 
-        // A correction replaces only the last word. Manual mode must wait
-        // for the requested selection and never double-insert.
+        // A correction replaces only the last word. The next swipe inserts once on lift.
+        // Drive callbacks explicitly from here. Otherwise an echo from changing
+        // "hello" to "help" can acknowledge "world" in the middle of the lag test.
+        target.echoes = 0
         _ = replaySwipe("hello", in: host.view, offset: CGPoint(x: 0.30, y: 0.23))
+        hostChanged()
         input.testAction = .correctLastSwipe
         checks["swipeCorrection"] = await waitFor { target.field.text == expected + " help" }
-        let priorAuto = UserDefaults.standard.object(forKey: "autoInsertSwipe")
-        defer { UserDefaults.standard.set(priorAuto, forKey: "autoInsertSwipe") }
-        input.testAction = .manualSwipe
-        try? await Task.sleep(for: .milliseconds(120))
-        let beforeChoice = target.field.text
-        let manual = replaySwipe("world", in: host.view)
-        let held = manual && target.field.text == beforeChoice
-        // From here the host has not reported our edits yet, so it can still show older text.
-        target.echoes = 0
-        input.testAction = .acceptFirstSwipe
-        checks["manualSwipe"] = await waitFor { target.field.text == expected + " help world" } && held
-        input.testAction = .autoSwipe
+        let swipedAfterChoice = replaySwipe("world", in: host.view)
+        checks["swipeAfterChoice"] = await waitFor { target.field.text == expected + " help world" } && swipedAfterChoice
         try? await Task.sleep(for: .milliseconds(120))
         // Some hosts acknowledge the prior edit after the next touch begins.
         // Reproduce a lagging proxy, then a revision-only host refresh.
-        let afterManual = expected + " help world"
+        let afterChoice = expected + " help world"
         target.laggingBefore = expected + " help"
         let caughtUp = replaySwipe("thank", in: host.view, beforeLift: {
             target.laggingBefore = nil
             hostChanged()
         })
-        checks["delayedSwipeContext"] = caughtUp && target.field.text == afterManual + " thank"
+        checks["delayedSwipeContext"] = caughtUp && target.field.text == afterChoice + " thank"
         try? await Task.sleep(for: .milliseconds(45))
         let refreshed = replaySwipe("you", in: host.view, beforeLift: {
             hostChanged()
         })
-        checks["refreshedSwipe"] = refreshed && target.field.text == afterManual + " thank you"
+        checks["refreshedSwipe"] = refreshed && target.field.text == afterChoice + " thank you"
         // The host can still expose the pre-insertion context even on lift.
-        target.laggingBefore = afterManual + " thank"
+        target.laggingBefore = afterChoice + " thank"
         let trailing = replaySwipe("world", in: host.view)
-        let heldForHost = target.field.text == afterManual + " thank you"
+        let heldForHost = target.field.text == afterChoice + " thank you"
         try? await Task.sleep(for: .milliseconds(22))
         target.laggingBefore = nil
-        checks["postLiftContext"] = await waitFor { target.field.text == afterManual + " thank you world" }
+        checks["postLiftContext"] = await waitFor { target.field.text == afterChoice + " thank you world" }
             && trailing && heldForHost
         // A slow host keeps the word as tappable alternatives. No late
         // automatic insertion or false "No match" should occur on timeout.
-        target.laggingBefore = afterManual + " thank you"
+        target.laggingBefore = afterChoice + " thank you"
         _ = replaySwipe("good", in: host.view)
         try? await Task.sleep(for: .milliseconds(260))
-        let heldAfterTimeout = target.field.text == afterManual + " thank you world"
+        let heldAfterTimeout = target.field.text == afterChoice + " thank you world"
         target.laggingBefore = nil
         hostChanged()
         try? await Task.sleep(for: .milliseconds(80))
         input.testAction = .acceptFirstSwipe
-        checks["lateTapChoice"] = await waitFor { target.field.text == afterManual + " thank you world good" }
+        checks["lateTapChoice"] = await waitFor { target.field.text == afterChoice + " thank you world good" }
             && heldAfterTimeout
         let unchanged = target.field.text
-        target.laggingBefore = afterManual + " thank you world"
+        target.laggingBefore = afterChoice + " thank you world"
         _ = replaySwipe("hello", in: host.view)
         target.laggingBefore = nil
         target.moveCursor(by: -1)
@@ -797,6 +810,8 @@ public enum KeyboardSelfTest {
         target.documentRevision += 1
         input.testAction = .clearTest
         try? await Task.sleep(for: .milliseconds(150))
+        // Allow the next field reset to trigger the same SwiftUI action again.
+        input.testAction = nil
         // Phone report: the eighth lift of this sequence gave "No match".
         let repeatedPrompt = "hello world good morning hello world good morning".split(separator: " ")
         var insertedEach = true
@@ -813,8 +828,6 @@ public enum KeyboardSelfTest {
         checks["lastMorning"] = target.field.text.lowercased().hasSuffix(" morning")
         target.field.text = ""
         target.documentRevision += 1
-        input.testAction = .autoSwipe
-        try? await Task.sleep(for: .milliseconds(90))
         input.testAction = .clearTest
         try? await Task.sleep(for: .milliseconds(120))
         checks["letterHitTesting"] = replaySwipe("hello", in: host.view)
@@ -856,6 +869,28 @@ public enum KeyboardSelfTest {
         checks["cancelKeepsRecording"] = kept.count == 1 && kept.first?.id == offered && target.field.text == beforeHide
         input.clearFailure()
         checks["twoResults"] = db.listHistory().filter { $0.state == .delivered && $0.selectionOriginal == nil }.count == 2
+        // Feed the recognizer's synthetic answer through dictation, local
+        // formatting and insertion, including all the line breaks in the field.
+        let priorText = target.field.text, priorSelection = target.field.selectedRange
+        let priorTranscript = offline.transcript
+        for (name, spoken) in [
+            ("listCardinals", "Make a list one pack supplies two confirm seats three print tickets"),
+            ("listOrdinals", "Make a list first pack supplies second confirm seats third print tickets")
+        ] {
+            target.field.text = ""
+            hostChanged()
+            offline.transcript = spoken
+            try? await Task.sleep(for: .milliseconds(180))
+            let started = await record()
+            checks[name] = await waitFor {
+                target.field.text == "1. Pack supplies\n2. Confirm seats\n3. Print tickets" && input.phase == .warmIdle
+            } && started
+        }
+        offline.transcript = priorTranscript
+        target.field.text = priorText
+        target.field.selectedRange = priorSelection
+        hostChanged()
+        try? await Task.sleep(for: .milliseconds(180))
         for (name, passed) in await continuousChecks(input, target: target, database: db, coordinator: coordinator,
                                                      waitFor: waitFor) { checks[name] = passed }
         checks["leavesNothing"] = await leavesNothing(in: parent, target: target, coordinator: coordinator, waitFor: waitFor)
@@ -1360,9 +1395,13 @@ public enum KeyboardSelfTest {
     }
 
     /// Answers from memory and keeps what it was asked. Nothing leaves the simulator.
-    private final class OfflineTranscript: CloudHTTPTransport, @unchecked Sendable {
+    final class OfflineTranscript: CloudHTTPTransport, @unchecked Sendable {
         private let lock = NSLock()
-        private var bodies = [String](), answer = ""
+        private var bodies = [String](), answer = "", spoken = "blue notebook."
+        var transcript: String {
+            get { lock.withLock { spoken } }
+            set { lock.withLock { spoken = newValue } }
+        }
         var sent: [String] {
             get { lock.withLock { bodies } }
             set { lock.withLock { bodies = newValue } }
@@ -1380,7 +1419,7 @@ public enum KeyboardSelfTest {
             guard request.url?.path.hasSuffix("/audio/transcriptions") == true,
                   let data = request.httpBody, data.count > 8_000,
                   data.range(of: Data("RIFF".utf8)) != nil else { throw URLError(.badURL) }
-            return HTTPResponse(statusCode: 200, data: Data(#"{"text":"blue notebook."}"#.utf8))
+            return HTTPResponse(statusCode: 200, data: try JSONEncoder().encode(["text": transcript]))
         }
     }
 
@@ -1390,7 +1429,7 @@ public enum KeyboardSelfTest {
     }
 
     @MainActor
-    private final class Field: KeyboardTextTarget {
+    final class Field: KeyboardTextTarget {
         let field = UITextView()
         var documentID: UUID? = UUID()
         var documentRevision = 0

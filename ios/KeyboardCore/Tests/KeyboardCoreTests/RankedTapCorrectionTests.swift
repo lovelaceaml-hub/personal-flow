@@ -66,10 +66,9 @@ struct RankedTapCorrectionTests {
 @Suite("Combined typing mistakes")
 struct CombinedTapCorrectionTests {
     private func rank(_ word: String, prefix: String = "", after: String = "",
-                      supplied: [String] = [], personal: Set<String> = [],
-                      level: CorrectionLevel = .balanced) -> TapCorrection.Ranking? {
+                      supplied: [String] = [], personal: Set<String> = []) -> TapCorrection.Ranking? {
         TapCorrection.ranked(for: word, before: prefix + word, after: after,
-                             personalWords: personal, level: level, isKnownWord: { TypingLexicon.frequency($0) != nil })
+                             personalWords: personal, isKnownWord: { TypingLexicon.frequency($0) != nil })
     }
 
     @Test func doubledTapAndAdjacentKeyNeedNoSystemGuess() {
@@ -84,7 +83,6 @@ struct CombinedTapCorrectionTests {
         let live = rank("ssyill", prefix: "The kitchen light ", supplied: ["skill", "spill"])
         #expect(live?.words.first == "still")
         #expect(live?.confident == true)
-        #expect(rank("ssyill", level: .aggressive)?.confident == true)
     }
 
     @Test func commonMissingLettersAndNeighbors() {
@@ -156,8 +154,8 @@ struct KeptWordTests {
     /// Stands in for the system checker: it knows rare words and some names
     /// only with a capital, and always has a guess.
     private func rank(_ word: String, before prefix: String = "", names: Set<String> = [],
-                      level: CorrectionLevel = .balanced, automatic: Bool = false) -> TapCorrection.Ranking? {
-        TapCorrection.ranked(for: word, before: prefix + word, after: "", level: level,
+                      automatic: Bool = false) -> TapCorrection.Ranking? {
+        TapCorrection.ranked(for: word, before: prefix + word, after: "",
                              automaticInitial: automatic) {
             TypingLexicon.frequency($0) != nil || names.contains($0)
         }
@@ -166,9 +164,7 @@ struct KeptWordTests {
     @Test func rareGuessesAreOfferedAndNeverApplied() {
         for (typed, guess) in [("canva", "canna"), ("strava", "strata"), ("vercel", "tercel"), ("okta", "okra"),
                                ("prn", "pen"), ("npi", "bpi"), ("porque", "torque"), ("esta", "seta")] {
-            for level in CorrectionLevel.allCases {
-                #expect(rank(typed, before: "we use ", names: [guess], level: level)?.confident != true, "\(typed) at \(level)")
-            }
+            #expect(rank(typed, before: "we use ", names: [guess])?.confident != true, "\(typed)")
         }
         #expect(rank("definately", names: ["definitely"])?.confident == true)
         #expect(rank("embarass", names: ["embarrass"])?.words.first == "embarrass")
@@ -176,10 +172,8 @@ struct KeptWordTests {
 
     @Test func namesTheCheckerKnowsOnlyWithACapital() {
         for (name, guess) in [("Matteo", "matter"), ("Pinterest", "interest"), ("Garmin", "farming"), ("Ami", "am")] {
-            for level in CorrectionLevel.allCases {
-                #expect(rank(name, names: [name, guess], level: level, automatic: true) == nil)
-                #expect(rank(name, before: "I met ", names: [name, guess], level: level) == nil)
-            }
+            #expect(rank(name, names: [name, guess], automatic: true) == nil)
+            #expect(rank(name, before: "I met ", names: [name, guess]) == nil)
         }
     }
 

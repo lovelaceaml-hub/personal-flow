@@ -296,8 +296,6 @@ public struct KeyboardRootView: View {
                     acceptEmoji(first.glyph(tone: preferences.emojiTone), from: document)
                 }
             case .typeNext: tapCharacter("a")
-            case .manualSwipe: preferences.autoInsertSwipe = false
-            case .autoSwipe: preferences.autoInsertSwipe = true
             case .acceptFirstSwipe:
                 if let first = swipeResult?.choices.first { chooseSwipeWord(first) }
             case .previousSwipe: swipeResult?.switchWord()
@@ -822,7 +820,7 @@ public struct KeyboardRootView: View {
         guard prepareSource() else { return }
         guard sourceIsCurrent() else { editor.invalidate(); return }
         let terms = preferences.privateTyping ? [] : dictation.protectedWords
-        editor.run(action, protected: terms, level: preferences.correctionLevel, mayEnd: (target as? UIInputViewController)?.textDocumentProxy.isForSentences != false,
+        editor.run(action, protected: terms, mayEnd: (target as? UIInputViewController)?.textDocumentProxy.isForSentences != false,
                    isCurrent: sourceIsCurrent, apply: applyRewrite)
     }
 
@@ -1301,7 +1299,6 @@ public struct KeyboardRootView: View {
     }
 
     private func offerUndo(_ undo: CorrectionUndo) {
-        guard preferences.correctionUndoEnabled else { return }
         dismissCorrection()
         pending.correction = undo
         correctionTimeout = Task { @MainActor in
@@ -1374,13 +1371,11 @@ public struct KeyboardRootView: View {
         let ranking = preferences.automaticCorrection ? spelling.ranking(
             for: word, before: before, document: judged, automaticInitial: token.automaticInitial,
             evidence: token.evidence, privateTyping: preferences.privateTyping,
-            protected: protected, level: preferences.correctionLevel
+            protected: protected
         ) : nil
         var choice = preferences.automaticCorrection ? TypedCorrection(
             token: token, before: before, after: current.after, boundary: boundary,
-            sentence: preferences.sentenceCorrections, protected: protected,
-            preferences: rejectedCorrections,
-            level: preferences.correctionLevel, ranking: ranking
+            protected: protected, preferences: rejectedCorrections, ranking: ranking
         ) : nil
         if let next = choice, correctionRetype?.isRejection(of: next.edit, before: before, in: current.id) == true {
             adaptation.reject(next.pair, remember: learnsFromUndo)
@@ -1390,7 +1385,6 @@ public struct KeyboardRootView: View {
             if let ranking, !ranking.confident, ranking.words.count == 1,
                let phrase = ranking.words.first, phrase.contains(" "),
                phrase.replacingOccurrences(of: " ", with: "") == word,
-               preferences.sentenceCorrections, preferences.correctionLevel != .conservative,
                current.after.isEmpty {
                 deferSplit?(phrase)
             }
@@ -1603,7 +1597,7 @@ public struct KeyboardRootView: View {
         if expandQuickText(boundary: " ") { return }
         if expandTypedSnippet() { return }
         noteShownText()
-        let literal = ((preferences.automaticCorrection && preferences.sentenceCorrections) || learningWords) && target.allowsSpellingCorrections
+        let literal = (preferences.automaticCorrection || learningWords) && target.allowsSpellingCorrections
             && target.allowsSwipeTyping ? typedToken : nil
         var proposedSplit: String?
         if correctTappedWord(boundary: " ", deferSplit: { proposedSplit = $0 }) != nil { return }
@@ -1815,7 +1809,7 @@ public struct KeyboardRootView: View {
         KeyboardPredictions.nextWords(
             before: before, capitalized: !forDecoder && shift.state != .off,
             locked: !forDecoder && shift.state == .locked, corrections: predictionCorrections,
-            phrases: !forDecoder && preferences.phraseSuggestions, enabled: preferences.predictWords,
+            phrases: !forDecoder && preferences.phraseSuggestions, enabled: forDecoder || preferences.predictWords,
             learned: !forDecoder && learningWords && preferences.predictWords
                 ? adaptation.vocabulary.suggestions(before: before, prefix: "", phrases: preferences.phraseSuggestions) : []
         )
@@ -1876,7 +1870,7 @@ public struct KeyboardRootView: View {
                 let ranking = spelling.ranking(for: word, before: before, document: document,
                                         automaticInitial: token?.automaticInitial == true,
                                         evidence: token?.evidence ?? [],
-                                        privateTyping: preferences.privateTyping, protected: protected, level: preferences.correctionLevel)
+                                        privateTyping: preferences.privateTyping, protected: protected)
                 if token != nil, preferences.automaticCorrection, let ranking, ranking.confident, let first = ranking.words.first,
                    !rejectedCorrections.suppresses(typed: word, replacement: first) {
                     automatic = .init(typed: word, replacement: first)
@@ -2100,8 +2094,8 @@ public struct KeyboardRootView: View {
             for: path, among: ways.map(grid.adjusted), personal: preferences.privateTyping ? nil : dictation.personalDecoder,
             context: context
         )
-        let ranked = preferences.predictWords ? SwipeContext.ranked(rawCandidates, before: current.before, after: current.after,
-                                                       protected: preferences.privateTyping ? [] : dictation.protectedWords) : rawCandidates
+        let ranked = SwipeContext.ranked(rawCandidates, before: current.before, after: current.after,
+                                         protected: preferences.privateTyping ? [] : dictation.protectedWords)
         let candidates = swipeLearning.rerank(ranked, enabled: preferences.learnSwipeCorrections && !preferences.privateTyping)
         guard !candidates.isEmpty else {
             // Clear stale alternatives, but retain the last inserted word for
@@ -2123,22 +2117,23 @@ public struct KeyboardRootView: View {
             return preferences.autoCapitalize && mode != TypingBehavior.Autocapitalization.none
                 ? TypingBehavior.capitalizingI(item.word) : item.word
         }
-        let current = awaitingHost || !preferences.autoInsertSwipe ? current : finishTappedWord(before: current)
+        let current = awaitingHost ? current : finishTappedWord(before: current)
         suggestions = nil
         refreshed = nil
         var result = SwipeResult(document: current, choices: words, preceding: swipeResult,
                                  beforeCursor: current.before)
         if awaitingHost {
             result.holdForHost()
-        } else if preferences.autoInsertSwipe, let first = words.first,
-           let edit = result.select(first, at: current, beforeCursor: current.before) {
+        } else if let first = words.first,
+                  let edit = result.select(first, at: current, beforeCursor: current.before) {
             guard let target, target.allowsSwipeTyping else { return }
             acceptPending(keepingLatest: result.previousWord != nil)
             if calibrating {
                 result.latestEvidence = SwipeEvidence(path: path, centers: ways[way], layout: grid.layout,
-                                                      candidates: rawCandidates, inserted: first, passive: preferences.learnAccepted)
+                                                      candidates: Array(rawCandidates.prefix(3)), inserted: first,
+                                                      passive: preferences.learnAccepted)
             }
-            let contextual = preferences.predictWords && preferences.correctPreviousSwipe && target.allowsSpellingCorrections
+            let contextual = preferences.automaticCorrection && target.allowsSpellingCorrections
             if contextual, candidates.first?.word == ranked.first?.word, shift.state != .locked {
                 result.allowContextReview(candidates)
             }
@@ -2153,9 +2148,6 @@ public struct KeyboardRootView: View {
             } else if !applySwipe(edit, to: &result) {
                 return
             }
-        } else if calibrating {
-            result.latestEvidence = SwipeEvidence(path: path, centers: ways[way], layout: grid.layout,
-                                                  candidates: rawCandidates, inserted: nil, passive: false)
         }
         swipeResult = result
     }
@@ -2178,11 +2170,8 @@ public struct KeyboardRootView: View {
             return
         }
         swipeResult = result
-        guard let prior = edit.replacing else {
-            if calibrating && preferences.learnAccepted, let evidence = beforeChoice.selectedEvidence,
-               evidence.apply(to: &calibration, correction: word, weight: 1) { calibration.saveLocal() }
-            return
-        }
+        // A delayed first insertion is not a correction.
+        guard let prior = edit.replacing else { return }
         var undo = CorrectionUndo(receipt: KeyboardEditReceipt(result.document),
                                   remove: edit.insert, restore: edit.remove, previous: beforeChoice)
         if preferences.learnSwipeCorrections && !preferences.privateTyping {

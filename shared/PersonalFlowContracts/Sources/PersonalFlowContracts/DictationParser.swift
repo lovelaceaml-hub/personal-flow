@@ -88,6 +88,42 @@ struct DictationParser {
         return out
     }
 
+    /// Repair items run together on one line, leaving other lines as given.
+    func separatingNumberedItems(in text: String) -> String {
+        text.components(separatedBy: "\n").map { line in
+            guard line.first?.isNumber == true, case let found = document(from: line), found.blocks.count == 1,
+                  case .list(let items)? = found.blocks.first?.content, items.count > 1 else { return line }
+            return found.text()
+        }.joined(separator: "\n")
+    }
+
+    /// A person choosing a list format already supplied the intent. Only here can
+    /// the sentences after a list title stand for items with no markers at all.
+    func selectedList(from text: String) -> FormattedDocument? {
+        let existing = FormattedDocument(layout: text)
+        if existing.itemTexts.count >= 2 { return FormattedDocument(layout: separatingNumberedItems(in: text)) }
+        let parsed = document(from: text)
+        if parsed.itemTexts.count >= 2 { return parsed }
+        let ns = text as NSString
+        guard let match = Self.titleWithPause.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)) else { return nil }
+        let title = ns.substring(with: match.range).trimmingCharacters(in: .whitespacesAndNewlines)
+        let rest = ns.substring(from: NSMaxRange(match.range))
+        var parts = FormattedDocument(layout: rest).blocks.flatMap { block -> [String] in
+            switch block.content {
+            case .list(let items): items.map(\.text)
+            case .text(let line), .heading(let line): Self.sentences(in: line)
+            }
+        }
+        if parts.count == 1, title.hasSuffix(":"),
+           let separated = listParts(in: ns, from: NSMaxRange(match.range)), separated.end == ns.length,
+           separated.parts.count >= 3 || separated.hasSemicolons {
+            parts = separated.parts
+        }
+        guard parts.count >= 2 else { return existing }
+        let items = parts.map { Item(marker: .bullet, text: $0) }
+        return FormattedDocument(blocks: finished([Block(content: .text(title)), Block(content: .list(items))]))
+    }
+
     // MARK: - Spoken cues
 
     private enum Cue {
@@ -341,8 +377,9 @@ struct DictationParser {
     /// The kinds of implied list, surest first. Each reads the text once, from left to right, and the
     /// next kind reads only what is left between the lists already found.
     private var impliedLists: [(String) -> [FoundList]] {
-        [commaLists, { counted($0, by: Self.ordinalMarker, isOrdinal: true) },
-         { counted($0, by: Self.cardinalMarker, isOrdinal: false) }, steps]
+        // "List: first, pack, second, call, third, go" has three items, not six.
+        [{ counted($0, by: Self.ordinalMarker, isOrdinal: true) },
+         { counted($0, by: Self.cardinalMarker, isOrdinal: false) }, commaLists, steps]
     }
 
     private func impliedBlocks(in text: String, using kinds: ArraySlice<(String) -> [FoundList]>) -> [Block] {
@@ -539,9 +576,20 @@ struct DictationParser {
     private static let ordinals = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"]
     private static let ordinalMarker = regex(#"(?:^|(?<=\s))(?:and then |and |then )?("# + ordinals.joined(separator: "|")
         + #")(?:ly| of all)?([.,:]?)(?:[ \t]+|$)"#)
-    private static let cardinalMarker = regex(#"(?:^|(?<=\s))("# + SmartFormatting.numberWords.joined(separator: "|") + #"|\d{1,2})([.,:)]?)(?:[ \t]+|$)"#)
+    // A recognizer can switch from "1. ... 2. ..." to "Third," in the same list.
+    private static let cardinalMarker = regex(#"(?:^|(?<=\s))("# + SmartFormatting.numberWords.joined(separator: "|")
+        + #"|\d{1,2}|(?:"# + ordinals.dropFirst().joined(separator: "|") + #")(?=[,:]))([.,:)]?)(?:[ \t]+|$)"#)
     private static let firstMarker = regex(#"^(?:first|one|1)\b"#)
+    private static let numberedReferences: Set<String> = [
+        "chapter", "section", "page", "paragraph", "line", "row", "column", "room", "version", "figure", "table", "slide",
+    ]
     private static let introduces = regex(#"\b(?:list|things|steps|items|reasons|points|tasks|questions|options|goals|ideas|updates|following|things to \w+)[ \t]*[:.,]?$"#)
+    // A descriptive title need not end in the word "list".
+    private static let listTitle = #"(?:(?:here is|here['’]s|this is) )?(?:(?:a|the|my|our|your) )?(?:numbered )?list(?: (?:of|for) [^.,:;!?\n]{1,120})?"#
+    private static let titleBeforeCount = regex(#"^"# + listTitle + #"[:.,]?$"#)
+    private static let titleWithPause = regex(#"^"# + listTitle + #"[:.]\s+"#)
+    private static let quantityTitle = regex(#"\b(?:(?:shopping|grocery|packing|supply) list|list of (?:supplies|ingredients|groceries|equipment|materials|quantities))[:.,]?$"#)
+    private static let listRequest = regex(#"^(?:please )?(?:(?:make|create|start|begin|write) (?:a |me a )?(?:numbered )?list|numbered list)[:.,]?$"#)
     private static let lastly = regex(#"(?<=[.!?]\s)(?:and )?(?:finally|lastly|last)\b,?[ \t]+"#)
     /// Markers further apart than this do not count the same list.
     private static let longestItem = 2000
@@ -549,7 +597,26 @@ struct DictationParser {
     private struct Count {
         var markers: [NSRange] = []
         var isIntroduced = false
+        var firstNumber = 1
         var unmarked = 0
+    }
+
+    /// A transcript may retain only "Third," after the opening statement and two sentences.
+    /// Recover those boundaries only under an explicit list title, never from an ordinal in prose.
+    private func openingItems(in ns: NSString, before marker: NSRange, number: Int, first: NSRange?) -> Count? {
+        guard (2...3).contains(number), marker.location < Self.longestItem * number,
+              let title = Self.titleWithPause.firstMatch(in: ns as String, range: NSRange(location: 0, length: marker.location)) else { return nil }
+        let start = NSMaxRange(first ?? title.range)
+        let body = ns.substring(with: NSRange(location: start, length: marker.location - start))
+        guard !Self.matches(Self.ordinalMarker, body), !Self.matches(Self.firstMarker, body) else { return nil }
+        let sentences = Self.sentenceRanges(in: body as NSString)
+        guard !sentences.isEmpty, sentences.count < number else { return nil }
+        var markers = sentences.map { NSRange(location: start + $0.location, length: 0) }
+        if let first {
+            guard markers.count == number - 1 else { return nil }
+            markers[0] = first
+        }
+        return Count(markers: markers, isIntroduced: true, firstNumber: number - markers.count)
     }
 
     private func counted(_ text: String, by regex: NSRegularExpression, isOrdinal: Bool) -> [FoundList] {
@@ -557,26 +624,51 @@ struct DictationParser {
         guard ns.length <= 100_000 else { return [] }
         var lists: [FoundList] = []
         var count = Count()
-        for match in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+        func markerValue(_ word: String) -> Int? {
+            Self.number(word) ?? Self.ordinals.firstIndex(of: word).map { $0 + 1 }
+        }
+        let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
+        for (index, match) in matches.enumerated() {
             let word = ns.substring(with: match.range(at: 1)).lowercased()
-            let value = isOrdinal ? Self.ordinals.firstIndex(of: word).map { $0 + 1 } : Self.number(word)
             if let last = count.markers.last, match.range.location - NSMaxRange(last) > Self.longestItem {
                 countedList(count, to: match.range.location, in: ns, isOrdinal: isOrdinal).map { lists.append($0) }
                 count = Count()
             }
-            // "First" may also start the next list.
-            guard value == 1 || value == count.markers.count + 1 else { continue }
-            let before = Self.words(before: match.range.location, in: ns), after = Self.words(after: match.range, in: ns)
+            guard let value = markerValue(word) else { continue }
             let mark = ns.substring(with: match.range(at: 2))
-            if let previous = Self.lowercasedWords(before).last, before.last?.isLetter == true, Self.determinerSet.contains(previous) { continue }
+            let before = Self.words(before: match.range.location, in: ns), after = Self.words(after: match.range, in: ns)
+            if let previous = Self.lowercasedWords(before).last, before.last?.isLetter == true {
+                if Self.determinerSet.contains(previous) { continue }
+                if !isOrdinal, mark == ".", Self.numberedReferences.contains(previous) { continue }
+            }
             let startsSentence = before.last.map { ".!?:;\n".contains($0) } ?? true
-            let isIntroduced = value == 1 ? Self.matches(Self.introduces, before) : count.isIntroduced
+            // In "read page 2. 2. Print copies", the first 2 finishes the
+            // instruction. Prefer the same marker at the start of the next sentence.
+            if !isOrdinal, !startsSentence, mark == ".", matches.indices.contains(index + 1) {
+                let next = matches[index + 1]
+                if NSMaxRange(match.range) == next.range.location, next.range(at: 2).length > 0,
+                   markerValue(ns.substring(with: next.range(at: 1)).lowercased()) == value { continue }
+            }
+            // In running prose "we finished third, so..." is not a cue.
+            if isOrdinal, count.markers.isEmpty || (count.markers.count == 1 && count.isIntroduced && value == 3),
+               mark == "," || mark == ":",
+               startsSentence || ns.substring(with: match.range(at: 1)).first?.isUppercase == true,
+               let opening = openingItems(in: ns, before: match.range, number: value, first: count.markers.first) {
+                count = opening
+            }
+            // "First" may also start the next list.
+            guard value == 1 || value == count.firstNumber + count.markers.count else { continue }
+            let isIntroduced = value == 1 ? Self.matches(Self.introduces, before) || Self.matches(Self.titleBeforeCount, before) : count.isIntroduced
             guard value != 1 || startsSentence || isIntroduced else { continue }
-            // "2. Call Sam" is a marker wherever it stands. "Two" and "2" alone may be a quantity, so
-            // they count only in an introduced list, before a word that cannot follow a quantity.
+            // "2. Call Sam" is a marker wherever it stands. Without punctuation,
+            // look for actions or an announced list, and keep quantities and ranks.
+            if !isOrdinal, value == 1, mark.isEmpty, Self.matches(Self.quantityTitle, before) { continue }
+            if isOrdinal, mark.isEmpty, let noun = Self.lowercasedWords(after).first,
+               ["grade", "graders", "place", "day", "street", "quarter", "shift", "floor"].contains(noun) { continue }
             let isWritten = [".", ")"].contains(mark) && Int(word) != nil && after.first.map { Self.isWordCharacter($0) && !$0.isNumber } == true
-            let isPaused = !mark.isEmpty && (startsSentence || (before.last == "," && (isOrdinal || isIntroduced)))
-            let isLed = (isOrdinal || isIntroduced) && (Self.startsWithDeterminer(after) || Self.startsWithVerb(after))
+            let isPaused = !mark.isEmpty && (startsSentence || isIntroduced || (before.last == "," && isOrdinal))
+            let isLed = (isOrdinal || isIntroduced) && (Self.startsWithVerb(after) || Self.startsWithDeterminer(after))
+                || (isIntroduced && Self.startsCountedTask(after, ordinal: isOrdinal, continuing: count.markers.count >= 2 && value > 2))
             guard isWritten || isPaused || isLed else { continue }
             if value == 1 {
                 countedList(count, to: match.range.location, in: ns, isOrdinal: isOrdinal).map { lists.append($0) }
@@ -587,6 +679,19 @@ struct DictationParser {
         }
         countedList(count, to: ns.length, in: ns, isOrdinal: isOrdinal).map { lists.append($0) }
         return lists
+    }
+
+    /// "Clearing the desk" is an action. An -ing ending alone can also
+    /// belong to a quantity ("one cutting board"), so never start a list on it.
+    private static func startsCountedTask(_ text: String, ordinal: Bool, continuing: Bool) -> Bool {
+        let words = lowercasedWords(text)
+        guard let first = words.first, !notAfterNumber.contains(first) else { return false }
+        if startsWithClause(text) { return true }
+        guard words.count >= 2 else { return false }
+        if ordinal && (auxiliaries.contains(words[1]) || hasPresentVerb(text)) { return true }
+        if ["the", "a", "an", "my", "our", "your", "their"].contains(words[1]) { return true }
+        guard continuing else { return false }
+        return ["up", "down", "out", "off"].contains(words[1]) || (first.count > 4 && first.hasSuffix("ing") && first != "thing")
     }
 
     private func countedList(_ count: Count, to limit: Int, in ns: NSString, isOrdinal: Bool) -> FoundList? {
@@ -611,8 +716,10 @@ struct DictationParser {
         // the speaker announced a list: "Here are the updates. First, we hired Ann."
         if isOrdinal, !count.isIntroduced, items.contains(where: Self.startsWithClause) { return nil }
         guard items.allSatisfy({ $0.contains(where: Self.isWordCharacter) }) else { return nil }
-        return FoundList(range: NSRange(location: markers[0].location, length: end - markers[0].location),
-                         items: items.enumerated().map { Item(marker: .number($0 + 1), text: $1) })
+        let before = Self.words(before: markers[0].location, in: ns)
+        let from = markers[0].location <= 80 && Self.matches(Self.listRequest, before) ? 0 : markers[0].location
+        return FoundList(range: NSRange(location: from, length: end - from),
+                         items: items.enumerated().map { Item(marker: .number($0 + count.firstNumber), text: $1) })
     }
 
     // MARK: "First, … Then, … Finally, …"
@@ -733,7 +840,7 @@ struct DictationParser {
 
     private static func introduction(_ text: String) -> String {
         guard let last = text.last else { return text }
-        if last == "," || (last == "." && matches(introduces, text)) { return text.dropLast() + ":" }
+        if last == "," || (last == "." && (matches(introduces, text) || matches(titleBeforeCount, text))) { return text.dropLast() + ":" }
         return last.isLetter || last.isNumber ? text + ":" : text
     }
 
@@ -929,7 +1036,7 @@ struct DictationParser {
         "visit", "wait", "wash", "write",
     ]
     private static let afterNoun: Set<String> = [
-        "was", "is", "were", "are", "went", "will", "has", "had", "of", "comes", "came", "due", "goes", "takes", "starts", "ends", "at", "on", "in",
+        "was", "is", "were", "are", "went", "will", "has", "had", "of", "comes", "came", "due", "goes", "takes", "starts", "ends", "at", "on", "in", "per",
     ]
     private static func startsWithVerb(_ text: String) -> Bool {
         let words = lowercasedWords(String(text.prefix(80)))

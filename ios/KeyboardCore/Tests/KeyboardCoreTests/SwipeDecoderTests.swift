@@ -89,8 +89,26 @@ struct SwipeDecoderTests {
         let model = SwipeDecoder.english
         for spelling in ["qxobza", "zplkhb", "mnbczp", "azplmokn", "goplkg", "oplqa", "pmlqaz"] {
             let options = model.candidates(for: path(spelling), centers: SwipeKeys(centers))
-            #expect((1...3).contains(options.count))
+            #expect((1...8).contains(options.count))
+            #expect(SwipeContext.ranked(options, before: "", after: "").count <= 3)
             #expect(options.allSatisfy { $0.score.isFinite })
+        }
+    }
+
+    @Test func contextCanRescueWordsOutsideTheFirstThreeMatches() {
+        for (before, word, start, end) in [("take ", "care", -0.8, 0.8), ("sounds ", "good", -0.8, -0.6),
+                                           ("call ", "me", -0.6, -0.6)] {
+            var points = path(word)
+            points[0].x += start
+            points[0].y += 0.3
+            points[points.count - 1].x += end
+            points[points.count - 1].y -= 0.3
+            let context = KeyboardPredictions.nextWords(before: before, capitalized: false, locked: false)
+            let matches = SwipeDecoder.english.candidates(for: points, centers: SwipeKeys(centers), context: context)
+            let choices = SwipeContext.ranked(matches, before: before, after: "")
+            #expect(choices.first?.word == word, "\(before)\(word)")
+            #expect(choices.count == 3)
+            #expect(SwipeContext.ranked(matches, before: "", after: "") == Array(matches.prefix(3)))
         }
     }
 
@@ -163,6 +181,26 @@ struct SwipeDecoderTests {
             thumb.append(points[points.count - 1])
             let matches = SwipeDecoder.english.candidates(for: thumb, centers: SwipeKeys(centers))
             #expect(matches.contains { $0.word == word })
+        }
+    }
+
+    /// Synthetic round turns. Subdivide the path twice, clipping each corner.
+    @Test func widerTurnsKeepWordsThatWereLostOnLift() {
+        for word in ["train", "amazing", "listen", "parking", "travel"] {
+            var points = path(word)
+            for _ in 0..<2 {
+                var rounded = [points[0]]
+                for (a, b) in zip(points, points.dropFirst()) {
+                    for fraction in [0.25, 0.75] {
+                        rounded.append(CGPoint(x: a.x + (b.x - a.x) * fraction,
+                                               y: a.y + (b.y - a.y) * fraction))
+                    }
+                }
+                rounded.append(points[points.count - 1])
+                points = rounded
+            }
+            let matches = SwipeDecoder.english.candidates(for: points, centers: SwipeKeys(centers))
+            #expect(matches.first?.word == word, "\(word): \(matches.map(\.word))")
         }
     }
 }

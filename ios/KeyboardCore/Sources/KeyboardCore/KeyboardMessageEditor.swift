@@ -88,7 +88,7 @@ final class KeyboardMessageEditor {
 
     /// Clean up and Format, on this phone. Short text changes at once, longer text is shown first.
     /// `mayEnd` is false in a field for a few words, such as a search or a title.
-    func run(_ action: QuickTextEdit, protected: Set<String>, level: CorrectionLevel, mayEnd: Bool,
+    func run(_ action: QuickTextEdit, protected: Set<String>, mayEnd: Bool,
              isCurrent: @escaping @MainActor () -> Bool,
              apply: @escaping @MainActor () -> Void) {
         guard !busy, !invalid, let input = source else { return }
@@ -97,7 +97,7 @@ final class KeyboardMessageEditor {
         let text = input.text, endsText = mayEnd && input.endsText
         job = Task { [weak self] in
             let worker = Task.detached(priority: .userInitiated) {
-                action.apply(to: text, protected: protected, level: level, endsText: endsText)
+                action.apply(to: text, protected: protected, endsText: endsText)
             }
             let result = await withTaskCancellationHandler {
                 await worker.value

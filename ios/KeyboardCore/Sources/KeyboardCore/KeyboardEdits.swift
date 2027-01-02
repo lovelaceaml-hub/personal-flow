@@ -19,16 +19,15 @@ struct TypedCorrection {
     }
 
     init?(token: TypedToken, before: String, after: String, boundary: String,
-          sentence: Bool, protected: Set<String>, preferences: CorrectionPreferences?,
-          level: CorrectionLevel = .balanced, ranking: @autoclosure () -> TapCorrection.Ranking?) {
+          protected: Set<String>, preferences: CorrectionPreferences?,
+          ranking: @autoclosure () -> TapCorrection.Ranking?) {
         // Space also corrects a word typed between two others, where a space already follows.
         guard before.hasSuffix(token.literal), boundary == " " || after.first != boundary.first else { return nil }
-        if sentence, !token.preceding.isEmpty,
+        if !token.preceding.isEmpty,
            let contextual = SentenceCorrection.completed(tokens: token.preceding + [token.literal],
                before: String(before.suffix(160)), after: after, boundary: boundary, personalWords: protected) {
             edit = contextual
-        } else if sentence, level != .conservative,
-                  let prior = token.preceding.last, let split = token.previousSplit,
+        } else if let prior = token.preceding.last, let split = token.previousSplit,
                   let revised = SentenceCorrection.confirmSplit(prior, as: split, next: token.literal,
                       before: before, after: after, boundary: boundary, personalWords: protected) {
             edit = revised
@@ -80,7 +79,7 @@ struct SwipeEvidence {
     private let accepted: String?
 
     init?(path: [CGPoint], centers: SwipeKeys, layout: SwipeCalibration.Layout,
-          candidates: [SwipeDecoder.Candidate], inserted: String?, passive: Bool) {
+          candidates: [SwipeDecoder.Candidate], inserted: String, passive: Bool) {
         guard let best = candidates.first, best.isCalibrationEligible else { return nil }
         var offsets = [String: [Anchor]]()
         for item in candidates where item.isCalibrationEligible {
@@ -91,14 +90,14 @@ struct SwipeEvidence {
         self.layout = layout
         self.offsets = offsets
         let gap = candidates.dropFirst().first.map { $0.score - best.score } ?? 1
-        accepted = passive && inserted?.lowercased() == best.word.lowercased()
+        accepted = passive && inserted.lowercased() == best.word.lowercased()
             && best.score <= 0.45 && gap.isFinite && gap >= 0.20
             ? best.word.lowercased() : nil
     }
 
     @discardableResult
-    func apply(to profile: inout SwipeCalibration, correction: String? = nil, weight: Int? = nil) -> Bool {
+    func apply(to profile: inout SwipeCalibration, correction: String? = nil) -> Bool {
         guard let word = correction?.lowercased() ?? accepted, let anchors = offsets[word] else { return false }
-        return profile.observe(anchors: anchors, layout: layout, weight: weight ?? (correction == nil ? 1 : 4))
+        return profile.observe(anchors: anchors, layout: layout, weight: correction == nil ? 1 : 4)
     }
 }

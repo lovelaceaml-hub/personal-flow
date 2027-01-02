@@ -34,7 +34,7 @@ struct KeyboardSettingsPanel: View {
 
     enum SettingsPage: String, CaseIterable {
         case typing = "Typing"
-        case swipe = "Swipe to Type"
+        case swipe = "Slide to Type"
         case privacy = "Privacy & Learning"
         case layout = "Layout & Feedback"
 
@@ -223,22 +223,7 @@ struct KeyboardSettingsPanel: View {
                 settingsToggle("Emoji suggestions", isOn: preferences.$suggestEmoji)
             }
             settingsCard {
-                settingsToggle("Automatic typo correction", isOn: preferences.$automaticCorrection)
-                if preferences.automaticCorrection {
-                    Divider()
-                    settingsPickerRow("Correction level", value: preferences.correctionLevel.rawValue.capitalized) {
-                        Picker("Correction level", selection: preferences.$correctionLevel) {
-                            ForEach(CorrectionLevel.allCases, id: \.self) { level in
-                                Text(level.rawValue.capitalized).tag(level)
-                            }
-                        }
-                    }
-                    Divider()
-                    settingsToggle("Correct words in context", isOn: preferences.$sentenceCorrections)
-                        .accessibilityHint("Corrects words like your and you’re when the next words make the meaning clear.")
-                }
-                Divider()
-                settingsToggle("Correction Undo", isOn: preferences.$correctionUndoEnabled)
+                settingsToggle("Auto-Correction", isOn: preferences.$automaticCorrection)
                 Text("Backspace restores the word you typed. The Undo arrow keeps the space or punctuation too.")
                     .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 10)
                 Divider()
@@ -274,18 +259,10 @@ struct KeyboardSettingsPanel: View {
             .disabled(!dictation.hasWritingSettings)
         case .swipe:
             settingsCard {
-                settingsToggle("Swipe to Type", isOn: preferences.$swipeTypingEnabled)
+                settingsToggle("Slide to Type", isOn: preferences.$swipeTypingEnabled)
                 if preferences.swipeTypingEnabled {
                     Divider()
-                    settingsToggle("Auto-insert swipes", isOn: preferences.$autoInsertSwipe)
-                        .accessibilityHint("Inserts the best match on lift. Turn off to choose each word.")
-                    if preferences.autoInsertSwipe && preferences.predictWords {
-                        Divider()
-                        settingsToggle("Correct previous swipe", isOn: preferences.$correctPreviousSwipe)
-                            .accessibilityHint("Uses the next swipe to resolve a close match. Keeps manual choices.")
-                    }
-                    Divider()
-                    settingsToggle("Delete swipe by word", isOn: preferences.$deleteSwipeWord)
+                    settingsToggle("Delete Slide-to-Type by Word", isOn: preferences.$deleteSwipeWord)
                 }
             }
         case .privacy:
