@@ -875,12 +875,12 @@ struct DictatedLayoutTests {
     @Test("A spoken list reaches the iPhone keyboard even when cleanup returns a paragraph")
     func keyboardListDelivery() async throws {
         let said = "Here's a list of workshop updates. Um the lights are ready. The tables are clean Third, signs are posted."
-        let expected = "Here's a list of workshop updates:\n1. Um the lights are ready\n2. The tables are clean\n3. Signs are posted"
+        let expected = "Here's a list of workshop updates:\n1. The lights are ready\n2. The tables are clean\n3. Signs are posted"
         let (item, attempted) = try await dictate(said, cleaned: "The lights are ready, the tables are clean and signs are posted.",
                                                  source: .iPhoneKeyboard)
         #expect(attempted == 1)
-        #expect(item.deliveredText == expected)
-        #expect(item.polishSkippedReason == "layout_changed")
+        #expect(item.deliveredText == expected, "Restored list: \(item.deliveredText.debugDescription)")
+        #expect(item.polishSkippedReason == nil, "Reason: \(String(describing: item.polishSkippedReason))")
         let (exact, requests) = try await dictate(said, cleaned: "unused", style: "exact", source: .iPhoneKeyboard)
         #expect(requests == 0)
         #expect(exact.deliveredText == said)

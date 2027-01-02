@@ -154,6 +154,23 @@ extension TextPipeline {
     /// Spoken words between cleaned sentences: without "um" and doubled words, with a capital and an end. Nil when they say
     /// nothing by themselves.
     private static func asSentence(_ spoken: String, insteadOf written: String, isNumbered: Bool) -> String? {
+        // A paragraph may have replaced the whole list. Restore it as lines, without
+        // adding a sentence ending to just the last item or joining adjacent items.
+        if spoken.contains("\n") {
+            var document = FormattedDocument(layout: spoken)
+            if document.hasList {
+                for index in document.blocks.indices {
+                    guard case .list(var items) = document.blocks[index].content else { continue }
+                    for i in items.indices {
+                        let text = items[i].text
+                        let rest = text.replacingOccurrences(of: #"(?i)^(?:um+|uh+|erm),?\s+"#, with: "", options: .regularExpression)
+                        if !rest.isEmpty, rest != text { items[i].text = DictationParser.capitalized(rest) }
+                    }
+                    document.blocks[index].content = .list(items)
+                }
+                return document.text()
+            }
+        }
         var spoken = saidOnce(spoken.replacingOccurrences(of: #"(?i)\b(?:um+|uh+|erm)\b,?\s*"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"(?i),\s*(?:you know|like),"#, with: "", options: .regularExpression))
         if isNumbered {
